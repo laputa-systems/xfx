@@ -1,0 +1,478 @@
+##! Bounded decoder for Chat Completions SSE and Gateway native v4 streams.
+
+## A function invocation decoded from a tool call.
+export type Invocation = {name: Str, arguments: Str}
+
+## A decoded tool call in wire order.
+export type Tool = {id: Str, function: Invocation}
+
+## One completed model reply with optional accounting.
+export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool}
+
+type UsageCounts = {inputs: Int, outputs: Int}
+
+const MAX_BYTES = 1048576
+const MAX_EVENTS = 4096
+const MAX_TOOL_CALLS = 128
+const MAX_NAME_BYTES = 256
+const MAX_ARGUMENT_BYTES = 1048576
+
+proc as_object(value: Any) -> Result[Map[Any], Error] {
+  if let Ok(object) = value.require(Map[Any]) { return Ok(object) }
+  fail "expected JSON object"
+}
+
+proc as_list(value: Any) -> Result[List[Any], Error] {
+  if let Ok(items) = value.require(List[Any]) { return Ok(items) }
+  fail "expected JSON array"
+}
+
+proc as_str(value: Any) -> Result[Str, Error] {
+  if let Ok(text) = value.require(Str) { return Ok(text) }
+  fail "expected JSON string"
+}
+
+proc as_int(value: Any) -> Result[Int, Error] {
+  if let Ok(number) = value.require(Int) { return Ok(number) }
+  fail "expected JSON integer"
+}
+
+proc as_nonnegative(value: Any) -> Result[Int, Error] {
+  let number = as_int(value)?
+  fail "expected nonnegative integer" if number < 0
+  Ok(number)
+}
+
+proc field(object: Map[Any], key: Str) -> Result[Any, Error] {
+  if let Ok(value) = object.get(key) { return Ok(value) }
+  fail "missing JSON field"
+}
+
+proc check_error(object: Map[Any]) -> Result[Bool, Error] {
+  if let Ok(value) = object.get("error") {
+    guard value == null else { fail "provider error" }
+  }
+  Ok(true)
+}
+
+proc check_model(object: Map[Any], model: Str) -> Result[Bool, Error] {
+  if let Ok(value) = object.get("model") {
+    if value != null {
+      let found = as_str(value)?
+      fail "provider model mismatch" unless found == model
+    }
+  }
+  Ok(true)
+}
+
+proc parse_chat_usage(value: Any) -> Result[UsageCounts, Error] {
+  let usage = as_object(value)?
+  let inputs = as_nonnegative(field(usage, "prompt_tokens")?)?
+  let outputs = as_nonnegative(field(usage, "completion_tokens")?)?
+  Ok(UsageCounts(inputs:, outputs:))
+}
+
+proc parse_gateway_usage(value: Any) -> Result[UsageCounts, Error] {
+  let usage = as_object(value)?
+  let input_section = as_object(field(usage, "inputTokens")?)?
+  let output_section = as_object(field(usage, "outputTokens")?)?
+  let inputs = as_nonnegative(field(input_section, "total")?)?
+  let outputs = as_nonnegative(field(output_section, "total")?)?
+  Ok(UsageCounts(inputs:, outputs:))
+}
+
+proc merge_usage(accounted: Bool, inputs: Int, outputs: Int, next: UsageCounts) -> Result[UsageCounts, Error] {
+  if accounted {
+    fail "conflicting usage" unless inputs == next.inputs and outputs == next.outputs
+    return Ok(UsageCounts(inputs:, outputs:))
+  }
+  Ok(next)
+}
+
+proc build_calls(ids: Map[Int, Str], names: Map[Int, Str], arguments: Map[Int, Str], types: Map[Int, Str]) -> Result[List[Tool], Error] {
+  var seen = set.empty()
+  var expected = 0
+  let calls: List[Tool] = collect {
+    for index in ids.keys() {
+      fail "non-contiguous tool call index" unless index == expected
+      expected += 1
+      let id = ids[index]
+      let name = names[index]
+      let arguments_text = arguments[index]
+      fail "missing tool call id" if id.is_empty()
+      fail "tool call id too long" if id.byte_len() > MAX_NAME_BYTES
+      fail "duplicate tool call id" if id in seen
+      seen = seen.add(id)
+      fail "missing tool call name" if name.is_empty()
+      fail "tool call name too long" if name.byte_len() > MAX_NAME_BYTES
+      fail "tool arguments too large" if arguments_text.byte_len() > MAX_ARGUMENT_BYTES
+      fail "unsupported tool call type" unless types[index] == "function"
+      yield Tool(id:, function: Invocation(name:, arguments: arguments_text))
+    }
+  }
+  Ok(calls)
+}
+
+## Decode one bounded model response from an open HTTP stream.
+export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[Reply, Error] {
+  fail "empty model" if model.is_empty()
+  var pending = b""
+  var event_data = ""
+  var has_event_data = false
+  var event_count = 0
+  var total_bytes = 0
+  var text = ""
+  var inputs = 0
+  var outputs = 0
+  var accounted = false
+  var finished = false
+  var finish_reason = null
+  var complete = false
+  var eof = false
+  var call_ids: Map[Int, Str] = {}
+  var call_names: Map[Int, Str] = {}
+  var call_args: Map[Int, Str] = {}
+  var call_types: Map[Int, Str] = {}
+  var gateway_ids: Map[Str, Int] = {}
+  var gateway_next = 0
+
+  while !complete and !eof {
+    if let part = response.read(8192)? {
+      total_bytes += part.len()
+      fail "response too large" if total_bytes > MAX_BYTES
+      pending = bytes.concat([pending, part])
+      while !complete {
+        guard let offset = pending.find(b"\n") else { break }
+        let line_text = pending[..offset].utf8()?.trim()
+        pending = pending[offset + 1..]
+        if line_text.is_empty() {
+          if has_event_data {
+            let data = event_data
+            event_data = ""
+            has_event_data = false
+            event_count += 1
+            fail "too many stream events" if event_count > MAX_EVENTS
+            if data == "[DONE]" {
+              fail "missing finish" unless finished
+              complete = true
+            } else if gateway {
+              fail "event after finish" if finished
+              let root = as_object(json.decode(data)?)?
+              let _ = check_error(root)?
+              let kind = as_str(field(root, "type")?)?
+              if kind == "text-delta" {
+                if let Ok(id_value) = root.get("id") {
+                  if id_value != null {
+                    let _ = as_str(id_value)?
+                  }
+                }
+                text += as_str(field(root, "delta")?)?
+              } else if kind == "text-start" or kind == "text-end" {
+                if let Ok(id_value) = root.get("id") {
+                  if id_value != null {
+                    let _ = as_str(id_value)?
+                  }
+                }
+              } else if kind == "reasoning-start" or kind == "reasoning-end" {
+                if let Ok(id_value) = root.get("id") {
+                  if id_value != null {
+                    let _ = as_str(id_value)?
+                  }
+                }
+              } else if kind == "reasoning-delta" {
+                if let Ok(id_value) = root.get("id") {
+                  if id_value != null {
+                    let _ = as_str(id_value)?
+                  }
+                }
+                if let Ok(delta_value) = root.get("delta") {
+                  if delta_value != null {
+                    let _ = as_str(delta_value)?
+                  }
+                }
+              } else if kind == "tool-input-start" {
+                let id = as_str(field(root, "id")?)?
+                fail "empty tool call id" if id.is_empty()
+                fail "duplicate tool call id" if id in gateway_ids
+                fail "too many tool calls" if gateway_next >= MAX_TOOL_CALLS
+                let index = gateway_next
+                gateway_next += 1
+                gateway_ids[id] = index
+                call_ids[index] = id
+                call_names[index] = ""
+                call_args[index] = ""
+                call_types[index] = "function"
+                if let Ok(name_value) = root.get("toolName") {
+                  if name_value != null {
+                    call_names[index] = as_str(name_value)?
+                  }
+                }
+              } else if kind == "tool-input-delta" {
+                let id = as_str(field(root, "id")?)?
+                fail "unknown tool call" unless id in gateway_ids
+                let index = gateway_ids[id]
+                let updated = call_args[index] + as_str(field(root, "delta")?)?
+                fail "tool arguments too large" if updated.byte_len() > MAX_ARGUMENT_BYTES
+                call_args[index] = updated
+              } else if kind == "tool-input-end" {
+                let id = as_str(field(root, "id")?)?
+                fail "unknown tool call" unless id in gateway_ids
+              } else if kind == "tool-call" {
+                var call_id = null
+                if let Ok(id_value) = root.get("toolCallId") {
+                  if id_value != null { call_id = as_str(id_value)? }
+                }
+                if call_id == null {
+                  if let Ok(id_value) = root.get("id") {
+                    if id_value != null { call_id = as_str(id_value)? }
+                  }
+                }
+                guard let id = call_id else { fail "missing tool call id" }
+                fail "empty tool call id" if id.is_empty()
+                var index = 0
+                if id in gateway_ids {
+                  index = gateway_ids[id]
+                } else {
+                  fail "too many tool calls" if gateway_next >= MAX_TOOL_CALLS
+                  index = gateway_next
+                  gateway_next += 1
+                  gateway_ids[id] = index
+                  call_ids[index] = id
+                  call_names[index] = ""
+                  call_args[index] = ""
+                  call_types[index] = "function"
+                }
+                var name_value = null
+                if let Ok(found_name) = root.get("toolName") {
+                  if found_name != null { name_value = as_str(found_name)? }
+                }
+                if name_value == null {
+                  if let Ok(found_name) = root.get("name") {
+                    if found_name != null { name_value = as_str(found_name)? }
+                  }
+                }
+                if let name = name_value {
+                  if call_names[index].is_empty() {
+                    call_names[index] = name
+                  } else {
+                    fail "conflicting tool call name" unless call_names[index] == name
+                  }
+                }
+                if call_args[index].is_empty() {
+                  if let Ok(input_value) = root.get("input") {
+                    if input_value != null {
+                      let encoded = if input_value is Str { input_value } else { json.encode(input_value)? }
+                      fail "tool arguments too large" if encoded.byte_len() > MAX_ARGUMENT_BYTES
+                      call_args[index] = encoded
+                    }
+                  } else if let Ok(input_value) = root.get("arguments") {
+                    if input_value != null {
+                      let encoded = as_str(input_value)?
+                      fail "tool arguments too large" if encoded.byte_len() > MAX_ARGUMENT_BYTES
+                      call_args[index] = encoded
+                    }
+                  }
+                }
+              } else if kind == "finish" {
+                let reason_object = as_object(field(root, "finishReason")?)?
+                let unified = as_str(field(reason_object, "unified")?)?
+                if unified == "stop" {
+                  fail "unexpected tool calls" unless call_ids.is_empty()
+                } else if unified == "tool-calls" or unified == "tool_calls" {
+                  fail "missing tool calls" if call_ids.is_empty()
+                } else {
+                  fail "unsupported finish reason"
+                }
+                if let Ok(usage_value) = root.get("usage") {
+                  if usage_value != null {
+                    let next = parse_gateway_usage(usage_value)?
+                    let merged = merge_usage(accounted, inputs, outputs, next)?
+                    inputs = merged.inputs
+                    outputs = merged.outputs
+                    accounted = true
+                  } else {
+                    fail "missing usage" if call_ids.is_empty()
+                  }
+                } else {
+                  fail "missing usage" if call_ids.is_empty()
+                }
+                finished = true
+              } else if kind == "start" or kind == "finish-step" or kind == "response-metadata" or kind == "message-metadata" {
+              } else {
+                fail "unsupported stream event"
+              }
+            } else {
+              let root = as_object(json.decode(data)?)?
+              let _ = check_error(root)?
+              let _ = check_model(root, model)?
+              let choices = as_list(field(root, "choices")?)?
+              fail "expected at most one choice" if choices.len() > 1
+              if finished {
+                if choices.is_empty() {
+                  let next = parse_chat_usage(field(root, "usage")?)?
+                  let merged = merge_usage(accounted, inputs, outputs, next)?
+                  inputs = merged.inputs
+                  outputs = merged.outputs
+                  accounted = true
+                } else {
+                  let choice = as_object(choices[0])?
+                  let index = as_nonnegative(field(choice, "index")?)?
+                  fail "unexpected choice index" unless index == 0
+                  let delta = as_object(field(choice, "delta")?)?
+                  if let Ok(value) = delta.get("content") {
+                    if value != null {
+                      let content = as_str(value)?
+                      fail "content after finish" unless content.is_empty()
+                    }
+                  }
+                  if let Ok(value) = delta.get("tool_calls") {
+                    if value != null {
+                      let calls = as_list(value)?
+                      fail "tool calls after finish" unless calls.is_empty()
+                    }
+                  }
+                  if let Ok(value) = delta.get("role") {
+                    if value != null {
+                      let role = as_str(value)?
+                      fail "invalid role" unless role == "assistant"
+                    }
+                  }
+                  if let Ok(value) = choice.get("finish_reason") {
+                    if value != null {
+                      let reason = as_str(value)?
+                      fail "conflicting finish reason" unless finish_reason != null and reason == finish_reason
+                    }
+                  }
+                  let next = parse_chat_usage(field(root, "usage")?)?
+                  let merged = merge_usage(accounted, inputs, outputs, next)?
+                  inputs = merged.inputs
+                  outputs = merged.outputs
+                  accounted = true
+                }
+              } else if choices.is_empty() {
+                fail "missing finish reason"
+              } else {
+                let choice = as_object(choices[0])?
+                let index = as_nonnegative(field(choice, "index")?)?
+                fail "unexpected choice index" unless index == 0
+                let delta = as_object(field(choice, "delta")?)?
+                if let Ok(value) = delta.get("role") {
+                  if value != null {
+                    let role = as_str(value)?
+                    fail "invalid role" unless role == "assistant"
+                  }
+                }
+                if let Ok(value) = delta.get("content") {
+                  if value != null { text += as_str(value)? }
+                }
+                if let Ok(value) = delta.get("tool_calls") {
+                  if value != null {
+                    let tool_deltas = as_list(value)?
+                    var seen_in_delta = []
+                    for item in tool_deltas {
+                      let tool_delta = as_object(item)?
+                      let tool_index = as_nonnegative(field(tool_delta, "index")?)?
+                      fail "too many tool calls" if tool_index >= MAX_TOOL_CALLS
+                      fail "duplicate tool index" if tool_index in seen_in_delta
+                      seen_in_delta += [tool_index]
+                      if tool_index not in call_ids {
+                        call_ids[tool_index] = ""
+                        call_names[tool_index] = ""
+                        call_args[tool_index] = ""
+                        call_types[tool_index] = "function"
+                      }
+                      if let Ok(kind_value) = tool_delta.get("type") {
+                        if kind_value != null {
+                          let kind = as_str(kind_value)?
+                          fail "unsupported tool type" unless kind == "function"
+                          call_types[tool_index] = kind
+                        }
+                      }
+                      if let Ok(id_value) = tool_delta.get("id") {
+                        if id_value != null {
+                          let id = as_str(id_value)?
+                          fail "empty tool call id" if id.is_empty()
+                          fail "tool call id too long" if id.byte_len() > MAX_NAME_BYTES
+                          let prior = call_ids[tool_index]
+                          if prior.is_empty() {
+                            call_ids[tool_index] = id
+                          } else {
+                            fail "conflicting tool call id" unless prior == id
+                          }
+                        }
+                      }
+                      if let Ok(function_value) = tool_delta.get("function") {
+                        if function_value != null {
+                          let function = as_object(function_value)?
+                          if let Ok(name_value) = function.get("name") {
+                            if name_value != null {
+                              let updated = call_names[tool_index] + as_str(name_value)?
+                              fail "tool call name too long" if updated.byte_len() > MAX_NAME_BYTES
+                              call_names[tool_index] = updated
+                            }
+                          }
+                          if let Ok(arguments_value) = function.get("arguments") {
+                            if arguments_value != null {
+                              let updated = call_args[tool_index] + as_str(arguments_value)?
+                              fail "tool arguments too large" if updated.byte_len() > MAX_ARGUMENT_BYTES
+                              call_args[tool_index] = updated
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                if let Ok(usage_value) = root.get("usage") {
+                  if usage_value != null {
+                    let next = parse_chat_usage(usage_value)?
+                    let merged = merge_usage(accounted, inputs, outputs, next)?
+                    inputs = merged.inputs
+                    outputs = merged.outputs
+                    accounted = true
+                  }
+                }
+                if let Ok(value) = choice.get("finish_reason") {
+                  if value != null {
+                    let reason = as_str(value)?
+                    fail "unsupported finish reason" unless reason in ["stop", "tool_calls"]
+                    if reason == "tool_calls" {
+                      fail "missing tool call" if call_ids.is_empty()
+                    } else {
+                      fail "unexpected tool call" unless call_ids.is_empty()
+                    }
+                    finish_reason = reason
+                    finished = true
+                  }
+                }
+              }
+            }
+          }
+        } else if line_text.starts_with(":") {
+        } else if line_text.starts_with("data:") {
+          let value = line_text.byte_slice(5).trim()
+          if has_event_data { event_data += "\n" }
+          event_data += value
+          has_event_data = true
+        } else if line_text.starts_with("event:") or line_text.starts_with("id:") or line_text.starts_with("retry:") {
+        } else {
+          fail "malformed event stream"
+        }
+      }
+    } else {
+      eof = true
+    }
+  }
+
+  if !gateway {
+    fail "missing stream terminator" unless complete
+  } else if !complete {
+    fail "truncated event stream" unless pending.is_empty()
+    fail "truncated event stream" if has_event_data
+    fail "missing finish" unless finished
+  }
+  fail "missing finish" unless finished
+  let calls = build_calls(call_ids, call_names, call_args, call_types)?
+  fail "missing usage" unless accounted or !calls.is_empty()
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:))
+}
