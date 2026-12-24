@@ -13,8 +13,8 @@ tools:
 	$(MAKE) -C "$(XSH_ROOT)" build
 
 check: tools
-	"$(TOOLS)/xsht" check dev tests $(wildcard src/vertical)
-	"$(TOOLS)/xsht" lint dev tests $(wildcard src/vertical)
+	"$(TOOLS)/xsht" check dev tests $(wildcard src)
+	"$(TOOLS)/xsht" lint dev tests $(wildcard src)
 	"$(TOOLS)/xsht" test
 
 substrate: check

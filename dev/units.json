@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "units": {
+    "vertical": {
+      "paths": [
+        "src/vertical"
+      ],
+      "cases": [
+        "fx:ask-json",
+        "omlx:stream-low",
+        "sessions:resume-history",
+        "permissions:read-note",
+        "permissions:deny-note",
+        "tools:invalid-arguments",
+        "fx:cancel-before-response",
+        "fx:unsupported-command"
+      ],
+      "needs": [],
+      "interfaces": [
+        "Typed command and event projection through a single saved turn"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "foundation": {
+      "paths": [
+        "src/types",
+        "src/events",
+        "src/config",
+        "src/effects"
+      ],
+      "cases": [
+        "fx:config-precedence",
+        "fx:unknown-provider",
+        "fx:unknown-effort",
+        "fx:invalid-option"
+      ],
+      "needs": [
+        "vertical"
+      ],
+      "interfaces": [
+        "Command, event, model identity, authority and wire errors"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "provider": {
+      "paths": [
+        "src/provider"
+      ],
+      "cases": [
+        "omlx:loopback-only",
+        "omlx:no-key",
+        "opencode:go-wire",
+        "opencode:no-key",
+        "openrouter:approved-wire",
+        "openrouter:reject-unapproved",
+        "openrouter:no-key",
+        "gateway:explicit-wire",
+        "gateway:no-key",
+        "gateway:reject-implicit",
+        "provider:no-fallback",
+        "provider:redact",
+        "provider:rejected-credentials",
+        "provider:fragmented-sse",
+        "provider:malformed-sse",
+        "provider:timeout",
+        "provider:ordered-call-ids",
+        "provider:aux-usage"
+      ],
+      "needs": [
+        "foundation"
+      ],
+      "interfaces": [
+        "Stream events, account every request and token"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "storage": {
+      "paths": [
+        "src/session"
+      ],
+      "cases": [
+        "sessions:single-writer",
+        "sessions:restart",
+        "sessions:torn-tail",
+        "sessions:disk-full",
+        "sessions:no-save-conflict",
+        "sessions:limits",
+        "sessions:crash-before-submit",
+        "sessions:crash-after-effect",
+        "sessions:foreign-version"
+      ],
+      "needs": [
+        "foundation"
+      ],
+      "interfaces": [
+        "Exclusive writer and recoverable submission journal"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "reducer": {
+      "paths": [
+        "src/turn"
+      ],
+      "cases": [
+        "turn:step-bound",
+        "turn:cancel",
+        "turn:safe-retry",
+        "turn:unknown-effect-no-replay",
+        "turn:no-prefetch"
+      ],
+      "needs": [
+        "foundation"
+      ],
+      "interfaces": [
+        "Journal before effects and bound retries"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "permission": {
+      "paths": [
+        "src/permission"
+      ],
+      "cases": [
+        "permissions:scope",
+        "permissions:symlink",
+        "permissions:hostile-instructions",
+        "permissions:unknown-deny",
+        "permissions:error-deny",
+        "permissions:noninteractive"
+      ],
+      "needs": [
+        "foundation"
+      ],
+      "interfaces": [
+        "Authorize each typed effect before dispatch"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "tools": {
+      "paths": [
+        "src/tools"
+      ],
+      "cases": [
+        "tools:schema",
+        "tools:bounded-output",
+        "tools:read-only",
+        "tools:cancel-reap",
+        "tools:path-escape"
+      ],
+      "needs": [
+        "permission"
+      ],
+      "interfaces": [
+        "Bounded authorized file and process operations"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "cli": {
+      "paths": [
+        "src/cli",
+        "src/main.xsh"
+      ],
+      "cases": [
+        "fx:version",
+        "fx:help",
+        "fx:ask-help",
+        "fx:ask-text",
+        "fx:stream-events",
+        "usr-cli:ask-json",
+        "usr-cli:resume",
+        "usr-cli:usage",
+        "usr-cli:exit-error",
+        "usr-cli:profile-identity"
+      ],
+      "needs": [
+        "provider",
+        "storage",
+        "reducer",
+        "tools"
+      ],
+      "interfaces": [
+        "Project the same turn events to text and JSON"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    }
+  }
+}

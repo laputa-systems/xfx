@@ -1,6 +1,8 @@
+type Scope = {cases: List[Str]}
+type Units = {units: Map[Scope]}
 type Delta = {remaining: List[Str]}
-const STORE = p".work/tmp/x1.git"
-const TRUST = p".work/tmp/x1-trust.git"
+const STORE = p".work/tmp/x2.git"
+const TRUST = p".work/tmp/x2-trust.git"
 
 cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
   let usr = fp"{e"X1_USR"?}"
@@ -17,7 +19,7 @@ cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
     run git clone -q --bare --no-local --ref-format=reftable --single-branch -b main . $STORE
     run git clone -q --bare --no-local --single-branch -b main . $TRUST
     let tree = run.text git -C $TRUST rev-parse HEAD:dev
-    let controller = run.text git -C $TRUST commit-tree tree.trim() -m "XFX vertical controller"
+    let controller = run.text git -C $TRUST commit-tree tree.trim() -m "XFX headless controller"
     run git -C $TRUST update-ref HEAD controller.trim() base.trim()
   }
   let action = if operation == "unit" { "run" } else { operation }
@@ -38,8 +40,9 @@ cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
   }?
   if !output.is_empty() { print (output.trim()) }
   if operation == "unit" {
-    fail "unit is vertical" unless unit == "vertical"
+    let units = json.read(p"dev/units.json")?.require(Units)?.units
+    fail "unknown unit" unless unit in units
     let delta = json.decode(output)?.require(Delta)?
-    fail "vertical incomplete" unless delta.remaining.is_empty()
+    for id in units[unit].cases { fail f"missing {id}" if id in delta.remaining }
   }
 }

@@ -6,7 +6,7 @@ type State = {claims: Map[Claim]}
 proc rejects(store: Path, trust: Path, head: Str, lease: Str) {
   let usr = fp"{e"X1_USR"?}"
   let result = cd (usr) {
-    run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust land --unit vertical --head $head --lease $lease
+    run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust land --unit headless --head $head --lease $lease
   }?
   assert !result.status.ok
 }
@@ -30,8 +30,8 @@ tempdir dir {
   }
   let usr = fp"{e"X1_USR"?}"
   let store = dir / "control.git"
-  run git clone -q --mirror --ref-format=reftable .work/tmp/x1.git $store
-  let trust = p".work/tmp/x1-trust.git".resolve()?
+  run git clone -q --mirror --ref-format=reftable .work/tmp/x2.git $store
+  let trust = p".work/tmp/x2-trust.git".resolve()?
   let initial = run.text git -C $store rev-parse refs/heads/main
   let base = initial.trim()
   let state = run.text git -C $store rev-parse refs/hillclimb/state
@@ -39,7 +39,7 @@ tempdir dir {
   let accepted = dir / "accepted.json"
   let altered = dir / "altered.json"
   accepted.write(report)
-  for filter in ["del(.cases[0])", ".corpus = (\"a\" * 64)", ".cases[0].outcome = \"native\""] {
+  for filter in ["del(.cases[0])", ".corpus = (\"a\" * 64)", ".cases[8].outcome = \"native\""] {
     let changed = run.text jaq $filter $accepted
     altered.write(changed)
     let compare = cd (usr) {
@@ -50,14 +50,13 @@ tempdir dir {
   let worker = dir / "worker"
   run git clone -q $store $worker
   let lane = worker / "src/vertical"
-  lane.mkdir()
   (lane / "main.xsh").write("print \"wrong answer\"\n")
   run git -C $worker add src/vertical
   run git -C $worker -c user.name=Fixture -c "user.email=fixture@example.invalid" -c commit.gpgsign=false commit -qm wrong
   let tip = run.text git -C $worker rev-parse HEAD
   run git -C $store fetch -q $worker main
   let claims = run.text git -C $store cat-file blob refs/hillclimb/state
-  let lease = json.decode(claims)?.require(State)?.claims["vertical"]
+  let lease = json.decode(claims)?.require(State)?.claims["headless"]
   let outcome = cd (usr) {
     run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust run --head tip.trim()
   }?

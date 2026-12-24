@@ -1,9 +1,20 @@
 {
   "version": 1,
   "units": {
-    "vertical": {
+    "headless": {
       "paths": [
-        "src/vertical"
+        "src/vertical",
+        "src/types",
+        "src/events",
+        "src/config",
+        "src/effects",
+        "src/provider",
+        "src/session",
+        "src/turn",
+        "src/permission",
+        "src/tools",
+        "src/cli",
+        "src/main.xsh"
       ],
       "cases": [
         "fx:ask-json",
@@ -13,16 +24,71 @@
         "permissions:deny-note",
         "tools:invalid-arguments",
         "fx:cancel-before-response",
-        "fx:unsupported-command"
+        "fx:unsupported-command",
+        "fx:config-precedence",
+        "fx:unknown-provider",
+        "fx:unknown-effort",
+        "fx:invalid-option",
+        "omlx:loopback-only",
+        "omlx:no-key",
+        "opencode:go-wire",
+        "opencode:no-key",
+        "openrouter:approved-wire",
+        "openrouter:reject-unapproved",
+        "openrouter:no-key",
+        "gateway:explicit-wire",
+        "gateway:no-key",
+        "gateway:reject-implicit",
+        "provider:no-fallback",
+        "provider:redact",
+        "provider:rejected-credentials",
+        "provider:fragmented-sse",
+        "provider:malformed-sse",
+        "provider:timeout",
+        "provider:ordered-call-ids",
+        "provider:aux-usage",
+        "sessions:single-writer",
+        "sessions:restart",
+        "sessions:torn-tail",
+        "sessions:disk-full",
+        "sessions:no-save-conflict",
+        "sessions:limits",
+        "sessions:crash-before-submit",
+        "sessions:crash-after-effect",
+        "sessions:foreign-version",
+        "turn:step-bound",
+        "turn:cancel",
+        "turn:safe-retry",
+        "turn:unknown-effect-no-replay",
+        "turn:no-prefetch",
+        "permissions:scope",
+        "permissions:symlink",
+        "permissions:hostile-instructions",
+        "permissions:unknown-deny",
+        "permissions:error-deny",
+        "permissions:noninteractive",
+        "tools:schema",
+        "tools:bounded-output",
+        "tools:read-only",
+        "tools:cancel-reap",
+        "tools:path-escape",
+        "fx:version",
+        "fx:help",
+        "fx:ask-help",
+        "fx:ask-text",
+        "fx:stream-events",
+        "usr-cli:ask-json",
+        "usr-cli:resume",
+        "usr-cli:usage",
+        "usr-cli:exit-error",
+        "usr-cli:profile-identity"
       ],
       "needs": [],
       "interfaces": [
-        "Typed command and event projection through a single saved turn"
+        "One headless CLI with separately tested provider, journal, turn, authorization and read contracts"
       ],
       "stop": [
-        "Unowned path or missing interface",
-        "Oracle contradiction or unapproved effect",
-        "Park third nonprogress with replay and unblock condition"
+        "Unknown outcome, authority violation, missing oracle or external effect"
       ]
     }
   }

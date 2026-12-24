@@ -199,18 +199,9 @@ export proc vertical(binary: Path, entry: Path? = null) -> Result[List[Str], Err
 
 ## Restrict fixture execution to the chosen runtime, private state and one listener.
 export proc sandbox(entry: Path, home: Path, note: Path, port: Int, forbid: Bool) -> Result[List[Str], Error] {
-  let policy = r"""(version 1)(deny default)
-(import "system.sb")
-(allow process-exec (literal (param "runtime")))
-(deny process-fork (with send-signal SIGKILL))
-(allow sysctl-read file-read-metadata mach-lookup file-map-executable)
-(allow file-read* (literal (param "runtime")) (literal (param "project")))
-(allow file-read* (subpath "/usr/lib") (subpath "/System") (subpath "/dev") (subpath "/private/etc") (subpath (param "source")) (subpath (param "home")))
-(allow file-write* (subpath (param "state")) (literal "/dev/null"))
-(deny file-write* (literal (param "note")) (with send-signal SIGKILL))
-(allow network-outbound (remote tcp (param "endpoint")))"""
-  let root = entry.parent()
+  let policy = (process.script_path()?.parent() / "fixture.sb").read_text()?
+  let root = if entry.parent().name() == "vertical" { entry.parent().parent() } else { entry.parent() }
   let runtime = applet.current_exe()?
   let restriction = if forbid { "(deny file-read* (literal (param \"note\")) (with send-signal SIGKILL))" } else { "" }
-  ["-D", f"project={root.parent().parent()}/xsht-config.ini", "-D", f"endpoint=localhost:{port}", "-D", f"runtime={runtime}", "-D", f"home={home}", "-D", f"source={root}", "-D", f"state={home}/.fx", "-D", f"note={note}", "-p", policy + restriction, f"{runtime}", f"{entry}", "--"]
+  ["-D", f"project={root.parent()}/xsht-config.ini", "-D", f"endpoint=localhost:{port}", "-D", f"runtime={runtime}", "-D", f"home={home}", "-D", f"source={root}", "-D", f"state={home}/.fx", "-D", f"note={note}", "-p", policy + restriction, f"{runtime}", f"{entry}", "--"]
 }
