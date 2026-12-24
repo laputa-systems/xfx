@@ -4,9 +4,19 @@
 
 2026-12-24 — H0 and X0 open. No XFX product or native score yet. usr 4ea388c9 supplies the provisional skill. H0 still needs the executable protocol and review. X0 has a macOS arm64 oracle for version, help and ask help, source declaration fingerprints and a streaming checkpoint probe. The fingerprints count matching source lines, including parameterized declarations, not runtime case IDs. No production adoption or changes to incumbent FX are authorized.
 
-Both FX profiles now run two isolated ask/resume pairs. The oracle checks the streamed Chat Completions request, selected model and effort, receipt usage, session continuity and replayed history. Its inputs follow usr tools/subagent-bridge/src/fx.ts and FX tests/e2e/{tui-external-editor.test.ts,fixtures/chat-completions.ts}. The session ID varies between runs and must stay equal across resume. The explicit read allow/deny pair uses separate private homes, checks the random file content or structured policy denial in both the provider request and receipt, and checks for extra connections and file mutation. Next inventory provider key reads for the keyless worker requirement.
+Both FX profiles now run two isolated ask/resume pairs. The oracle checks the streamed Chat Completions request, selected model and effort, receipt usage, session continuity and replayed history. Its inputs follow usr tools/subagent-bridge/src/fx.ts and FX tests/e2e/{tui-external-editor.test.ts,fixtures/chat-completions.ts}. The session ID varies between runs and must stay equal across resume. The explicit read allow/deny pair uses separate private homes, checks the random file content or structured policy denial in both the provider request and receipt, and checks for extra connections and file mutation. Next freeze the caller-backed P0 ledger, including the remaining provider profiles. Keep the H0 comparator separate from the still-open claim and landing checks.
 
 Run `make check baseline` before committing, `make modules` for module changes and `make substrate` for primitive changes. Retain every skip as debt. For equal priority choose the first unfinished item in document order. H0 can proceed independently in usr. Do not begin X1 until H0, X0, independent review and owner approval of the frozen closing set. Stop on an oracle contradiction, preserve a minimal replay as reference failure and seek owner disposition before admitting that case. Reference measurements are informational. No optimization work until independent full native correctness across all required profiles.
+
+### Keyless worker boundary
+
+X0 source inventory for the pinned FX and usr trees. The loopback checks use a fresh home, an empty inherited environment and auth type none. They reject Authorization, Proxy-Authorization and X-API-Key request headers. This proves the no-key oMLX fixture on FX. Qualification must exercise XFX under the supervisor for all four connections, including the explicit Gateway and approved OpenRouter route.
+
+| Boundary | Reads to keep outside a keyless worker |
+| --- | --- |
+| Configured connections | FX src/core/config/configured_provider.zig parse_auth accepts none, named bearer environment or command, and rejects file in ordinary settings. src/core/auth/credentials.zig resolveForProvider reads the named variable on startup. src/gateway/configured_transport.zig resolves header variables at 65, calls command_auth.token at 229 and 493, loads file-backed tokens at 252 and 524 and reads the catalog bearer variable at 536. |
+| Gateway | FX src/core/auth/credentials.zig loadGatewayKey selects gateway_endpoint.loadKey or AI_GATEWAY_API_KEY. src/core/gateway_endpoint/gateway_endpoint.zig reads profile key_file or bearer_file, checks address overrides and refreshes the file. src/builtins/gateway.zig reloads request keys at 808, 1185, 1624 and 3403. src/core/app/usage_host.zig also selects the request file. |
+| Supervisor | usr tools/subagent-bridge/src/fx.ts accepts extraEnv, authFiles and secretEnvFiles. fx-supervision.ts secretEnvironment loads environment files for process-supervisor.ts and fx-acp-supervisor.ts. Keep openrouter.ts and token-pass.ts key resolution on the trusted side. Do not pass secrets to the job, worker profile or child tools. |
 
 ### Module distribution feasibility
 
@@ -35,7 +45,7 @@ make check baseline
 make substrate
 ```
 
-The latter runs all 51 frozen producer IDs in dev/substrate.json. macOS returned incomplete with 48 passes and three skips. Repeat on Linux with strace, O_DIRECT and a private PID namespace permitting ns_last_pid. Native Linux amd64 and arm64 remain unverified. Buildlib acquisition, runtime enumeration and dispositions, the remaining X0 measurements and caller-backed P0 freeze remain open.
+The latter runs all 51 frozen producer IDs in dev/substrate.json. macOS returned incomplete with 48 passes and three skips. The pinned debug build on Linux arm64 passed the local streaming test and 49 producer cases, including strace and O_DIRECT. Linux skipped macOS fcntl and PID recycling. The latter still needs an unprivileged user and PID namespace where unshare -Urpf --mount-proc true succeeds. The documented XSH namespace profile allowed unshare but the container refused the proc mount. Run the exact ID tests/xsh/process-failure-ownership.xsh::test_released_handle_cannot_signal_a_recycled_pid with xsht test --exact-id on a native Linux host. Linux amd64 remains unverified. Buildlib acquisition, runtime enumeration and dispositions, the remaining X0 measurements and caller-backed P0 freeze remain open.
 
 ## Mission and authority
 

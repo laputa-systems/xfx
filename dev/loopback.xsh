@@ -50,6 +50,9 @@ proc serve(peer: TcpConnection, resumed: Bool, scenario: Scenario, marker: Str, 
     }
     guard let head = net.parse_request_head(raw)? else { fail "missing request" }
     assert head.method == "POST" and head.target == "/v1/chat/completions"
+    for header in head.headers {
+      assert header.name.lower() not in ["authorization", "proxy-authorization", "x-api-key"]
+    }
     let sizes = [h.value as Int for h in head.headers if h.name.lower() == "content-length"]
     assert sizes.len() == 1 and sizes[0] > 0 and sizes[0] <= 1048576
     var body = raw[head.consumed..]
