@@ -1,3 +1,5 @@
+use loopback
+
 const FX = "0db4188985e20569bbba8feabcb0fe8c7502c697"
 const ROOT = p".work/wt/fx"
 const ZIG = p".work/tmp/compiler/zig-0.17.1-aarch64-apple-darwin/bin/zig"
@@ -35,6 +37,10 @@ proc profile(binary: Path) {
   verify(binary, ["--version"], "eb063a758d88b1ace8c857fa431aa5eac675e5f2e69ebe449242cdd28f042984")
   verify(binary, ["--help"], "08df173624b8e0fc21fedbfaf832da077f1dce0a5d2e6d6b9f6d7e511c9307a5")
   verify(binary, ["ask", "--help"], "722740aad117723261133845cae1d80cb46f57afb0e5411c3e257cac01b4ef7d")
+  for _ in range(2) {
+    loopback.ask(binary)
+  }
+  print "ask and resume passed twice"
 }
 
 cli main(installed: Path) {

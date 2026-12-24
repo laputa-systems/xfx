@@ -4,7 +4,17 @@
 
 2026-12-24 — H0 and X0 open. No XFX product or native score yet. usr 4ea388c9 supplies the provisional skill. H0 still needs the executable protocol and review. X0 has a macOS arm64 oracle for version, help and ask help, source declaration fingerprints and a streaming checkpoint probe. The fingerprints count matching source lines, including parameterized declarations, not runtime case IDs. No production adoption or changes to incumbent FX are authorized.
 
-Next take X0 loopback ask. Drive both FX profiles twice using the CLI arguments from usr tools/subagent-bridge/src/fx.ts and the omlx settings in FX tests/e2e/tui-external-editor.test.ts with a fresh ephemeral loopback port. Require a bounded streamed answer and verify the actual request, identity, usage and saved session. Then extend to one authorized read, denial and resume. Run `make check baseline` before committing. Run `make substrate` for primitive changes and retain every skip as debt. For equal priority choose the first unfinished item in document order. H0 can proceed independently in usr. Do not begin X1 until H0, X0, independent review and owner approval of the frozen closing set. Stop on an oracle contradiction, preserve a minimal replay as reference failure and seek owner disposition before admitting that case. No performance work until independent full native correctness across all required profiles.
+Both FX profiles now run two isolated ask/resume pairs. The oracle checks the streamed Chat Completions request, selected model and effort, receipt usage, session continuity and replayed history. Its inputs follow usr tools/subagent-bridge/src/fx.ts and FX tests/e2e/{tui-external-editor.test.ts,fixtures/chat-completions.ts}. The session ID varies between runs and must stay equal across resume. Next extend X0 with one authorized read and a denial against the same fixture. Keep request counts and independent filesystem effects observable.
+
+Run `make check baseline` before committing, `make modules` for module changes and `make substrate` for primitive changes. Retain every skip as debt. For equal priority choose the first unfinished item in document order. H0 can proceed independently in usr. Do not begin X1 until H0, X0, independent review and owner approval of the frozen closing set. Stop on an oracle contradiction, preserve a minimal replay as reference failure and seek owner disposition before admitting that case. Reference measurements are informational. No optimization work until independent full native correctness across all required profiles.
+
+### Module distribution feasibility
+
+`make modules XMCP_REPO=/path/to/xmcp` stages the pinned Git export of LICENSE, mcp.xsh and mcp/ in a disposable directory. It exercises client.options offline under the XFX tool pair, demonstrates ambient path shadowing and requires a missing client to fail. This checks one consumer call. XMCP's own sources.lock.json pins be6de066, so compatibility of the whole SDK with c4642db9 remains open.
+
+Prefer Buildlib for assembly. At [fb7e2279](https://github.com/laputa-systems/buildlib/blob/fb7e22796812a294e732aa8f42c6d72fcd7d5af6/scripts/package_xsh.xsh) the producer selects flat filenames and the [launcher](https://github.com/laputa-systems/buildlib/blob/fb7e22796812a294e732aa8f42c6d72fcd7d5af6/bootstrap/buildlib-tasks) verifies a flat directory. XMCP requires 14 nested modules beside mcp.xsh. Reuse archive and member verification, private staging and atomic publication. Before proposing a shared format, demonstrate a deterministic nested export with exact transitive inputs, rejecting extra files, links, path escapes, duplicate module names and incompatible runtime pins. Keep hillclimb tooling outside the deployed closure.
+
+XSH src/loader.rs searches beside the importer, then XSH_MODULE_PATH, then project roots. Launch an exact runtime with an isolated module tree, explicit project config and no inherited module path. Test relocation, offline execution, failed activation and rollback before installation. A shared store, usr profiles and Laputa generation integration remain proposals. Avoid a registry, resolver, hooks and runtime fetching.
 
 ### Reproduce the first X0 checks
 
@@ -94,7 +104,7 @@ Each concept has one home; no private substitute when an interface is missing. W
 
 ## Sequence
 
-H0 and X0 may run concurrently. X1 establishes the executable proof loop; no bulk port before it. Every listed command beginning with make is a *deliverable to implement*, not an existing command. Make is a thin compatibility entrypoint for Buildlib/XSH, not a second graph. All proofs name exact commit, tool identities, corpus hash, profile and outcome. Targets Linux amd64/arm64 musl first; macOS arm64 developer convenience and native qualification before distributing that target. No new macOS PR gate.
+H0 and X0 may run concurrently. X1 establishes the executable proof loop. The Makefile lists implemented commands. Other make targets below are deliverables. Make stays a thin compatibility entrypoint for Buildlib/XSH. All proofs name exact commit, tool identities, corpus hash, profile and outcome. Targets Linux amd64/arm64 musl first, macOS arm64 developer convenience and native qualification before distributing that target. No new macOS PR gate.
 
 ### H0 — usr hillclimb extraction and pilot contract (parallel with X0)
 
