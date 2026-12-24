@@ -1,30 +1,30 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
-import { createServer } from "node:http"
+import { decode, fixture, rows, text } from "./observations.ts"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 
 const [usr, subject, runtime] = process.argv.slice(2)
 const { makeFxAdapter, fxResult } = await import(pathToFileURL(join(usr, "tools/subagent-bridge/src/fx.ts")).href)
-const home = realpathSync(mkdtempSync(join(process.env.TMPDIR!, "consumer-")))
+const home = realpathSync(mkdtempSync(join(text(process.env.TMPDIR), "consumer-")))
 const directory = join(home, "workspace")
 const logDirectory = join(home, "jobs")
 mkdirSync(directory)
 mkdirSync(logDirectory)
 const selection = { provider: "omlx", model: "private-model", runtimeVersion: "0.0.21", effort: "low" }
 const calls: string[][] = []
-const server = createServer(async (request, response) => {
+const server = fixture(async (request, response) => {
   assert.equal(request.method, "POST")
   assert.equal(request.url, "/v1/chat/completions")
   assert.equal(request.headers.authorization, undefined)
   const chunks: Buffer[] = []
   for await (const part of request) chunks.push(part)
-  const body = JSON.parse(Buffer.concat(chunks).toString())
+  const body = decode(Buffer.concat(chunks).toString())
   assert.equal(body.model, selection.model)
   assert.equal(body.stream, true)
-  calls.push(body.messages.map((m: {content: string}) => m.content))
+  calls.push(rows(body.messages).map(m => text(m.content)))
   const reply = [
     { choices: [{ index: 0, delta: { role: "assistant", content: "fixture response" }, finish_reason: null }] },
     { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
@@ -54,7 +54,7 @@ try {
   for (const prompt of ["first request", "second request"]) {
     const run = client.start({ ...input, prompt, resume })
     const deadline = Date.now() + 20000
-    let status
+    let status: ReturnType<typeof fxResult>
     do {
       await sleep(40)
       status = fxResult(run, selection)

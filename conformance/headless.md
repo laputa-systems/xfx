@@ -29,6 +29,8 @@ Only credential-free loopback fixtures are admitted. OpenCode Go and oMLX use Ch
 
 The only tool reads a regular workspace file up to 16 KiB. An exact allow map narrows scope. The string allow grants the whole workspace. Unknown decisions deny. Keep private state and secrets outside the workspace. The test harness adds a host sandbox. Direct execution relies on the caller for process isolation.
 
+The CLI uses the default SIGINT and SIGTERM dispositions. There is no child process or background queue to drain. The pinned XSH evaluator intercepts a self-signal while its hook is active and reports cleanup escalation (exit 3). Consequently Ctrl-C terminates immediately without a cleanup notice. Atomic publication protects the last complete journal, though a killed writer may leave an unpublished temporary file. Revisit cooperative cancellation before adding supervised children or when XSH can re-raise from its hook.
+
 One writer holds a session-specific lock. Each session binds a workspace, model and provider. The private 512 KiB journal stores full conversation snapshots before each submission, before each effect and at completion. Atomic replacement preserves the prior prefix on failed publication. Interrupted sessions with outstanding work require inspection. Start a fresh session instead of replaying an unknown effect. Pilot histories lack these bindings.
 
 ## Reproduce the gate

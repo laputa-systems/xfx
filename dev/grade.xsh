@@ -25,7 +25,7 @@ cli main(tree: Path, head: Str, focus: Str) {
   let interpreter = hash.sha256(node)?.hex()
   assert interpreter == "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13"
   var inputs = built + release + interpreter
-  for file in ["loopback.xsh", "plan.json", "units.json", "fixture.sb", "headless.ts", "consumer.ts", "consumer-run", "projections.json"] {
+  for file in ["loopback.xsh", "plan.json", "units.json", "fixture.sb", "headless.ts", "observations.ts", "consumer.ts", "consumer-run", "projections.json"] {
     inputs += hash.sha256(here / file)?.hex()
   }
   let corpus = hash.sha256(bytes.from_text(inputs)).hex()
