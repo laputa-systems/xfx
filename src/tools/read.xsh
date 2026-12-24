@@ -6,7 +6,7 @@ use permission.rules as permission
 export type ResultText = {text: Str, bytes: Int, truncated: Bool}
 
 ## Recorded tool call with normalized arguments and result text.
-export type Call = {name: Str, call_id: Str, status: Str, arguments: Map[Any], result: ResultText}
+export type Call = {name: Str, call_id: Str, success: Bool, arguments: Map[Any], result: ResultText}
 
 type SchemaProperty = {type: Str}
 type SchemaProperties = {path: SchemaProperty}
@@ -23,19 +23,19 @@ export proc schema() -> ToolSchema {
   {type: "function", function: {name: "read_file", parameters: {type: "object", properties: {path: {type: "string"}}, required: ["path"], additionalProperties: false}}}
 }
 
-pure tool_result(call_id: Str, name: Str, status: Str, arguments: Map[Any], text: Str) -> Call {
+pure tool_result(call_id: Str, name: Str, success: Bool, arguments: Map[Any], text: Str) -> Call {
   let result = ResultText(text, bytes.from_text(text).len(), false)
-  Call(name:, call_id:, status:, arguments:, result:)
+  Call(name:, call_id:, success:, arguments:, result:)
 }
 
 proc failure(call_id: Str, name: Str, arguments: Map[Any], kind: Str, reason: Str, message: Str) -> Result[Call, Error] {
   let text = json.encode({error: {type: kind, reason: reason, denied: false, tool_name: "read_file", message: message}})?
-  Ok(tool_result(call_id, name, "error", arguments, text))
+  Ok(tool_result(call_id, name, false, arguments, text))
 }
 
 proc denial(call_id: Str, name: Str, arguments: Map[Any]) -> Result[Call, Error] {
   let text = json.encode({error: {type: "tool_permission_denied", reason: "policy_denied", denied: true, tool_name: "read_file"}})?
-  Ok(tool_result(call_id, name, "error", arguments, text))
+  Ok(tool_result(call_id, name, false, arguments, text))
 }
 
 pure read_failure(error: Error) -> ReadFailure {
@@ -45,13 +45,10 @@ pure read_failure(error: Error) -> ReadFailure {
   if error is PermissionDenied {
     return ReadFailure(reason: "permission_denied", message: "read_file was denied by the host")
   }
-  if error.message.find("exceeds max_bytes") != null {
-    return ReadFailure(reason: "file_too_large", message: "read_file file exceeds 16384 bytes")
-  }
   ReadFailure(reason: "read_failed", message: "read_file could not read the requested file")
 }
 
-proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: Any) -> Result[Call, Error] {
+proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: permission.Scope) -> Result[Call, Error] {
   if "path" not in fields {
     return failure(call_id, name, fields, "tool_argument_error", "missing_path", "read_file requires the path argument")
   }
@@ -82,10 +79,10 @@ proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: Any) ->
     let lines = content.lines()
     let numbered = [f"{i + 1}\t{lines[i]}" for i in range(lines.len())]
     let text = f"<path>{path}</path>\n<content>\n{numbered.join("\n")}\n</content>"
-    return Ok(tool_result(call_id, name, "success", fields, text))
+    return Ok(tool_result(call_id, name, true, fields, text))
   }
   let text = "read_file field \"path\" must be a string"
-  Ok(tool_result(call_id, name, "error", fields, text))
+  Ok(tool_result(call_id, name, false, fields, text))
 }
 
 ## Performs one read_file call and reports a recorded Call.
@@ -115,11 +112,10 @@ proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: Any) ->
 ## `tool_read_error` messages and reasons are:
 ## `file_not_found`: `read_file could not find the requested file`;
 ## `permission_denied`: `read_file was denied by the host`;
-## `file_too_large`: `read_file file exceeds 16384 bytes`;
 ## `invalid_utf8`: `read_file file is not valid UTF-8`;
 ## `read_failed`: `read_file could not read the requested file`.
 ## An unsupported tool name or empty call_id fails with `unsupported tool request`.
-export proc perform(id: Str, name: Str, arguments: Str, rules: Any) -> Result[Call, Error] {
+export proc perform(id: Str, name: Str, arguments: Str, rules: permission.Scope) -> Result[Call, Error] {
   fail "unsupported tool request" unless name == "read_file" and !id.is_empty()
   guard let decoded = json.decode(arguments) else {
     return failure(id, name, {}, "tool_argument_error", "invalid_json", "read_file arguments must be valid JSON")

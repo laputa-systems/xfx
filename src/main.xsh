@@ -1,6 +1,6 @@
 #!/usr/bin/env -S xsh --
 use cli.app
 
-on INT [process] { exit 130 }
-on TERM [process] { exit 143 }
+process.set_signal_action("INT", "default")
+process.set_signal_action("TERM", "default")
 app.dispatch(args)

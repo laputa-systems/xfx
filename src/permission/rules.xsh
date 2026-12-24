@@ -10,15 +10,23 @@ export pure valid_path(candidate: Str) -> Bool {
   true
 }
 
-## Reports whether rules explicitly allow a path; all other settings deny.
-export pure permitted(candidate: Str, rules: Any) -> Bool {
-  return rules == "allow" when rules is Str
-  if rules is Map[Any] {
-    let table = rules
-    if candidate in table {
-      let decision = table[candidate]
-      return decision == "allow" when decision is Str
+## Only the settings decoder sees untrusted policy values.
+export type Scope = {workspace: Bool, paths: List[Str]}
+
+## Unknown and noninteractive decisions deny.
+export proc decode(raw: Any) -> Scope {
+  return Scope(raw == "allow", []) when raw is Str
+  let paths = collect {
+    if raw is Map[Any] {
+      for {key, value} in raw {
+        yield key when value is Str and value == "allow" and valid_path(key)
+      }
     }
   }
-  false
+  Scope(false, paths)
+}
+
+## Require workspace authority or an explicit allow entry for this path.
+export pure permitted(candidate: Str, rules: Scope) -> Bool {
+  rules.workspace or candidate in rules.paths
 }

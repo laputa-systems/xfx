@@ -4,7 +4,7 @@
 export type Invocation = {name: Str, arguments: Str}
 
 ## A decoded tool call in wire order.
-export type Tool = {id: Str, type: Str, function: Invocation}
+export type Tool = {id: Str, function: Invocation}
 
 ## One completed model reply with optional accounting.
 export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool}
@@ -107,7 +107,7 @@ proc build_calls(ids: Map[Int, Str], names: Map[Int, Str], arguments: Map[Int, S
       fail "tool call name too long" if name.byte_len() > MAX_NAME_BYTES
       fail "tool arguments too large" if arguments_text.byte_len() > MAX_ARGUMENT_BYTES
       fail "unsupported tool call type" unless types[index] == "function"
-      yield Tool(id:, type: "function", function: Invocation(name:, arguments: arguments_text))
+      yield Tool(id:, function: Invocation(name:, arguments: arguments_text))
     }
   }
   Ok(calls)
@@ -143,7 +143,7 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
       pending = bytes.concat([pending, part])
       while !complete {
         guard let offset = pending.find(b"\n") else { break }
-        let line_text = (pending[..offset] as Str).trim()
+        let line_text = pending[..offset].utf8()?.trim()
         pending = pending[offset + 1..]
         if line_text.is_empty() {
           if has_event_data {

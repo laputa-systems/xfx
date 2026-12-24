@@ -1,14 +1,37 @@
 ##! Parse trusted profile settings and the explicit headless command.
 
+use permission.rules as permission
+
 ## Only local keyless proxy connections are admitted.
 export enum Route { Local, Go, Router, Gateway }
 ## Projection of a completed turn.
 export enum Mode { Text, Json, Events }
 ## Validated command with provider identity and finite resource bounds.
-export type Ask = {home: Path, provider: Str, route: Route, url: Str, model: Str, effort: Str, prompt: Str, mode: Mode, resume: Str?, save: Bool, steps: Int, timeout: Duration, rules: Any}
+export type Ask = {home: Path, provider: Str, route: Route, url: Str, model: Str, effort: Str, prompt: Str, mode: Mode, resume: Str?, save: Bool, steps: Int, timeout: Duration, rules: permission.Scope}
 type Auth = {type: Str}
 type Connection = {protocol: Str, base_url: Str, auth: Auth}
 type Settings = {provider: Str, providers: Map[Connection], models: Map[Str], permission: Map[Any]}
+
+## A blank operand denotes a switch.
+export type OptionSpec = {operand: Str, description: Str}
+
+## Argument values and descriptions shared by parsing and help.
+export proc options_schema() -> Map[OptionSpec] {
+  {
+    "--profile": OptionSpec(operand: "NAME", description: "select settings under profiles/NAME"),
+    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter or gateway"),
+    "--model": OptionSpec(operand: "ID", description: "configured model for the selected provider"),
+    "--effort": OptionSpec(operand: "LEVEL", description: "low (default), medium, high, xhigh or max"),
+    "--resume": OptionSpec(operand: "ID", description: "resume a committed session in this workspace"),
+    "--config": OptionSpec(operand: "max_agent_steps=N", description: "default 8, limited by FX_MAX_AGENT_STEPS (default 2000)"),
+    "--timeout": OptionSpec(operand: "SECONDS", description: "deadline 1 to 300, default 10"),
+    "--no-save": OptionSpec(operand: "", description: "skip persistence, incompatible with --resume"),
+    "--json": OptionSpec(operand: "", description: "emit one receipt instead of text"),
+    "--stream-events": OptionSpec(operand: "", description: "emit JSON lines, takes precedence over --json"),
+    "--no-color": OptionSpec(operand: "", description: "plain output (already the default)"),
+    "--quiet": OptionSpec(operand: "", description: "suppress progress (already the default)"),
+  }
+}
 
 proc number(raw: Str, bound: Int) -> Result[Int] {
   fail "invalid limit" unless rx"^[1-9][0-9]{0,3}$".matches(raw)
@@ -23,21 +46,24 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   var profile = ""
   if words[0] == "--profile" {
     fail "missing profile" unless words.len() >= 3
+    fail "empty profile" if words[1].is_empty()
     profile = words[1]
     i = 2
   }
   fail "expected ask" unless words[i] == "ask"
   i += 1
+  let schema = options_schema()
   var options: Map[Str] = {}
   while i < words.len() and words[i].starts_with("--") {
     let key = words[i]
     i += 1
     break when key == "--"
     fail "duplicate flag" if key in options
-    if key in ["--json", "--stream-events", "--no-color", "--no-save", "--quiet"] {
+    fail "unknown ask option" unless key in schema
+    if schema[key].operand.is_empty() {
       options[key] = ""
     } else {
-      fail "unsupported option" unless key in ["--provider", "--model", "--effort", "--resume", "--config", "--timeout", "--profile"] and i < words.len()
+      fail "expected a value for the ask option" unless i < words.len()
       options[key] = words[i]
       i += 1
     }
@@ -46,6 +72,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let save = "--no-save" not in options
   fail "resume requires saving" if !save and "--resume" in options
   fail "duplicate profile" if !profile.is_empty() and "--profile" in options
+  fail "empty profile" if "--profile" in options and options["--profile"].is_empty()
   profile = options.get("--profile") ?? profile
   let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
   var home = fp"{base}"
@@ -86,6 +113,6 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   }
   let seconds = number(options.get("--timeout") ?? "10", 300)?
   let resume = if "--resume" in options { options["--resume"] } else { null }
-  let rules = cfg.permission.get("read") ?? "deny"
+  let rules = permission.decode(cfg.permission.get("read") ?? "deny")
   Ok(Ask(home:, provider:, route:, url:, model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:))
 }
