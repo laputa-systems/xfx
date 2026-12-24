@@ -117,6 +117,11 @@ async function cli() {
     }
     check(id,views,[[0,true,0],[0,true,0],[0,true,0]])
   }
+  const help = await run([]).done
+  assert.equal(help.code,0)
+  for(const args of [["-h"],["--help"],["ask","-h"],["ask","--help"]]) assert.deepEqual(await run(args).done,help)
+  for(const option of ["--config","--timeout","--resume","--profile","--no-color","--quiet","--no-save","--stream-events","--provider","--model","--effort","--json","FX_HOME","FX_MAX_AGENT_STEPS","FX_MODEL","FX_PROVIDER","Ctrl-C"]) assert(help.stdout.includes(option))
+  assert.equal((await run(["--version"]).done).stdout.trim(),"0.0.21")
   for (const fx of [source,installed,undefined]) {
     reset()
     const r = await run(["ask","--no-save","--no-color","--provider","omlx","--model",model,"--effort","low","--",prompt],{fx}).done
@@ -262,9 +267,10 @@ async function permissions() {
   const {child,done} = run([...plain,"--",prompt])
   await waitFor(()=>packets.length===2)
   child.kill("SIGINT")
-  check("turn:cancel",[(await done).code,packets.length],[130,2])
+  const stopped = await done
+  check("turn:cancel",[stopped.signal,stopped.stdout,packets.length],["SIGINT","",2])
   assert.throws(()=>process.kill(-child.pid!,0),{code:"ESRCH"})
-  check("tools:cancel-reap",child.exitCode,130)
+  check("tools:cancel-reap",child.signalCode,"SIGINT")
 }
 
 async function sessions() {
