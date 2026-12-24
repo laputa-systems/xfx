@@ -2,7 +2,7 @@
 
 The controller takes [plan.json](plan.json) from a trusted checkout. The corpus is the SHA-256 of [inputs.sha256](inputs.sha256) with the reference pins below. Check it with `sha256sum -c conformance/inputs.sha256` in that checkout. Changing a case, fixture, pin or disposition requires an independently reviewed new epoch. Copying a worker's checksum file would defeat this check.
 
-Each string is a profile and local ID separated by one colon. All 100 are required. The [vertical proof](vertical.md) covers eight on Darwin arm64. The [headless candidate](headless.md) adds 57 cases awaiting qualification. The final 35 remain untested. The plan fixes exclusive paths, prerequisites and scope. It supplies no approvals and grants no worker write access to evaluators, adapters, pins, or fixtures. The coordinator owns product interfaces and any transfer of the vertical implementation into the shared modules. Keep one turn loop throughout.
+Each string is a profile and local ID separated by one colon. All 100 are required. The [vertical proof](vertical.md) covers eight on Darwin arm64. The [headless candidate](headless.md) passed [all 65 cases](x2/candidate-sweep.json) on the expanded controller. Independent approval and qualification remain open. The final 35 remain untested. The plan fixes exclusive paths, prerequisites and scope. It supplies no approvals and grants no worker write access to evaluators, adapters, pins, or fixtures. The coordinator owns product interfaces and any transfer of the vertical implementation into the shared modules. Keep one turn loop throughout.
 
 | Closing set | Required units | Cumulative native IDs |
 | --- | --- | --- |
