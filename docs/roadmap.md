@@ -2,7 +2,30 @@
 
 ## Status
 
-2026-12-24 — owner commissioned XFX, a Tier 2 XSH implementation of the fleet's reduced-scope FX coding-agent harness, and development of usr's reusable hillclimb skill as part of the same campaign. New repository; no implementation, runtime measurements or qualification yet. Start H0 and X0 in parallel, then X1; all later work follows the dependency graph. This document is the campaign charter, sequence and status until the project needs a separate short charter. No production adoption or changes to incumbent FX are authorized by this plan.
+2026-12-24 — H0 and X0 open. No XFX product or native score yet. usr 4ea388c9 supplies the provisional skill. H0 still needs the executable protocol and review. X0 has a macOS arm64 oracle for version, help and ask help, source declaration fingerprints and a streaming checkpoint probe. The fingerprints count matching source lines, including parameterized declarations, not runtime case IDs. No production adoption or changes to incumbent FX are authorized.
+
+Next take X0 loopback ask. Drive both FX profiles twice using the CLI arguments from usr tools/subagent-bridge/src/fx.ts and the omlx settings in FX tests/e2e/tui-external-editor.test.ts with a fresh ephemeral loopback port. Require a bounded streamed answer and verify the actual request, identity, usage and saved session. Then extend to one authorized read, denial and resume. Run `make check baseline` before committing. Run `make substrate` for primitive changes and retain every skip as debt. For equal priority choose the first unfinished item in document order. H0 can proceed independently in usr. Do not begin X1 until H0, X0, independent review and owner approval of the frozen closing set. Stop on an oracle contradiction, preserve a minimal replay as reference failure and seek owner disposition before admitting that case. No performance work until independent full native correctness across all required profiles.
+
+### Reproduce the first X0 checks
+
+Use a primary checkout with .work/ in .git/info/exclude, the fleet Rust toolchain and an existing FX clone. On macOS arm64 the following sets up empty scratch paths. The XSH pin has no matching release, so make builds both tools from source. The Zig archive matches FX .github/tools.lock.json. The installed binary digest comes from the pinned usr tools/subagent-bridge/experiment/fx/pin.json. The Apache license comes from the pinned FX LICENSE. No FX implementation or bundled third-party material has been imported.
+
+```sh
+mkdir -p .work/tmp .work/wt
+export TMPDIR="$PWD/.work/tmp"
+git clone --no-checkout git@github.com:laputa-systems/xsh.git .work/tmp/xsh
+git -C .work/tmp/xsh checkout --detach c4642db97e68af279c312f9dee30a606de4d8eae
+git -C ../fx fetch origin 0db4188985e20569bbba8feabcb0fe8c7502c697
+git -C ../fx worktree add --detach "$PWD/.work/wt/fx" 0db4188985e20569bbba8feabcb0fe8c7502c697
+archive=zig-0.17.1-aarch64-apple-darwin.tar.xz
+gh release download release-9572e4f3f4438a9abb2a97fb33c78e8488ad1e25 -R laputa-systems/zig-build -p "$archive" -D "$TMPDIR"
+printf '%s  %s\n' de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d "$TMPDIR/$archive" | sha256sum -c - &&
+  mkdir "$TMPDIR/compiler" && tar -xf "$TMPDIR/$archive" -C "$TMPDIR/compiler"
+make check baseline
+make substrate
+```
+
+The latter runs all 51 frozen producer IDs in dev/substrate.json. macOS returned incomplete with 48 passes and three skips. Repeat on Linux with strace, O_DIRECT and a private PID namespace permitting ns_last_pid. Native Linux amd64 and arm64 remain unverified. Buildlib acquisition, runtime enumeration and dispositions, the remaining X0 measurements and caller-backed P0 freeze remain open.
 
 ## Mission and authority
 

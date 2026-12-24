@@ -1,0 +1,3 @@
+[[select]]
+standard = "executable-contracts"
+paths = ["/dev/baseline.xsh", "/dev/substrate.json", "/xsht-config.ini"]
