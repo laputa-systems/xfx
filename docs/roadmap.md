@@ -2,11 +2,11 @@
 
 ## Status
 
-2026-12-24 — H0 and X0 open. No XFX product or native score yet. usr 4ea388c9 supplies the provisional skill. H0 still needs the executable protocol and review. X0 has a macOS arm64 oracle for version, help and ask help, source declaration fingerprints and a streaming checkpoint probe. The fingerprints count matching source lines, including parameterized declarations, not runtime case IDs. No production adoption or changes to incumbent FX are authorized.
+2026-12-24 — H0 and X0 are at independent review and the owner checkpoint. Hold X1 until both clear. The H0 coordinator proposal is on joshuarli/usr feat/hillclimb-score, tools/hillclimb/README.md. It uses a dedicated bare integration store, a pinned controller and an independently authenticated review adapter. The fixture approval is synthetic. The proposal does not activate a production reviewer or change routing.
 
-Both FX profiles now run two isolated ask/resume pairs. The oracle checks the streamed Chat Completions request, selected model and effort, receipt usage, session continuity and replayed history. Its inputs follow usr tools/subagent-bridge/src/fx.ts and FX tests/e2e/{tui-external-editor.test.ts,fixtures/chat-completions.ts}. The session ID varies between runs and must stay equal across resume. The explicit read allow/deny pair uses separate private homes, checks the random file content or structured policy denial in both the provider request and receipt, and checks for extra connections and file mutation. Next freeze the caller-backed P0 ledger, including the remaining provider profiles. Keep the H0 comparator separate from the still-open claim and landing checks.
+The [frozen proposal](../conformance/README.md) gives the reference inventories, dispositions and expected effects. XFX has no product yet. Zero of 100 P0 cases have native evidence. The first closing set is the eight vertical cases. After approval, the coordinator first records a failing subject and builds trusted reference and negative controls for vertical. Then run that unit under the accepted usr protocol. Keep the verifier, pins and review authority outside worker scope. Future make targets are specified below.
 
-Run `make check baseline` before committing, `make modules` for module changes and `make substrate` for primitive changes. Retain every skip as debt. For equal priority choose the first unfinished item in document order. H0 can proceed independently in usr. Do not begin X1 until H0, X0, independent review and owner approval of the frozen closing set. Stop on an oracle contradiction, preserve a minimal replay as reference failure and seek owner disposition before admitting that case. Reference measurements are informational. No optimization work until independent full native correctness across all required profiles.
+Before each commit run `make check baseline`, plus `make modules` on module changes and `make substrate` on primitive changes. Retain all skips as debt. For independent review use the exact Git head. Require full sweeps on landing, preserve prior native IDs and stop at each milestone for owner approval of the next frozen set. A contradictory reference blocks that case pending a minimal replay and owner decision. Split, repair an interface or escalate after two nonprogress attempts. Park the third with a reproducer and unblock condition. No optimization before independent full native correctness on every required profile. No live dispatch, production adoption or incumbent FX changes.
 
 ### Keyless worker boundary
 
@@ -26,9 +26,9 @@ Use Buildlib for assembly. At [fb7e2279](https://github.com/laputa-systems/build
 
 XSH src/loader.rs searches beside the importer, then XSH_MODULE_PATH, then project roots. Launch an exact runtime with an isolated module tree, explicit project config and no inherited module path. Test relocation, offline execution, failed activation and rollback before installation. A shared store, usr profiles and Laputa generation integration remain proposals. Avoid a registry, resolver, hooks and runtime fetching.
 
-### Reproduce the first X0 checks
+### Reproduce X0
 
-Use a primary checkout with .work/ in .git/info/exclude, the fleet Rust toolchain and an existing FX clone. On macOS arm64 the following sets up empty scratch paths. The XSH pin has no matching release, so make builds both tools from source. The Zig archive matches FX .github/tools.lock.json. The installed binary digest comes from the pinned usr tools/subagent-bridge/experiment/fx/pin.json. The Apache license comes from the pinned FX LICENSE. No FX implementation or bundled third-party material has been imported.
+Use a primary checkout with .work/ in .git/info/exclude, the fleet Rust toolchain and an existing FX clone. On macOS arm64 the following sets up empty scratch paths. The XSH pin has no matching release, so make builds both tools from source. Use ~/.local/bin/{bun,jaq,python3,fx} at the exact binary hashes checked by dev/registration.xsh and dev/baseline.xsh. The Buildlib cache provides CPython 3.15.1 and Bun 1.4.6-dev.eb788fcf. Run the Buildlib download above before baseline. The Zig archive matches FX .github/tools.lock.json. The installed binary digest comes from the pinned usr tools/subagent-bridge/experiment/fx/pin.json. The Apache license comes from the pinned FX LICENSE. No FX implementation or bundled third-party material has been imported.
 
 ```sh
 mkdir -p .work/tmp .work/wt
@@ -42,10 +42,11 @@ gh release download release-9572e4f3f4438a9abb2a97fb33c78e8488ad1e25 -R laputa-s
 printf '%s  %s\n' de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d "$TMPDIR/$archive" | sha256sum -c - &&
   mkdir "$TMPDIR/compiler" && tar -xf "$TMPDIR/$archive" -C "$TMPDIR/compiler"
 make check baseline
+make modules
 make substrate
 ```
 
-The latter runs all 51 frozen producer IDs in dev/substrate.json. macOS returned incomplete with 48 passes and three skips. The pinned debug build on Linux arm64 passed the local streaming test and 49 producer cases, including strace and O_DIRECT. Linux skipped macOS fcntl and PID recycling. The latter still needs an unprivileged user and PID namespace where unshare -Urpf --mount-proc true succeeds. The documented XSH namespace profile allowed unshare but the container refused the proc mount. Run the exact ID tests/xsh/process-failure-ownership.xsh::test_released_handle_cannot_signal_a_recycled_pid with xsht test --exact-id on a native Linux host. Linux amd64 remains unverified. Buildlib acquisition, runtime enumeration and dispositions, the remaining X0 measurements and caller-backed P0 freeze remain open.
+The latter runs all 51 frozen producer IDs in dev/substrate.json. macOS returned incomplete with 48 passes and three skips. The pinned debug build on Linux arm64 passed the local streaming test and 49 producer cases, including strace and O_DIRECT. Linux skipped macOS fcntl and PID recycling. The latter still needs an unprivileged user and PID namespace where unshare -Urpf --mount-proc true succeeds. The documented XSH namespace profile allowed unshare but the container refused the proc mount. Run the exact ID tests/xsh/process-failure-ownership.xsh::test_released_handle_cannot_signal_a_recycled_pid with xsht test --exact-id on a native Linux host. Linux amd64 remains unverified. See Needs environment below. For Buildlib readiness run `.work/tmp/xsh/target/debug/xsh /path/to/buildlib/src/buildlib/xsh/buildlib.xsh -- check dev --json` with Buildlib at fb7e22796812a294e732aa8f42c6d72fcd7d5af6.
 
 ## Mission and authority
 
@@ -164,11 +165,11 @@ Milestone closure is 100% of its frozen admitted cases; later profiles can be re
 
 ## Needs environment and stop conditions
 
-Native target access, real oMLX hardware, private provider credentials, live Gateway reviewer behavior and user-specific interactive adoption are not assumed. Keep them parked with exact proof commands once tooling exists; finish all locally executable work first. Stop a unit on missing shared interface, overlapping scope, unsupported substrate, authority ambiguity or bounded nonprogress; report reproducible evidence and requeue other ready work. Stop the campaign only at milestone owner checkpoint, hard authority boundary, or when all remaining work is blocked/complete. Do not spin on unavailable provider quota or hardware.
+Linux amd64 substrate and Linux arm64 PID recycling remain unverified. Repeat the frozen 51-ID command from Makefile with the pinned pair on each native Linux target and retain every platform skip. Native target access, real oMLX hardware, private provider credentials, live Gateway reviewer behavior and user-specific interactive adoption are not assumed. Keep them parked with exact proof commands once tooling exists; finish all locally executable work first. Stop a unit on missing shared interface, overlapping scope, unsupported substrate, authority ambiguity or bounded nonprogress; report reproducible evidence and requeue other ready work. Stop the campaign only at milestone owner checkpoint, hard authority boundary, or when all remaining work is blocked/complete. Do not spin on unavailable provider quota or hardware.
 
 ## Launch
 
-Resume the roadmap. H0 and X0 first: verify pins and quantify baseline, implement the reusable usr hillclimb contract and first XFX vertical slice. The first deliverable is a real native score ratchet, not another planning document. Use current usr /hillclimb-preflight before broad work, and /hillclimb once its implementation is accepted. Reuse existing orchestration policy without changes to routing.
+Resume the roadmap. Read Status first. Stop at the H0/X0 owner checkpoint until approval is recorded. Then start X1 vertical under the accepted usr hillclimb contract. Use existing delegation limits and require explicit dispatch authority.
 
 ## Evidence links
 

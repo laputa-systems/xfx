@@ -107,9 +107,12 @@ proc exercise(binary: Path, scenario: Scenario) {
           if tool { serve(listener.accept(timeout: 8s)?, false, scenario, marker, true) }
           ""
         } else {
+          let start = time.monotonic()?
           let result = cd (home) {
             run.capture --text --timeout=12s env -i HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin FX_TEST_SKIP_ONBOARDING=1 FX_AUTO_UPGRADE=0 FX_SOUND=0 $binary ask --json --provider omlx --model local-model --effort low --config max_agent_steps=2 @flags
           }?
+          let label = if tool { rule } else if previous == null { "ask" } else { "resume" }
+          print f"{label} ns through receipt and exit {time.monotonic()? - start}"
           if scenario == Denied {
             assert marker not in result.stdout and marker not in result.stderr
           }

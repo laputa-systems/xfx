@@ -22,7 +22,9 @@ substrate: check
 	cd "$(XSH_ROOT)" && "$(TOOLS)/xsht" test -j 3 --exact-ids-file "$(CURDIR)/dev/substrate.json"
 
 baseline: tools
+	sha256sum -c conformance/inputs.sha256
 	"$(TOOLS)/xsh" dev/baseline.xsh -- "$(HOME)/.local/bin/fx"
+	"$(TOOLS)/xsh" dev/registration.xsh -- "$(HOME)/.local/bin/bun" "$(HOME)/.local/bin/jaq" "$(HOME)/.local/bin/python3"
 
 modules: tools
 	"$(TOOLS)/xsh" dev/modules.xsh -- "$(XMCP_REPO)" "$(TOOLS)" "$(BUILDLIB_ZIP)"

@@ -1,0 +1,21 @@
+[project]
+tools = []
+jobs = 1
+
+[project.env]
+XSH_MODULE_PATH = ""
+XSH_PREPARED_CACHE = "off"
+
+[profiles.dev]
+checks = ["check", "baseline"]
+
+[checks.check]
+command = ["make", "check"]
+level = "local"
+timeout = 900
+
+[checks.baseline]
+needs = ["check"]
+command = ["make", "baseline"]
+level = "local"
+timeout = 1200
