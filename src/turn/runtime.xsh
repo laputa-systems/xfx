@@ -1,0 +1,70 @@
+##! One submission and effect loop for all headless presentations.
+use config.identity
+use provider.client
+use session.store
+use tools.read
+
+proc execute(cmd: identity.Ask, id: Str, state: store.Store?) {
+  var messages: List[Any] = []
+  if state != null { messages = store.history(state)? }
+  messages += [{role: "user", content: cmd.prompt}]
+  let events = cmd.mode == .Events
+  if events { print (json.encode({type: "turn_start", session_id: id, model: cmd.model, provider: cmd.provider})?) }
+  var inputs = 0
+  var outputs = 0
+  var calls: List[read.Call] = []
+  var seen = []
+  for step in range(cmd.steps) {
+    let outbound = client.request(cmd, messages, id)?
+    if state != null { store.pending(state, messages) }
+    let reply = client.exchange(cmd, outbound, step == 0)?
+    inputs += reply.inputs
+    outputs += reply.outputs
+    if !reply.calls.is_empty() {
+      fail "step limit" when step + 1 == cmd.steps
+      messages += [{role: "assistant", content: reply.text, tool_calls: reply.calls}]
+      for tool in reply.calls {
+        fail "duplicate call" if tool.id in seen
+        seen += [tool.id]
+        if state != null { store.effect(state, messages) }
+        if events { print (json.encode({type: "tool_start", call_id: tool.id, name: tool.function.name})?) }
+        let call = read.perform(tool.id, tool.function.name, tool.function.arguments, cmd.rules)?
+        calls += [call]
+        if events { print (json.encode({type: "tool_end", call_id: tool.id, name: tool.function.name, status: if call.status == "success" { "completed" } else { "error" }})?) }
+        messages += [{role: "tool", tool_call_id: tool.id, content: call.result.text}]
+      }
+      continue
+    }
+    fail "incomplete turn" unless reply.accounted and !reply.text.trim().is_empty()
+    messages += [{role: "assistant", content: reply.text}]
+    if state != null { store.finish(state, messages) }
+    let usage = {input_tokens: inputs, output_tokens: outputs}
+    let output = reply.text
+    let receipt = {output, final_output: output, exit_code: 0, model: cmd.model, session_id: id, steps: step, usage, tool_calls: calls}
+    if cmd.mode == .Text {
+      print $output
+    } else if cmd.mode == .Json {
+      print (json.encode(receipt)?)
+    } else {
+      print (json.encode({type: "result", output, final_output: output, exit_code: 0, model: cmd.model, session_id: id, steps: step, usage, tool_calls: calls})?)
+    }
+    return
+  }
+  fail "exhausted"
+}
+
+## Hold the exclusive writer through all provider and tool effects.
+export proc run_turn(cmd: identity.Ask) {
+  let id = cmd.resume ?? random.secure_bytes(16)?.hex()
+  fail "invalid session identity" unless rx"^[0-9a-f]{32}$".matches(id)
+  within cmd.timeout {
+    if cmd.save {
+      let _writer = fs.lock(cmd.home / "writer.lock", nonblocking: true, mode: 0o600)?
+      let state = store.begin(cmd.home, f"{fs.cwd()?.resolve()?}", id, cmd.provider, cmd.model, cmd.resume != null)?
+      execute(cmd, id, state)
+    } else {
+      execute(cmd, id, null)
+    }
+  }
+  Ok(())
+}
