@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "units": {
+    "vertical": {
+      "paths": [
+        "src/vertical"
+      ],
+      "cases": [
+        "fx:ask-json",
+        "omlx:stream-low",
+        "sessions:resume-history",
+        "permissions:read-note",
+        "permissions:deny-note",
+        "tools:invalid-arguments",
+        "fx:cancel-before-response",
+        "fx:unsupported-command"
+      ],
+      "needs": [],
+      "interfaces": [
+        "Typed command and event projection through a single saved turn"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    }
+  }
+}

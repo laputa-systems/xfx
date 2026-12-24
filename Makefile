@@ -13,8 +13,8 @@ tools:
 	$(MAKE) -C "$(XSH_ROOT)" build
 
 check: tools
-	"$(TOOLS)/xsht" check dev tests
-	"$(TOOLS)/xsht" lint dev tests
+	"$(TOOLS)/xsht" check dev tests $(wildcard src/vertical)
+	"$(TOOLS)/xsht" lint dev tests $(wildcard src/vertical)
 	"$(TOOLS)/xsht" test
 
 substrate: check
@@ -28,3 +28,17 @@ baseline: tools
 
 modules: tools
 	"$(TOOLS)/xsh" dev/modules.xsh -- "$(XMCP_REPO)" "$(TOOLS)" "$(BUILDLIB_ZIP)"
+
+X1_USR ?= $(HOME)/usr/.work/wt/hillclimb-score
+export X1_USR
+export X1_ROOT := $(CURDIR)
+export X1_REVIEW := $(REVIEW)
+OPERATIONS := init status next brief claim recover unit replay sweep accept land qualify
+.PHONY: $(OPERATIONS)
+$(OPERATIONS): tools
+	sha256sum -c conformance/inputs.sha256
+	"$(TOOLS)/xsh" dev/campaign.xsh -- "$@" "$(UNIT)" "$(CANDIDATE)" "$(LEASE)" "$(FOCUS)"
+
+.PHONY: controls
+controls: tools
+	"$(TOOLS)/xsh" dev/controls.xsh
