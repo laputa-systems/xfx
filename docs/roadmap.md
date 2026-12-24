@@ -2,9 +2,11 @@
 
 ## Status
 
-2026-12-24 — H0 and X0 reached the owner checkpoint after independent review and a clean-checkout handoff. Stop before X1. The [usr coordinator proposal](https://github.com/joshuarli/usr/tree/faa7bfd9fe6e23779552e608a4607b66e3117f02/tools/hillclimb) is on feat/hillclimb-score, pending integration. It uses a dedicated bare reftable store, a pinned controller and an independent review adapter. The fixture approval is synthetic. Production isolation and review authentication remain project adapter responsibilities. No routing or production changes.
+2026-12-24 — X1 closed at [2b28e4a](https://github.com/laputa-systems/xfx/commit/2b28e4adb1ff4457522c4523746e2ff7a52c5c15) after owner approval of H0 and X1, independent review, transactional landing and a fresh Darwin arm64 sweep. [The vertical gate](../conformance/vertical.md) moved from zero to eight native cases. The [P0 plan](../conformance/README.md) has 100 IDs. The other 92 have no native evidence. The [usr proposal](https://github.com/joshuarli/usr/tree/faa7bfd9fe6e23779552e608a4607b66e3117f02/tools/hillclimb) is pinned on its review branch. This pilot does not install usr changes or authorize production adoption.
 
-The [frozen proposal](../conformance/README.md) gives the reference inventories, dispositions and expected effects. XFX has no product yet. Zero of 100 P0 cases have native evidence. The first closing set is the eight vertical cases. After approval, the coordinator supplies the X1 make targets, establishes invalid arguments, cancellation and unsupported command against FX, verifies the anti-gaming controls and records a failing subject before assigning candidate work. Then run that unit under the accepted usr protocol. Keep the verifier, pins and review authority outside worker scope. Future make targets are specified below.
+**Stop at the X2 owner checkpoint.** The proposed closing set retains the eight vertical IDs and adds 57 across foundation, provider, storage, reducer, permission, tools and cli. Require independent closing-set review and owner approval before opening the expanded epoch. First ready unit is foundation. Transfer the existing typed command and event boundary to shared modules under coordinator control. Keep one turn loop. Extend the trusted controller and compare against the [accepted X1 report](../conformance/x1/accepted.json) before widening worker scope.
+
+X1 accepts explicit loopback oMLX ask --json with low effort, at most two provider requests and one bounded regular-file read. Unknown permission values deny. Missing or additional read arguments abort the turn. X2 needs explicit configuration errors, broader argument validation, fragments, recovery, concurrent writer controls and durable tool history. The persisted X1 history covers plain turns. Do not infer interactive, ACP, other provider or Linux product parity.
 
 Before each commit run `make check baseline`, plus `make modules` on module changes and `make substrate` on primitive changes. Retain all skips as debt. For independent review use the exact Git head. Require full sweeps on landing, preserve prior native IDs and stop at each milestone for owner approval of the next frozen set. A contradictory reference blocks that case pending a minimal replay and owner decision. Split, repair an interface or escalate after two nonprogress attempts. Park the third with a reproducer and unblock condition. No optimization before independent full native correctness on every required profile. No live dispatch, production adoption or incumbent FX changes.
 
@@ -169,7 +171,7 @@ Linux amd64 substrate and Linux arm64 PID recycling remain unverified. Repeat th
 
 ## Launch
 
-Resume the roadmap. Read Status first. Stop at the H0/X0 owner checkpoint until approval is recorded. Then start X1 vertical under the accepted usr hillclimb contract. Use existing delegation limits and require explicit dispatch authority.
+Resume the roadmap. Read Status first. Stop at the X2 checkpoint until independent review and approval are recorded. Then start foundation under the pinned usr hillclimb contract. Use existing delegation limits and require explicit dispatch authority.
 
 ## Evidence links
 

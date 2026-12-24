@@ -2,7 +2,7 @@
 
 The controller takes [plan.json](plan.json) from a trusted checkout. The corpus is the SHA-256 of [inputs.sha256](inputs.sha256) with the reference pins below. Check it with `sha256sum -c conformance/inputs.sha256` in that checkout. Changing a case, fixture, pin or disposition requires an independently reviewed new epoch. Copying a worker's checksum file would defeat this check.
 
-Each string is a profile and local ID separated by one colon. All 100 are required and initially untested on XFX. The plan fixes exclusive paths, prerequisites and scope. It supplies no approvals and grants no worker write access to evaluators, adapters, pins, or fixtures. The coordinator owns product interfaces and any transfer of the vertical implementation into the shared modules. Keep one turn loop throughout.
+Each string is a profile and local ID separated by one colon. All 100 are required. The [vertical proof](vertical.md) covers eight on Darwin arm64. The other 92 remain untested. The plan fixes exclusive paths, prerequisites and scope. It supplies no approvals and grants no worker write access to evaluators, adapters, pins, or fixtures. The coordinator owns product interfaces and any transfer of the vertical implementation into the shared modules. Keep one turn loop throughout.
 
 | Closing set | Required units | Cumulative native IDs |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Both pinned FX profiles run in separate new homes. Run the subject with the same
 | fx:cancel-before-response | Cancel after the request and before any response. Bounded termination, no live child or retry |
 | fx:unsupported-command | Unknown command fails before any request or effect |
 
-The first five observations are exercised together in dev/loopback.xsh. After owner approval the coordinator implements the last three negative probes, establishes the reference results and supplies the X1 make targets before assigning candidate work. Capture the initial failing subject. Reject a deliberately wrong response, dropped case, edited corpus, forged receipt, hidden FX invocation, hang and unauthorized action. A broken control blocks acceptance.
+dev/loopback.xsh checks all eight observations. The invalid path type produces a tool error followed by a successful final turn. The interrupt must yield shell status 130, no stdout, no surviving process group and no retry. An unknown command must exit 1 with a diagnostic and no stdout or request. The controller checks these against both FX profiles before scoring the candidate. A broken control blocks acceptance.
 
 ## Reference inventory and disposition
 
