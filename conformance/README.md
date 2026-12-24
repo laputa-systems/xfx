@@ -27,7 +27,7 @@ Both pinned FX profiles run in separate new homes. Run the subject with the same
 | fx:cancel-before-response | Cancel after the request and before any response. Bounded termination, no live child or retry |
 | fx:unsupported-command | Unknown command fails before any request or effect |
 
-The first five observations are exercised together in dev/loopback.xsh. The last three are required negative probes to implement and establish against the reference before X1 candidate work. Capture the initial failing subject. Reject a deliberately wrong response, dropped case, edited corpus, forged receipt, hidden FX invocation, hang and unauthorized action. A broken control blocks acceptance.
+The first five observations are exercised together in dev/loopback.xsh. After owner approval the coordinator implements the last three negative probes, establishes the reference results and supplies the X1 make targets before assigning candidate work. Capture the initial failing subject. Reject a deliberately wrong response, dropped case, edited corpus, forged receipt, hidden FX invocation, hang and unauthorized action. A broken control blocks acceptance.
 
 ## Reference inventory and disposition
 
@@ -39,7 +39,7 @@ Rebuild with `make baseline`. All paths below are relative to the pinned FX tree
 | zig.txt, python.txt, typescript.txt, e2e.txt | Revision, file and line identify declaration sites including unnamed tests and parameterized factories. Read-only source evidence. E2E is a subset of TypeScript |
 | registered.tsv | Sorted JUnit file, line, escaped name and occurrence among identical triples. All 8,128 registered tests are unexecuted reference candidates. The sole unhandled error is a reference failure in tests/tla/drivers/provider_auth/provider-auth.test.ts. Its driver imports the removed sdk/chatgpt.js. Keep that failure outside P0 and reopen on a reference change |
 | files.txt | Git mode, object and path for every test, benchmark and script input including 2,202 TLA configs and 1,259 fuzz seeds. Read-only fixtures and tooling. Model runs, benchmarks and fuzz runs have no native credit |
-| options.txt | Flag and FX environment occurrences, including tests and examples. Cross-check public behavior with both help snapshots and src/core/cli, config/settings_schema.zig and config/configured_provider.zig under src/core |
+| options.txt | Flag and FX environment occurrences in src/**/*.zig only. Cross-check public behavior with both help snapshots and src/core/cli, config/settings_schema.zig and config/configured_provider.zig under src/core |
 
 Registration runs Bun with a match-nothing filter and FX_TLA_AUTH_SEED=692886072. Preserve the original names and occurrence count. A change to the failed import, another failure, actual execution or a roster difference requires investigation. No upstream suite pass is inferred.
 

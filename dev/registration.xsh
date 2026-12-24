@@ -1,5 +1,7 @@
 const ROOT = p".work/wt/fx"
 
+type Failure = {file: Str, name: Str, kind: Str, message: Str}
+
 cli main(bun: Path, jaq: Path, python: Path) {
   fail "wrong Bun" unless hash.sha256(bun)?.hex() == "6db27ac1dcb100166c9ea64812d918823c45180dbeda1786aa8ca34f2bf4751d"
   fail "wrong jaq" unless hash.sha256(jaq)?.hex() == "4eebabf81ee715505b9a5ee6c06ac08aa9cc38409020fde660af8057fdd5bdfc"
@@ -18,7 +20,14 @@ cli main(bun: Path, jaq: Path, python: Path) {
     let result = cd (ROOT) {
       run.capture --text --timeout=180s env -i FX_TLA_AUTH_SEED=692886072 HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin $bun test -t "a^" --reporter=junit --reporter-junit-suites=flat --reporter-outfile=$suite tests/e2e tests/evals tests/tla benchmarks
     }?
-    fail "expected pinned provider-auth registration failure" unless result.status.exited_with(1) and "/sdk/chatgpt.js" in result.stderr and "/provider_auth/driver.ts" in result.stderr
+    assert result.status.exited_with(1)
+    let failures = r"""[.. | objects | select(.t=="testcase") | .a as $case | .c[] | objects | select(.t=="failure") | {file:$case.file, name:$case.name, kind:.a.type, message:.a.message}]"""
+    let report = run.text $jaq --from xml -c f"select(.t==\"testsuites\") | {failures}" $suite
+    let errors = json.decode(report)?.require(List[Failure])?
+    let root = ROOT.resolve()?
+    let driver = "tests/tla/drivers/provider_auth"
+    let message = f"Cannot find module &apos;{root}/sdk/chatgpt.js&apos; from &apos;{root}/{driver}/driver.ts&apos;"
+    assert errors == [Failure(file: f"{driver}/provider-auth.test.ts", name: "(unhandled error)", kind: "ResolveMessage", message:)]
     let summary = run.text $jaq --from xml -r "select(.t==\"testsuites\") | [.a.tests,.a.skipped,.a.failures,.a.assertions]|@tsv" $suite
     assert summary.trim() == "8129\t8128\t1\t0"
     let query = ".. | objects | select(.t==\"testcase\") | [.a.file,.a.line,.a.name]|@tsv"
