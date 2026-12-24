@@ -10,7 +10,27 @@
 
 const MAX_LOG = 524288
 
-type Snapshot = {raw: Str, seq: Int, turn: Int, phase: Str, history: List[Any]}
+enum Phase { Ready, Pending, Effect }
+enum Entry { Submission, Action, Commit }
+
+proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
+  match kind {
+    Submission => {
+      fail "duplicate submission" if phase == Pending
+      Ok(Pending)
+    }
+    Action => {
+      fail "effect without submission" if phase == Ready
+      Ok(Effect)
+    }
+    Commit => {
+      fail "commit without submission" unless phase == Pending
+      Ok(Ready)
+    }
+  }
+}
+
+type Snapshot = {raw: Str, seq: Int, turn: Int, phase: Phase, history: List[Any]}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
@@ -50,13 +70,13 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   fail "missing provider" if s.provider.is_empty()
   fail "missing model" if s.model.is_empty()
   let path = log_path(s.id)?
-  let snapshot = root.read_regular(path, max_bytes: MAX_LOG) ?? { |error| fail f"cannot read session log: {error.message}" }
+  let snapshot = root.read_regular(path, max_bytes: MAX_LOG)?
   let text = snapshot.data.utf8() ?? { |_| fail "session log is not UTF-8" }
   fail "torn session log" unless text.ends_with("\n")
   let parts = text.split(separator: "\n")
   var seq = 0
   var turn = 0
-  var phase = "ready"
+  var phase = Ready
   var committed = []
   var first = true
   for index in range(parts.len()) {
@@ -83,21 +103,18 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
       first = false
       continue
     }
-    fail "unexpected session_created record" if kind == "session_created"
-    fail "unknown session record" unless kind in ["turn_pending", "effect_pending", "turn_committed"]
+    let entry = match kind {
+      "turn_pending" => Submission
+      "effect_pending" => Action
+      "turn_committed" => Commit
+      else => { fail "unknown session record" }
+    }
     let expected_turn = turn + 1
     let record_turn = as_int(record.get("turn") ?? null) ?? 0
     fail "mismatched session turn" unless record_turn == expected_turn
     let messages = if let found = as_list(record.get("messages") ?? null) { found } else { fail "missing session messages" }
-    if kind == "turn_pending" {
-      fail "invalid session transition" if phase == "pending"
-      phase = "pending"
-    } else if kind == "effect_pending" {
-      fail "invalid session transition" unless phase in ["pending", "effect"]
-      phase = "effect"
-    } else {
-      fail "commit without submission" unless phase == "pending"
-      phase = "ready"
+    phase = transition(phase, entry)?
+    if phase == Ready {
       turn += 1
       committed = messages
     }
@@ -106,25 +123,25 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   Ok(Snapshot(raw: text, seq:, turn:, phase:, history: committed))
 }
 
-proc append_state(s: Store, kind: Str, messages: List[Any]) {
+proc append_state(s: Store, kind: Entry, messages: List[Any]) {
   let root = fs.open_root(s.home)?
   let path = log_path(s.id)?
   let state = read_state(root, s)?
-  if kind == "turn_pending" {
-    fail "duplicate pending submission" if state.phase == "pending"
-  } else if kind == "effect_pending" {
-    fail "effect before pending submission" unless state.phase in ["pending", "effect"]
+  let _ = transition(state.phase, kind)?
+  let label = match kind {
+    Submission => "turn_pending"
+    Action => "effect_pending"
+    Commit => "turn_committed"
   }
-  if kind == "turn_committed" { fail "commit without submission" unless state.phase == "pending" }
   let record: Map[Any] = {
     v: 1,
     seq: state.seq + 1,
     ts: time.now(),
-    kind: kind,
+    kind: label,
     turn: state.turn + 1,
     messages: messages,
   }
-  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages"]) ?? { |error| fail f"cannot encode session record: {error.message}" }
+  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages"])?
   let text = state.raw + line + "\n"
   fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
   root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
@@ -142,7 +159,7 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
   let store = Store(home:, id:, workspace:, provider:, model:)
   if resume {
     let state = read_state(root, store)?
-    fail "pending session state" unless state.phase == "ready"
+    fail "pending session state" unless state.phase == Ready
     return Ok(store)
   }
   fail "session already exists" if root.exists(path)
@@ -160,7 +177,7 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
     provider: provider,
     model: model,
   }
-  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "id", "workspace", "role", "provider", "model"]) ?? { |error| fail f"cannot encode session record: {error.message}" }
+  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "id", "workspace", "role", "provider", "model"])?
   let text = line + "\n"
   fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
   root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
@@ -171,21 +188,21 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
 export proc history(s: Store) -> Result[List[Any], Error] {
   let root = fs.open_root(s.home)?
   let state = read_state(root, s)?
-  fail "pending session state" unless state.phase == "ready"
+  fail "pending session state" unless state.phase == Ready
   Ok(state.history)
 }
 
 ## Journal the conversation before a provider submission.
 export proc pending(s: Store, messages: List[Any]) -> Result[Unit, Error] {
-  append_state(s, "turn_pending", messages)
+  append_state(s, Submission, messages)
 }
 
 ## Journal the conversation before a read-only tool effect.
 export proc effect(s: Store, messages: List[Any]) -> Result[Unit, Error] {
-  append_state(s, "effect_pending", messages)
+  append_state(s, Action, messages)
 }
 
 ## Commit the conversation as a durable turn and clear pending state.
 export proc finish(s: Store, messages: List[Any]) -> Result[Unit, Error] {
-  append_state(s, "turn_committed", messages)
+  append_state(s, Commit, messages)
 }

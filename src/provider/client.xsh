@@ -25,10 +25,10 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str) -> Res
     }
     return Ok(Request(headers:, body: json.encode({prompt, providerOptions: {gateway: {}}})?))
   }
-  let common = {model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning_effort: cmd.effort}
+  let common = {model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning_effort: identity.effort_name(cmd.effort)}
   if cmd.route == .Router {
     let provider = {zdr: true, data_collection: "deny", require_parameters: true, allow_fallbacks: false, max_price: {prompt: "0.15", completion: "0.60"}}
-    let body = json.encode({model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning: {effort: cmd.effort}, provider})?
+    let body = json.encode({model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning: {effort: identity.effort_name(cmd.effort)}, provider})?
     return Ok(Request(headers:, body:))
   }
   Ok(Request(headers:, body: json.encode(common)?))

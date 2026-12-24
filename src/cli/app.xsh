@@ -19,13 +19,25 @@ proc help() {
 }
 
 proc diagnostic(problem: Error) -> Str {
+  return problem.message when problem is identity.InputError.Invalid
+  if let runtime.TurnError.Write {cause} = problem {
+    return "session write denied" when cause is PermissionDenied
+    return "session write failed"
+  }
+  if let runtime.TurnError.Session {cause} = problem {
+    return "session not found" when cause is NotFound
+    return "session access denied" when cause is PermissionDenied
+    return "unavailable, invalid or interrupted session"
+  }
+  if let runtime.TurnError.Provider {cause} = problem {
+    return "provider deadline exceeded" when cause is Timeout
+    return "provider exchange failed"
+  }
   return "deadline exceeded" when problem is Timeout
   return "permission denied" when problem is PermissionDenied
   return "file missing" when problem is NotFound
-  return "invalid or interrupted session" when problem is runtime.TurnError.Session
-  return "provider exchange failed" when problem is runtime.TurnError.Provider
   return "unsupported tool request" when problem is runtime.TurnError.Tool
-  "request rejected"
+  "invalid settings, session or turn limits"
 }
 
 ## Run one command, restricting failure output to public protocol data.
