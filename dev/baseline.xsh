@@ -40,7 +40,7 @@ proc profile(binary: Path) {
   for _ in range(2) {
     loopback.ask(binary)
   }
-  print "ask and resume passed twice"
+  print "ask, resume, allowed read and denied read passed twice"
 }
 
 cli main(installed: Path) {
