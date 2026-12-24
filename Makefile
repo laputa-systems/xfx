@@ -1,6 +1,7 @@
 export TMPDIR := $(CURDIR)/.work/tmp
 unexport XSH_MODULE_PATH XSH_DEV
 export XSH_PREPARED_CACHE := off
+BUILDLIB_ZIP ?= $(TMPDIR)/buildlib-xsh.zip
 XMCP_REPO ?= $(CURDIR)/../laputa-systems/xmcp
 XSH_ROOT := $(TMPDIR)/xsh
 TOOLS := $(XSH_ROOT)/target/debug
@@ -24,4 +25,4 @@ baseline: tools
 	"$(TOOLS)/xsh" dev/baseline.xsh -- "$(HOME)/.local/bin/fx"
 
 modules: tools
-	"$(TOOLS)/xsh" dev/modules.xsh -- "$(XMCP_REPO)" "$(TOOLS)"
+	"$(TOOLS)/xsh" dev/modules.xsh -- "$(XMCP_REPO)" "$(TOOLS)" "$(BUILDLIB_ZIP)"
