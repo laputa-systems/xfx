@@ -1,0 +1,96 @@
+# Opt-in headless usr worker qualification
+
+XFX can run as a headless ACP worker under the usr bridge contract without
+changing usr's incumbent FX default. This note records the XFX-side surface
+that is qualified, the usr-side opt-in adapter change that is still required,
+and the qualification checks.
+
+## Current X3 parity
+
+The X3 closing set already runs the pinned usr supervisor and adapter
+(`49d88f95` `tools/subagent-bridge/src/fx.ts`, `fx-acp-supervisor.ts`,
+`fx-children.ts`, `fx-children-mcp.ts`) against `xfx acp` for 11 `usr-acp`
+cases: worktree binding, read-only scope, identity, inclusive usage, child
+MCP, termination receipts, tamper rejection, pin mismatch, denied child,
+cancelled child and orphan checks. Those cases use the pinned usr settings
+that expose `read_file` only, so XFX's tool manifest stays exact.
+
+## What a real opt-in worker adds
+
+XFX now exposes write, edit and shell tools as an explicit settings list.
+Both `xfx ask` and `xfx acp` read `tools` from `settings.json`; when the key is
+absent they use `["read_file"]` only. A worker profile written by an opt-in
+usr adapter should include:
+
+```json
+{
+  "tools": ["read_file", "write_file", "edit_file", "shell"],
+  "permission": {
+    "*": "deny",
+    "read": "allow",
+    "edit": "allow",
+    "bash": "ask",
+    "shell": "ask",
+    "terminal": "ask",
+    "subagent": "deny",
+    "toolbox": "deny",
+    "web_fetch": "deny",
+    "web_search": "deny"
+  }
+}
+```
+
+Read-only scouts keep `"tools": ["read_file"]` and deny `edit`, `shell`, `bash`
+and `terminal`. XFX refuses `..`, absolute or NUL paths for read/write/edit,
+bounds shell command and output, and asks the ACP client for every `shell`
+action=run call. The permission request carries `toolCall.name = "shell"`,
+`kind = "execute"` and `rawInput = {"action":"run","command":"..."}`, the
+shape the usr `shell_guard` consumes and answers with `allow_once` or
+`reject_once` (with a reason). `allow_once` executes; `reject_once` returns a
+structured `tool_permission_denied` error to the model without running the
+command. `edit` uses `allow`/`deny`/`ask` resolution on the call's relative
+path; `read_file` keeps the existing path rules.
+
+XFX implements the ACP server contract the usr `fx_acp_supervisor.xsh` uses:
+`initialize` returns `agentInfo.version = "0.0.21"` and `protocolVersion = 1`;
+`session/new` and `session/resume` return the 32-hex native session id and
+`configOptions` (`provider`, `model`, `effort`, `mode`); `session/prompt`
+streams `agent_message_chunk` and `tool_call`/`tool_call_update`; per-session
+modes are `ask` and `deny`; `/bin/bash` is preferred for shell when available,
+else `/bin/sh`; and EOF or a signal removes the control directory and settles
+active sessions.
+
+## usr-side opt-in change (not yet landed in usr)
+
+The current usr `fx_worker.xsh` always pins the FX binary and digest, launches
+`fx acp`, writes no `tools` list and requires FX's `hook trust` approval. An
+opt-in XFX worker needs a small, separately reviewed usr adapter change:
+
+1. Add an `xfx-worker` runtime route (off by default) with its own binary path
+   and per-target digest pin for a published XFX Buildlib artifact, and select
+   it only when `xfx-worker` is enabled; FX remains the default and fallback.
+2. Launch the XFX ACP process with the same supervisor envelope as FX
+   (`FX_HOME` scratch profile, `USR_SCOPED_WORKER=1`, sanitized PATH,
+   `TMPDIR`), but skip the FX-only `hook trust` step and FX's binary digest
+   check; compare against the XFX pin and `agentInfo.version` instead.
+3. Write the `tools` list shown above for writer assignments and the
+   read-only list for scouts, alongside the existing permission map and
+   provider/model/effort pins. Keep session/new configOptions checked by the
+   existing supervisor.
+4. Keep admitted sessions resumable per token and preserve usr's existing
+   receipts, orphan checks and rollback to FX (`fx-worker` on) or Pi.
+
+No usr source change is included here; this is the consumer-side proposal to
+coordinate after XFX's headless worker contract is independently reviewed.
+
+## Qualification evidence expected before opt-in
+
+- The frozen X3 usr-acp cases remain native (100/100 cumulative).
+- XFX ACP server tests cover initialize/session/new/resume/prompt/cancel,
+  permission allow/reject, tool updates, malformed input, EOF reaping,
+  concurrent sessions, bounded input and request deadline.
+- A headless worker fixture runs `xfx acp` with the writer `tools`/permission
+  settings above against a loopback model: shell allow executes and returns
+  output; shell reject executes nothing and returns the denial; write/edit
+  change only the workspace file; pins mismatch stops before prompting; usage
+  and the session log match the receipt. This fixture is the next X4 slice.
