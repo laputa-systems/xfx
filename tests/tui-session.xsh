@@ -19,6 +19,7 @@ data: [DONE]
 """
 
 type Message = {role: Str, content: Str}
+type SystemMessage = {role: Str, content: Str}
 type ToolMessage = {role: Str, tool_call_id: Str, content: Str}
 type Request = {model: Str, stream: Bool, reasoning_effort: Str, messages: List[Any]}
 
@@ -60,15 +61,25 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
 proc serve_session(listener: TcpListener, home: Path) {
   let first = listener.accept(timeout: 25s)?
   let request_one = read_request(first)?
-  assert json.decode(request_one)?.require(Request)?.messages[-1].require(Message)?.content == "hello"
+  let first_messages = json.decode(request_one)?.require(Request)?.messages
+  let first_system = first_messages[0].require(SystemMessage)?
+  assert first_system.role == "system"
+  assert "Trusted marker" in first_system.content
+  assert "Workspace marker" in first_system.content
+  assert "untrusted project content" in first_system.content
+  assert "Explicit-only skills" in first_system.content
+  assert "- manual: manual helper" in first_system.content
+  assert "MANUAL BODY SECRET" not in first_system.content
+  assert first_messages[-1].require(Message)?.content == "hello"
   first.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
   first.send(bytes.from_text(READ_SSE))
   let _ = first.close()
   (home / "requests.txt").write_atomic("1")
-
   let second = listener.accept(timeout: 25s)?
   let request_two = read_request(second)?
-  let tool = json.decode(request_two)?.require(Request)?.messages[-1].require(ToolMessage)?
+  let second_messages = json.decode(request_two)?.require(Request)?.messages
+  assert second_messages[0].require(SystemMessage)?.role == "system"
+  let tool = second_messages[-1].require(ToolMessage)?
   assert tool.role == "tool" and tool.tool_call_id == "call-local"
   assert tool.content.find("note.txt") != null
   second.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
@@ -133,6 +144,11 @@ test tui_session_prompt_permission_and_restore {
   tempdir home {
     (home / ".fx").mkdir()
     (home / "work").mkdir()
+    (home / ".agents/instructions").mkdir()
+    (home / ".agents/instructions/AGENTS.md").write("Trusted marker: follow the contract.")
+    (home / "work/AGENTS.md").write("Workspace marker: project notes.")
+    (home / ".agents/skills/manual").mkdir()
+    (home / ".agents/skills/manual/SKILL.md").write("---\nname: manual\ndescription: manual helper\ndisable-model-invocation: true\n---\n\nMANUAL BODY SECRET\n")
     (home / "work/note.txt").write("secret note")
     (home / "work/xsht-config.ini").write(f"module_path = {root}/src\n  {root}/.work/tmp/xsh\n  {modules}\n")
     let listener = net.listen("127.0.0.1", 0)?
@@ -153,5 +169,15 @@ test tui_session_prompt_permission_and_restore {
       }
     } |> collect()
     assert "listen" in outcomes and "drive" in outcomes
+    var sessions = 0
+    var log_text = ""
+    for entry in fs.children(home / ".fx/sessions/v2", ordered: true)? {
+      sessions += 1
+      log_text = (entry.path / "log.jsonl").read_text()?
+    }
+    assert sessions == 1
+    assert "Trusted marker" not in log_text
+    assert "\"system\"" not in log_text
+    assert "Workspace marker" not in log_text
   }
 }

@@ -193,7 +193,8 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     if hooks.cancelled(control, id) {
       return stop_outcome(.Cancelled, state, inputs, outputs, calls, step, id, "")
     }
-    let outbound = client.request(cmd, messages, id, schemas) ?? { |cause| return Err(TurnError.Provider(cause)) }
+    let submitted = if cmd.system.is_empty() { messages } else { [{role: "system", content: cmd.system}, @messages] }
+    let outbound = client.request(cmd, submitted, id, schemas) ?? { |cause| return Err(TurnError.Provider(cause)) }
     if state != null {
       if let Err(cause) = store.pending(state, messages) { return Err(TurnError.Write(cause)) }
     }

@@ -43,7 +43,8 @@ pure text_lines(prefix: Str, text: Str) -> List[Str] {
   [f"{prefix}{part}" for part in parts]
 }
 
-pure stop_label(stop: Stop) -> Str {
+## Render one stop label for the status line.
+export pure stop_label(stop: Stop) -> Str {
   match stop {
     EndTurn => "end_turn"
     Cancelled => "cancelled"

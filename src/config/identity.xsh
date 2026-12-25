@@ -52,6 +52,7 @@ export type Ask = {
   policy: Map[Any],
   workspace: Str,
   mcp_limit: Int,
+  system: Str,
 }
 
 ## Validated ACP server settings.
@@ -317,7 +318,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let policy = permission_of(raw)?
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:))
+  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:, system: ""))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {

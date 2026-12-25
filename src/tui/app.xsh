@@ -1,11 +1,13 @@
 ##! Interactive terminal session over the shared turn runtime.
 
 use bytes
+use composition.context
 use config.identity
 use json
 use mcp.children
 use permission.rules as permission
 use session.store
+use skills.load as skills
 use time
 use tui.input
 use tui.screen
@@ -89,14 +91,24 @@ proc new_events(path: Path, seen: Int) -> EventBatch {
   EventBatch(events:, seen: count)
 }
 
-proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str) -> Result[identity.Ask, Error] {
+proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, system: Str) -> Result[identity.Ask, Error] {
   let policy = cfg.permission
   let rules = permission.decode(policy.get("read") ?? "deny")
   Ok(identity.Ask(
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms,
-    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit,
+    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:,
   ))
+}
+
+proc explicit_prompt(listing: skills.Listing, text: Str) -> Result[Str, Error] {
+  guard text.starts_with("/") else { return Ok(text) }
+  let words = text.split(" ")
+  let first = words[0]
+  let name = first[1..first.count_chars()]
+  guard let found = skills.find(listing, name) else { return Ok(text) }
+  let rest = words[1..words.len()].join(" ")
+  skills.invocation_prompt(found, rest)
 }
 
 proc pending_signals() -> List[Str] {
@@ -230,6 +242,18 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var session_ready = false
   let session_id = random.secure_bytes(16)?.hex()
   let workspace = f"{fs.cwd()?.resolve()?}"
+  let user_home = fp"{e"HOME"?}"
+  var context_text = ""
+  var skill_listing = skills.Listing(skills: [], diagnostics: [])
+  match context.compose(fp"{workspace}", user_home) {
+    Ok(found) => {
+      context_text = found.text
+      skill_listing = found.listing
+    }
+    Err(cause) => {
+      current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+    }
+  }
 
   term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
 
@@ -333,15 +357,16 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
         input.Enter => {
-          let text = line.text.trim()
+          let typed = line.text.trim()
           line = input.submit(line)
-          if !text.is_empty() {
+          if !typed.is_empty() {
+            let text = explicit_prompt(skill_listing, typed) ?? typed
             if active {
               queued_prompt = text
-              current = screen.apply(current, .Notice(f"queued: {text}"))
+              current = screen.apply(current, .Notice(f"queued: {typed}"))
             } else {
               pending_prompt = text
-              current = screen.apply(current, .Prompt(text))
+              current = screen.apply(current, .Prompt(typed))
             }
           }
           dirty = true
@@ -395,7 +420,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
       }
       if session_ready {
-        match make_ask(cfg, workspace, session_id, text) {
+        match make_ask(cfg, workspace, session_id, text, context_text) {
           Ok(ask) => {
             turn_seq += 1
             let dir = control / f"turn-{turn_seq}"
