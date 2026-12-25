@@ -14,13 +14,49 @@ type ToolFacts = {tool_name: Str}
 type ToolResult = {correlation_facts: ToolFacts}
 type Terminal = {terminal: Str, text: Str}
 
+
+const RIVER_MODEL = "river/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+type RiverWorkspace = {cwd: Str, repository: Str, branch: Str, head: Str, dirty: Bool, observedAt: Str}
+type RiverTool = {id: Str, name: Str, state: Str}
+type RiverUsage = {calls: Int, completed_calls: Int, failed_calls: Int, cancelled_calls: Int}
+type RiverRecord = {version: Int, thread_id: Str, model: Str, status: Str, active_turn: Bool, workspace: RiverWorkspace, tool_calls: List[RiverTool], usage: RiverUsage, final: Str}
+
+proc verify_river(root: Str, id: Str, base: Str, head: Str, controller: Str) -> Result[Str, Error] {
+  let transcript = fp"{root}/{id}"
+  let dir = fp"{root}/.work/river"
+  assert transcript.parent() == dir
+  let content = transcript.read_text()?
+  let record = json.decode(content)?.require(RiverRecord)?
+  assert record.version == 1
+  let name = id.split("/")[2]
+  let thread = name.split(".")[0]
+  assert f"{thread}.json" == name
+  assert rx"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$".matches(thread)
+  assert record.thread_id == thread
+  assert record.model == RIVER_MODEL
+  assert record.status == "idle" and !record.active_turn
+  assert record.workspace.head == head and !record.workspace.dirty
+  assert !record.workspace.cwd.is_empty() and !record.workspace.repository.is_empty() and !record.workspace.observedAt.is_empty()
+  assert !record.tool_calls.is_empty()
+  for call in record.tool_calls {
+    assert call.state == "complete"
+    assert call.name == "read_file" or call.name == "search"
+  }
+  assert record.usage.calls == record.tool_calls.len() and record.usage.calls > 0
+  assert record.usage.completed_calls == record.usage.calls and record.usage.failed_calls == 0 and record.usage.cancelled_calls == 0
+  assert f"APPROVE {head} {controller}" in record.final.lines()
+  Ok(json.encode({base, head, controller, approved: true, reviewer: f"river:{record.model}:{record.thread_id}", evidence: hash.sha256(bytes.from_text(content)).hex()})?)
+}
+
 let root = e"X1_ROOT"?
 let id = e"X1_REVIEW"?
 let base = args[1]
 let head = args[2]
 let controller = args[3]
 
-if rx"^usrw_[0-9a-f-]{36}$".matches(id) {
+if rx"^\.work/river/[0-9a-f-]{36}\.json$".matches(id) {
+  print (verify_river(root, id, base, head, controller)?)
+} else if rx"^usrw_[0-9a-f-]{36}$".matches(id) {
   let bridge = fp"{root}/.work/worker-bridge"
   let session = json.read(bridge / f"{id}.json")?.require(Session)?
   assert session.id == id and session.tier == "scout"

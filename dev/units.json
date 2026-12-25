@@ -214,6 +214,96 @@
         "Oracle contradiction or unapproved effect",
         "Park third nonprogress with replay and unblock condition"
       ]
+    },
+    "mcp": {
+      "paths": [
+        "src/mcp"
+      ],
+      "cases": [
+        "mcp:child-stdio",
+        "mcp:configured-schema",
+        "mcp:denied-call",
+        "mcp:child-limit"
+      ],
+      "needs": [
+        "permission"
+      ],
+      "interfaces": [
+        "Supervised XMCP child transport"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "acp": {
+      "paths": [
+        "src/acp"
+      ],
+      "cases": [
+        "acp:framing",
+        "acp:initialize",
+        "acp:session-new",
+        "acp:resume",
+        "acp:prompt",
+        "acp:cancel",
+        "acp:config-options",
+        "acp:permission",
+        "acp:updates",
+        "acp:malformed",
+        "acp:eof-reap",
+        "acp:end-turn",
+        "acp:max-turn-requests",
+        "acp:refused",
+        "acp:cancelled",
+        "acp:max-tokens",
+        "acp:stderr-only-diagnostics",
+        "acp:concurrent-sessions",
+        "acp:bounded-input",
+        "acp:request-deadline"
+      ],
+      "needs": [
+        "cli",
+        "mcp"
+      ],
+      "interfaces": [
+        "ACP JSON-RPC projection of the same runtime"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
+    },
+    "consumer": {
+      "paths": [
+        "dev/consumer"
+      ],
+      "cases": [
+        "usr-acp:worktree",
+        "usr-acp:scope",
+        "usr-acp:identity",
+        "usr-acp:inclusive-usage",
+        "usr-acp:child-mcp",
+        "usr-acp:termination",
+        "usr-acp:reject-tamper",
+        "usr-acp:pin-mismatch",
+        "usr-acp:denied-child",
+        "usr-acp:cancelled-child",
+        "usr-acp:orphan-check"
+      ],
+      "needs": [
+        "acp"
+      ],
+      "interfaces": [
+        "Pinned supervisor contract with isolated job home"
+      ],
+      "stop": [
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
+      ]
     }
   }
 }

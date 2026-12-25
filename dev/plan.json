@@ -1,20 +1,9 @@
 {
   "version": 1,
   "units": {
-    "headless": {
+    "x3": {
       "paths": [
-        "src/vertical",
-        "src/types",
-        "src/events",
-        "src/config",
-        "src/effects",
-        "src/provider",
-        "src/session",
-        "src/turn",
-        "src/permission",
-        "src/tools",
-        "src/cli",
-        "src/main.xsh"
+        "src"
       ],
       "cases": [
         "fx:ask-json",
@@ -81,14 +70,51 @@
         "usr-cli:resume",
         "usr-cli:usage",
         "usr-cli:exit-error",
-        "usr-cli:profile-identity"
+        "usr-cli:profile-identity",
+        "mcp:child-stdio",
+        "mcp:configured-schema",
+        "mcp:denied-call",
+        "mcp:child-limit",
+        "acp:framing",
+        "acp:initialize",
+        "acp:session-new",
+        "acp:resume",
+        "acp:prompt",
+        "acp:cancel",
+        "acp:config-options",
+        "acp:permission",
+        "acp:updates",
+        "acp:malformed",
+        "acp:eof-reap",
+        "acp:end-turn",
+        "acp:max-turn-requests",
+        "acp:refused",
+        "acp:cancelled",
+        "acp:max-tokens",
+        "acp:stderr-only-diagnostics",
+        "acp:concurrent-sessions",
+        "acp:bounded-input",
+        "acp:request-deadline",
+        "usr-acp:worktree",
+        "usr-acp:scope",
+        "usr-acp:identity",
+        "usr-acp:inclusive-usage",
+        "usr-acp:child-mcp",
+        "usr-acp:termination",
+        "usr-acp:reject-tamper",
+        "usr-acp:pin-mismatch",
+        "usr-acp:denied-child",
+        "usr-acp:cancelled-child",
+        "usr-acp:orphan-check"
       ],
       "needs": [],
       "interfaces": [
-        "One headless CLI with separately tested provider, journal, turn, authorization and read contracts"
+        "Single X3 runtime projection across MCP, ACP and the pinned usr consumer"
       ],
       "stop": [
-        "Unknown outcome, authority violation, missing oracle or external effect"
+        "Unowned path or missing interface",
+        "Oracle contradiction or unapproved effect",
+        "Park third nonprogress with replay and unblock condition"
       ]
     }
   }

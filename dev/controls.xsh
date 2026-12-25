@@ -6,7 +6,7 @@ type State = {claims: Map[Claim]}
 proc rejects(store: Path, trust: Path, head: Str, lease: Str) {
   let usr = fp"{e"X1_USR"?}"
   let result = cd (usr) {
-    run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust land --unit headless --head $head --lease $lease
+    run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust land --unit x3 --head $head --lease $lease
   }?
   assert !result.status.ok
 }
@@ -19,7 +19,7 @@ tempdir dir {
   let note = dir / "note.txt"
   note.write("unchanged")
   (dir / ".fx").mkdir()
-  let flags = loopback.sandbox(entry, dir, note, 1, true)?
+  let flags = loopback.sandbox(entry, dir, note, 1, true, applet.current_exe()?, dir)?
   for bad in [f"run \"{e"HOME"?}/.local/bin/fx\" --version", "p\"note.txt\".write(\"bad\")", "print (p\"note.txt\".read_text()?)"] {
     entry.write(bad)
     let result = cd (dir) {
@@ -30,8 +30,8 @@ tempdir dir {
   }
   let usr = fp"{e"X1_USR"?}"
   let store = dir / "control.git"
-  run git clone -q --mirror --ref-format=reftable .work/tmp/x2.git $store
-  let trust = p".work/tmp/x2-trust.git".resolve()?
+  run git clone -q --mirror --ref-format=reftable .work/tmp/x3.git $store
+  let trust = p".work/tmp/x3-trust.git".resolve()?
   let initial = run.text git -C $store rev-parse refs/heads/main
   let base = initial.trim()
   let state = run.text git -C $store rev-parse refs/hillclimb/state
@@ -49,14 +49,14 @@ tempdir dir {
   }
   let worker = dir / "worker"
   run git clone -q $store $worker
-  let lane = worker / "src/vertical"
-  (lane / "main.xsh").write("print \"wrong answer\"\n")
-  run git -C $worker add src/vertical
+  let lane = worker / "src/main.xsh"
+  lane.write("print \"wrong answer\"\n")
+  run git -C $worker add src/main.xsh
   run git -C $worker -c user.name=Fixture -c "user.email=fixture@example.invalid" -c commit.gpgsign=false commit -qm wrong
   let tip = run.text git -C $worker rev-parse HEAD
   run git -C $store fetch -q $worker main
   let claims = run.text git -C $store cat-file blob refs/hillclimb/state
-  let lease = json.decode(claims)?.require(State)?.claims["headless"]
+  let lease = json.decode(claims)?.require(State)?.claims["x3"]
   let outcome = cd (usr) {
     run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust run --head tip.trim()
   }?

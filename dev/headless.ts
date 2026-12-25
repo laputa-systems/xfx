@@ -7,7 +7,9 @@ import type { IncomingHttpHeaders, ServerResponse } from "node:http"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
-const [tree, runtime, source, installed, usr] = process.argv.slice(2)
+const [tree, runtimeArg, source, installed, usr, modulesArg] = process.argv.slice(2)
+const runtime = realpathSync(runtimeArg!)
+const modules = realpathSync(modulesArg!)
 const entry = join(tree, "src/main.xsh")
 const policy = readFileSync(join(import.meta.dirname, "fixture.sb"), "utf8")
 const results: Record<string,string> = {}
@@ -65,10 +67,10 @@ function configure(provider = "omlx", selected = model, read: unknown = "deny", 
 const plain = ["ask","--json","--no-save"]
 const saved = ["ask","--json"]
 function run(args: string[], opts: {fx?: string, env?: Record<string,string>, fault?: string} = {}) {
-  const params = {runtime, project:join(tree,"xsht-config.ini"),source:join(tree,"src"),home,state,note:join(cwd,"protected"),endpoint:"localhost:" + address.port}
+  const params = {runtime, project:join(tree,"xsht-config.ini"),source:join(tree,"src"),home,state,note:join(cwd,"protected"),endpoint:"localhost:" + address.port, modules}
   const flags = Object.entries(params).flatMap(([key,value])=>["-D", key+"="+value])
   const command = opts.fx ? [opts.fx,...args] : ["/usr/bin/sandbox-exec",...flags,"-p",opts.fault ?? policy,runtime,entry,"--",...args]
-  const child = spawn(command[0],command.slice(1),{cwd,detached:true,env:{HOME:home,TMPDIR:home,PATH:"/usr/bin:/bin",FX_TEST_SKIP_ONBOARDING:"1",FX_AUTO_UPGRADE:"0",FX_SOUND:"0",...opts.env},stdio:["ignore","pipe","pipe"]})
+  const child = spawn(command[0],command.slice(1),{cwd,detached:true,env:{HOME:home,TMPDIR:home,PATH:"/usr/bin:/bin",XSH_MODULE_PATH:modules,FX_TEST_SKIP_ONBOARDING:"1",FX_AUTO_UPGRADE:"0",FX_SOUND:"0",...opts.env},stdio:["ignore","pipe","pipe"]})
   const done = new Promise<Run>((resolve,reject) => {
     let stdout = "", stderr = ""
     const timeout = setTimeout(()=>{child.kill("SIGKILL");reject(Error("hung subject"))}, 6000)
@@ -127,6 +129,10 @@ async function cli() {
   assert.equal(help.code,0)
   for(const args of [["-h"],["--help"],["ask","-h"],["ask","--help"]]) assert.deepEqual(await run(args).done,help)
   for(const option of ["--config","--timeout","--resume","--profile","--no-color","--quiet","--no-save","--stream-events","--provider","--model","--effort","--json","FX_HOME","FX_MAX_AGENT_STEPS","FX_MODEL","FX_PROVIDER","Ctrl-C"]) assert(help.stdout.includes(option))
+  const acpHelp = await run(["acp","--help"]).done
+  assert.equal(acpHelp.code,0,acpHelp.stderr)
+  for(const option of ["--provider","--model","--effort","--timeout","--log-file","Example: xfx acp","130","143"]) assert(acpHelp.stdout.includes(option))
+  for(const args of [["-h"],["acp","-h"],["--profile","review","acp","--help"]]) assert.deepEqual(await run(args).done,acpHelp)
   assert.equal((await run(["--version"]).done).stdout.trim(),"0.0.21")
   for (const fx of [source,installed,undefined]) {
     reset()
@@ -328,10 +334,11 @@ function diskFull() {
   mkdirSync(profile)
   chmodSync(profile,0o777)
   configure("omlx",model,"deny","http://127.0.0.1:1/v1","none",profile)
-  const linux = join(text(process.env.TMPDIR),"linux/target/debug/xsh")
-  assert.equal(createHash("sha256").update(readFileSync(linux)).digest("hex"),"a54a529e8e4c0d9313631094db44ae62448c30c9dc8a573e1cdb735ef855ce51")
+  const linux = join(text(process.env.TMPDIR),"xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-linux-musl")
+  assert.equal(createHash("sha256").update(readFileSync(linux)).digest("hex"),"cc00108229787033af86f74235fd70a9e51b8ab087364c0b583c731a6d4975f8")
+  const moduleTree = realpathSync(modules)
   const result = spawnSync("docker",["--context","ctrs","run","--rm","--network","none","--read-only","--user","65534:65534",
-    "-e","HOME=/home","-e","XSH_PREPARED_CACHE=off","-v",join(tree,"src")+":/app/src:ro","-v",join(tree,"xsht-config.ini")+":/app/xsht-config.ini:ro",
+    "-e","HOME=/home","-e","XSH_PREPARED_CACHE=off","-e","XSH_MODULE_PATH=/modules","-v",join(tree,"src")+":/app/src:ro","-v",join(tree,"xsht-config.ini")+":/app/xsht-config.ini:ro","-v",moduleTree+":/modules:ro",
     "-v",linux+":/xsh:ro","-v",disk+":/home","--entrypoint","/usr/bin/strace","sha256:5506f2feb9f42bd235859835ca0f20928fed7fcfc001f548851300be83068678",
     "-f","-e","trace=renameat","-e","inject=renameat:error=ENOSPC:when=1","/xsh","/app/src/main.xsh","--",...saved,"--",prompt],{encoding:"utf8",timeout:20000})
   assert.match(result.stderr,/session write/i)
@@ -348,7 +355,9 @@ function supervisor() {
   assert.equal(archive.status,0)
   assert.equal(spawnSync("tar",["-xf","-","-C",bridge],{input:archive.stdout}).status,0)
   for(const target of [[source],[installed],[tree,runtime]]) {
-    const result = spawnSync(process.execPath,[join(import.meta.dirname,"consumer.ts"),join(tmp,"usr"),...target],{encoding:"utf8",timeout:50000})
+    const args=[join(import.meta.dirname,"consumer.ts"),join(tmp,"usr"),...target]
+    if(target.length===2) args.push(modules)
+    const result = spawnSync(process.execPath,args,{encoding:"utf8",timeout:50000})
     assert.equal(result.status,0,result.stderr)
     const proof = decode(result.stdout)
     assert.deepEqual(proof,{turns:2,input:32,output:5,binding:"verified"})

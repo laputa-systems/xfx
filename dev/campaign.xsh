@@ -1,8 +1,8 @@
 type Scope = {cases: List[Str]}
 type Units = {units: Map[Scope]}
 type Delta = {remaining: List[Str]}
-const STORE = p".work/tmp/x2.git"
-const TRUST = p".work/tmp/x2-trust.git"
+const STORE = p".work/tmp/x3.git"
+const TRUST = p".work/tmp/x3-trust.git"
 
 cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
   let usr = fp"{e"X1_USR"?}"
@@ -19,7 +19,7 @@ cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
     run git clone -q --bare --no-local --ref-format=reftable --single-branch -b main . $STORE
     run git clone -q --bare --no-local --single-branch -b main . $TRUST
     let tree = run.text git -C $TRUST rev-parse HEAD:dev
-    let controller = run.text git -C $TRUST commit-tree tree.trim() -m "XFX headless controller"
+    let controller = run.text git -C $TRUST commit-tree tree.trim() -m "XFX X3 controller"
     run git -C $TRUST update-ref HEAD controller.trim() base.trim()
   }
   let action = if operation == "unit" { "run" } else { operation }

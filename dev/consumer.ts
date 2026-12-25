@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 
-const [usr, subject, runtime] = process.argv.slice(2)
+const [usr, subject, runtime, modules] = process.argv.slice(2)
 const { makeFxAdapter, fxResult } = await import(pathToFileURL(join(usr, "tools/subagent-bridge/src/fx.ts")).href)
 const home = realpathSync(mkdtempSync(join(text(process.env.TMPDIR), "consumer-")))
 const directory = join(home, "workspace")
@@ -43,7 +43,7 @@ try {
     model_metadata: { [selection.model]: { context_window: 131072, max_output_tokens: 8192, reasoning_efforts: { low: { reasoning_effort: "low" } } } },
   }
   const binary = runtime ? join(import.meta.dirname, "consumer-run") : subject
-  const extraEnv = runtime ? {TEST_RUNTIME:runtime, TEST_TREE:subject, TEST_ENDPOINT:"localhost:"+addr.port, TEST_POLICY:join(import.meta.dirname,"fixture.sb")} : undefined
+  const extraEnv = runtime ? {TEST_RUNTIME:runtime, TEST_TREE:subject, TEST_ENDPOINT:"localhost:"+addr.port, TEST_POLICY:join(import.meta.dirname,"fixture.sb"), TEST_MODULES:modules ?? join(subject,".work/tmp/xmcp-modules")} : undefined
   const client = makeFxAdapter({
     extraEnv, pathEnv: "/usr/bin:/bin", transport: "cli", shell: "/bin/sh", binary, home, connection, provider: selection.provider,
     binarySha256: createHash("sha256").update(readFileSync(binary)).digest("hex"),

@@ -1,3 +1,3 @@
 [[select]]
 standard = "executable-contracts"
-paths = ["/dev/", "/fixtures/", "/xsht-config.ini", "/buildlib.toml", "/sources.lock.json", "/conformance/"]
+paths = ["/dev/", "/fixtures/", "/xsht-config.ini", "/buildlib.toml", "/sources.lock.json", "/conformance/", "/bootstrap/"]

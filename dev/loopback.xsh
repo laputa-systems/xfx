@@ -90,7 +90,7 @@ proc serve(peer: TcpConnection, resumed: Bool, scenario: Scenario, marker: Str, 
   }
 }
 
-proc exercise(binary: Path, scenario: Scenario, entry: Path? = null) -> Result[List[Str], Error] {
+proc exercise(binary: Path, scenario: Scenario, entry: Path? = null, runtime: Path? = null, modules: Path? = null) -> Result[List[Str], Error] {
   var evidence = []
   tempdir home {
     let listener = net.listen("127.0.0.1", 0)?
@@ -104,12 +104,16 @@ proc exercise(binary: Path, scenario: Scenario, entry: Path? = null) -> Result[L
     let settings = {permission: {read: {"note.txt": rule}}, provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}}
     (home / ".fx").mkdir()
     (home / ".fx/settings.json").write(json.encode(settings)?)
-    let prefix: List[Str] = if entry == null { [] } else {
-      sandbox(entry, home, note, listener.port, scenario in [Denied, Invalid])?
+    var prefix = []
+    if entry != null {
+      guard let runtime_path = runtime else { fail "missing runtime" }
+      guard let modules_path = modules else { fail "missing modules" }
+      prefix = sandbox(entry, home, note, listener.port, scenario in [Denied, Invalid], runtime_path, modules_path)?
     }
+    let module_env = if modules != null { [f"XSH_MODULE_PATH={modules}"] } else { [] }
     if scenario == Unknown {
       let reject = cd (home) {
-        run.capture --text --timeout=5s env -i HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin $binary @prefix nonexistent-xfx-command
+        run.capture --text --timeout=5s env -i HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin @module_env $binary @prefix nonexistent-xfx-command
       }?
       assert reject.status.exited_with(1) and reject.stdout.is_empty() and !reject.stderr.is_empty()
       assert listener.accept(timeout: 0ms) is Err(.Timeout {..})
@@ -117,7 +121,8 @@ proc exercise(binary: Path, scenario: Scenario, entry: Path? = null) -> Result[L
     }
     if scenario == Cancel {
       let program = f"{binary}"
-      let command = process.command_argv(program, [program, @prefix, "ask", "--json", "--provider", "omlx", "--model", "local-model", "--effort", "low", "--config", "max_agent_steps=2", "--", "say hello"], cwd: home, env_clear: true, env: {HOME: f"{home}", TMPDIR: f"{home}", PATH: "/usr/bin:/bin:/usr/sbin:/sbin", FX_TEST_SKIP_ONBOARDING: "1", FX_AUTO_UPGRADE: "0", FX_SOUND: "0"})
+      let module_path = if modules != null { f"{modules}" } else { "" }
+      let command = process.command_argv(program, [program, @prefix, "ask", "--json", "--provider", "omlx", "--model", "local-model", "--effort", "low", "--config", "max_agent_steps=2", "--", "say hello"], cwd: home, env_clear: true, env: {HOME: f"{home}", TMPDIR: f"{home}", PATH: "/usr/bin:/bin:/usr/sbin:/sbin", XSH_MODULE_PATH: module_path, FX_TEST_SKIP_ONBOARDING: "1", FX_AUTO_UPGRADE: "0", FX_SOUND: "0"})
       let child = process.spawn_duplex(command, 10s)?
       let pid = child.pid
       child.close_stdin()
@@ -143,7 +148,7 @@ proc exercise(binary: Path, scenario: Scenario, entry: Path? = null) -> Result[L
         } else {
           let start = time.monotonic()?
           let result = cd (home) {
-            run.capture --text --timeout=12s env -i HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin FX_TEST_SKIP_ONBOARDING=1 FX_AUTO_UPGRADE=0 FX_SOUND=0 $binary @prefix ask --json --provider omlx --model local-model --effort low --config max_agent_steps=2 @flags
+            run.capture --text --timeout=12s env -i HOME=$home TMPDIR=$home PATH=/usr/bin:/bin:/usr/sbin:/sbin @module_env FX_TEST_SKIP_ONBOARDING=1 FX_AUTO_UPGRADE=0 FX_SOUND=0 $binary @prefix ask --json --provider omlx --model local-model --effort low --config max_agent_steps=2 @flags
           }?
           let label = if tool { rule } else if previous == null { "ask" } else { "resume" }
           eprint f"{label} ns through receipt and exit {time.monotonic()? - start}"
@@ -188,20 +193,19 @@ export proc ask(binary: Path) {
 }
 
 ## Run every admitted vertical observation against an executable or a sandboxed source entry.
-export proc vertical(binary: Path, entry: Path? = null) -> Result[List[Str], Error] {
+export proc vertical(binary: Path, entry: Path? = null, runtime: Path? = null, modules: Path? = null) -> Result[List[Str], Error] {
   let rows = collect {
     for scenario in [Conversation, Allowed, Denied, Invalid, Cancel, Unknown] {
-      yield @exercise(binary, scenario, entry)?
+      yield @exercise(binary, scenario, entry, runtime, modules)?
     }
   }
   Ok(rows)
 }
 
 ## Restrict fixture execution to the chosen runtime, private state and one listener.
-export proc sandbox(entry: Path, home: Path, note: Path, port: Int, forbid: Bool) -> Result[List[Str], Error] {
+export proc sandbox(entry: Path, home: Path, note: Path, port: Int, forbid: Bool, runtime: Path, modules: Path) -> Result[List[Str], Error] {
   let policy = (process.script_path()?.parent() / "fixture.sb").read_text()?
   let root = if entry.parent().name() == "vertical" { entry.parent().parent() } else { entry.parent() }
-  let runtime = applet.current_exe()?
   let restriction = if forbid { "(deny file-read* (literal (param \"note\")) (with send-signal SIGKILL))" } else { "" }
-  ["-D", f"project={root.parent()}/xsht-config.ini", "-D", f"endpoint=localhost:{port}", "-D", f"runtime={runtime}", "-D", f"home={home}", "-D", f"source={root}", "-D", f"state={home}/.fx", "-D", f"note={note}", "-p", policy + restriction, f"{runtime}", f"{entry}", "--"]
+  ["-D", f"project={root.parent()}/xsht-config.ini", "-D", f"endpoint=localhost:{port}", "-D", f"runtime={runtime}", "-D", f"home={home}", "-D", f"source={root}", "-D", f"state={home}/.fx", "-D", f"note={note}", "-D", f"modules={modules}", "-p", policy + restriction, f"{runtime}", f"{entry}", "--"]
 }

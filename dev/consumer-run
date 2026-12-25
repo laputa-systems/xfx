@@ -1,3 +1,4 @@
 #!/bin/sh
 set -eu
-exec /usr/bin/sandbox-exec -D "runtime=$TEST_RUNTIME" -D "home=$HOME" -D "state=${FX_HOME:-$HOME/.fx}" -D "source=$TEST_TREE/src" -D "project=$TEST_TREE/xsht-config.ini" -D "note=$HOME/protected" -D "endpoint=$TEST_ENDPOINT" -f "$TEST_POLICY" "$TEST_RUNTIME" "$TEST_TREE/src/main.xsh" -- "$@"
+export XSH_MODULE_PATH="$TEST_MODULES"
+exec /usr/bin/sandbox-exec -D "runtime=$TEST_RUNTIME" -D "home=$HOME" -D "state=${FX_HOME:-$HOME/.fx}" -D "source=$TEST_TREE/src" -D "project=$TEST_TREE/xsht-config.ini" -D "note=$HOME/protected" -D "endpoint=$TEST_ENDPOINT" -D "modules=$TEST_MODULES" -f "$TEST_POLICY" "$TEST_RUNTIME" "$TEST_TREE/src/main.xsh" -- "$@"

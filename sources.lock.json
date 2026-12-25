@@ -9,11 +9,11 @@
       "sha256": "de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d"
     },
     {
-      "name": "buildlib-xsh.zip",
-      "version": "fb7e22796812a294e732aa8f42c6d72fcd7d5af6",
-      "url": "https://github.com/laputa-systems/buildlib/releases/download/release-fb7e22796812a294e732aa8f42c6d72fcd7d5af6/buildlib-xsh.zip",
-      "size": 316606,
-      "sha256": "7f43a4dbdd7d4503b1a7a2d38ae5ffcbd0df1137f7f9dd6e1c728ef7912db53f"
+      "name": "xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-apple-darwin",
+      "version": "release-93f6b993363e156332401516cb284a055220232c",
+      "url": "https://github.com/laputa-systems/xsh/releases/download/release-93f6b993363e156332401516cb284a055220232c/xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-apple-darwin",
+      "size": 23417808,
+      "sha256": "452c71d56b673f6c5d3587e6ee2c0911ba37dab3226ce2aba70af8a547e9e0f5"
     }
   ]
 }
