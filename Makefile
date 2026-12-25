@@ -46,8 +46,6 @@ baseline: tools
 modules: tools
 	"$(TOOLS)/xsh" dev/modules.xsh -- "$(CURDIR)" "$(XMCP_ARCHIVE)" "$(RUNTIME_ASSET)" "$(TMPDIR)/x3-modules-cache"
 
-X1_USR ?= $(HOME)/usr/.work/wt/hillclimb-score
-export X1_USR
 export X1_ROOT := $(CURDIR)
 export X1_REVIEW := $(REVIEW)
 OPERATIONS := init status next brief claim recover unit replay sweep accept land qualify

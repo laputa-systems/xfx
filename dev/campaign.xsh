@@ -1,3 +1,5 @@
+use hillclimb
+
 type Scope = {cases: List[Str]}
 type Units = {units: Map[Scope]}
 type Delta = {remaining: List[Str]}
@@ -5,10 +7,7 @@ const STORE = p".work/tmp/x3.git"
 const TRUST = p".work/tmp/x3-trust.git"
 
 cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
-  let usr = fp"{e"X1_USR"?}"
-  let revision = run.text git -C $usr rev-parse HEAD
-  let dirty = run.text git -C $usr status --porcelain
-  assert revision.trim() == "faa7bfd9fe6e23779552e608a4607b66e3117f02" and dirty.is_empty()
+  let tree = hillclimb.resolve()?
   let root = e"X1_ROOT"?
   if operation == "init" {
     let changes = run.text git status --porcelain
@@ -18,8 +17,8 @@ cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
     assert base == main
     run git clone -q --bare --no-local --ref-format=reftable --single-branch -b main . $STORE
     run git clone -q --bare --no-local --single-branch -b main . $TRUST
-    let tree = run.text git -C $TRUST rev-parse HEAD:dev
-    let controller = run.text git -C $TRUST commit-tree tree.trim() -m "XFX X3 controller"
+    let dev_tree = run.text git -C $TRUST rev-parse HEAD:dev
+    let controller = run.text git -C $TRUST commit-tree dev_tree.trim() -m "XFX X3 controller"
     run git -C $TRUST update-ref HEAD controller.trim() base.trim()
   }
   let action = if operation == "unit" { "run" } else { operation }
@@ -35,7 +34,7 @@ cli main(operation: Str, unit: Str, head: Str, lease: Str, focus: Str) {
   }
   let store = STORE.resolve()?
   let trust = TRUST.resolve()?
-  let output = cd (usr) {
+  let output = cd (tree) {
     run.text sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust $action @flags
   }?
   if !output.is_empty() { print (output.trim()) }

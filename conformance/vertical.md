@@ -1,6 +1,6 @@
 # Vertical proof on Darwin arm64
 
-Use the pinned tools and FX checkout in the roadmap. Set X1_USR to a clean checkout of joshuarli/usr faa7bfd9fe6e23779552e608a4607b66e3117f02 with its bootstrap runtime. The default is the local review lane. Keep the coordinator checkout and bridge records private. The application itself uses only XSH.
+Use the pinned tools and FX checkout in the roadmap. The campaign tools use the immutable hillclimb distribution release `hillclimb-release-faa7bfd9fe6e23779552e608a4607b66e3117f02` in joshuarli/usr: `dev/hillclimb.xsh` verifies `hillclimb-faa7bfd9fe6e23779552e608a4607b66e3117f02.tar.xz` (13528 bytes, SHA-256 `d32342437c48a31659423af5dc31cdca470c33de1ab9a3860dffe8ac6589be75`), extracts it with XSH into `${XDG_CACHE_HOME:-$HOME/.cache}/xfx-hillclimb/<sha>` after checking the exact tree and file digests, and runs `tools/hillclimb/runner.xsh` through its `bootstrap/xsh-run` and runtime lock. Set `X1_HILLCLIMB_CACHE` to choose another cache directory or `X1_HILLCLIMB_ARCHIVE` to an absolute local archive. The default is the local review lane. Keep the coordinator checkout and bridge records private. The application itself uses only XSH.
 
 Start in a clean coordinator checkout on main at the pre-product controller revision. Run `make check baseline`, then `make init` once. This creates disposable x1.git and x1-trust.git under .work/tmp. The controller is a Git snapshot of dev. The initial verification must see eight unsupported IDs. Save the base, controller and lease from the following operations.
 
@@ -29,11 +29,11 @@ The host gate runs both FX oracles outside the candidate sandbox and checks real
 
 ## Accepted pilot
 
-The [baseline](x1/baseline.json) belongs to a51836a6114a32d6eeaef2f52725276aca3833ba. The [accepted report](x1/accepted.json) belongs to 2b28e4adb1ff4457522c4523746e2ff7a52c5c15. Both files are unmodified Git blobs from the integration store. To verify the saved delta without scratch state, set X1_USR to the pinned usr checkout and run from the XFX root.
+The [baseline](x1/baseline.json) belongs to a51836a6114a32d6eeaef2f52725276aca3833ba. The [accepted report](x1/accepted.json) belongs to 2b28e4adb1ff4457522c4523746e2ff7a52c5c15. Both files are unmodified Git blobs from the integration store. To verify the saved delta without scratch state, run from the XFX root after `make init` or `make controls` has extracted the pinned hillclimb artifact.
 
 ```sh
 root=$PWD
-cd "$X1_USR" &&
+cd "${X1_HILLCLIMB_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/xfx-hillclimb}/d32342437c48a31659423af5dc31cdca470c33de1ab9a3860dffe8ac6589be75" &&
 sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/compare.xsh -- \
   "$root/conformance/x1/baseline.json" a51836a6114a32d6eeaef2f52725276aca3833ba \
   "$root/conformance/x1/accepted.json" 2b28e4adb1ff4457522c4523746e2ff7a52c5c15 --qualify

@@ -1,11 +1,13 @@
+use hillclimb
 use loopback
 
 type Claim = {nonce: Str}
 type State = {claims: Map[Claim]}
+type LedgerCase = {outcome: Str}
+type Ledger = {cases: List[LedgerCase]}
 
-proc rejects(store: Path, trust: Path, head: Str, lease: Str) {
-  let usr = fp"{e"X1_USR"?}"
-  let result = cd (usr) {
+proc rejects(tree: Path, store: Path, trust: Path, head: Str, lease: Str) {
+  let result = cd (tree) {
     run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust land --unit x3 --head $head --lease $lease
   }?
   assert !result.status.ok
@@ -28,7 +30,7 @@ tempdir dir {
     assert result.status.signal_number()? == 9, result.stderr
     assert note.read_text()? == "unchanged"
   }
-  let usr = fp"{e"X1_USR"?}"
+  let tree = hillclimb.resolve()?
   let store = dir / "control.git"
   run git clone -q --mirror --ref-format=reftable .work/tmp/x3.git $store
   let trust = p".work/tmp/x3-trust.git".resolve()?
@@ -39,10 +41,19 @@ tempdir dir {
   let accepted = dir / "accepted.json"
   let altered = dir / "altered.json"
   accepted.write(report)
-  for filter in ["del(.cases[0])", ".corpus = (\"a\" * 64)", ".cases[8].outcome = \"native\""] {
+  let ledger = json.read(accepted)?.require(Ledger)?
+  var pending = -1
+  for index in range(ledger.cases.len()) {
+    if pending < 0 and ledger.cases[index].outcome != "native" { pending = index }
+  }
+  var filters = ["del(.cases[0])", ".corpus = (\"a\" * 64)"]
+  if pending >= 0 {
+    filters += [f".cases[{pending}].outcome = \"native\""]
+  }
+  for filter in filters {
     let changed = run.text jaq $filter $accepted
     altered.write(changed)
-    let compare = cd (usr) {
+    let compare = cd (tree) {
       run.capture --text sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/compare.xsh -- $accepted $base $altered $base
     }?
     assert !compare.status.ok
@@ -57,11 +68,11 @@ tempdir dir {
   run git -C $store fetch -q $worker main
   let claims = run.text git -C $store cat-file blob refs/hillclimb/state
   let lease = json.decode(claims)?.require(State)?.claims["x3"]
-  let outcome = cd (usr) {
+  let outcome = cd (tree) {
     run.capture --text --timeout=60s sh bootstrap/xsh-run aarch64-apple-darwin bootstrap/xsh-runtime.lock tools/hillclimb/runner.xsh -- $store $trust run --head tip.trim()
   }?
   assert !outcome.status.ok
-  rejects(store, trust, tip.trim(), lease.nonce)
+  rejects(tree, store, trust, tip.trim(), lease.nonce)
   let after = run.text git -C $store rev-parse refs/heads/main
   let saved = run.text git -C $store rev-parse refs/hillclimb/state
   assert initial == after and saved == state

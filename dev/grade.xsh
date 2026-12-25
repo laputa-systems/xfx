@@ -56,7 +56,7 @@ cli main(tree: Path, head: Str, focus: Str) {
   let interpreter = hash.sha256(node)?.hex()
   assert interpreter == "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13"
   var inputs = built + release + interpreter + immutable
-  for file in ["loopback.xsh", "plan.json", "units.json", "fixture.sb", "headless.ts", "observations.ts", "consumer.ts", "consumer-run", "projections.json", "x3.ts", "x3.sb", "consumer.sb", "modules.xsh", "x3-projections.json", "verify.xsh", "review.xsh", "campaign.xsh", "controls.xsh"] {
+  for file in ["loopback.xsh", "plan.json", "units.json", "fixture.sb", "headless.ts", "observations.ts", "consumer.ts", "consumer-run", "projections.json", "x3.ts", "x3.sb", "consumer.sb", "modules.xsh", "hillclimb.xsh", "x3-projections.json", "verify.xsh", "review.xsh", "campaign.xsh", "controls.xsh"] {
     inputs += hash.sha256(here / file)?.hex()
   }
   for file in ["bootstrap/buildlib-tasks", "bootstrap/buildlib-tasks.lock", "conformance/x3/xmcp-modules.zip", "xsht-config.ini", "sources.lock.json"] {
