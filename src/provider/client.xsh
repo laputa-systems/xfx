@@ -1,7 +1,9 @@
 ##! Loopback transports and route-specific request framing.
 use config.identity
 use provider.wire
+use tools.edit
 use tools.read
+use tools.shell
 
 type Header = {name: Str, value: Str}
 ## Encoded provider submission.
@@ -11,7 +13,18 @@ type Plain = {role: Str, content: Str}
 ## Encode history using the selected protocol.
 export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_tools: List[Any] = []) -> Result[Request, Error] {
   var headers = [Header(name: "Content-Type", value: "application/json")]
-  var tools: List[Any] = [read.schema()]
+  var tools: List[Any] = []
+  for name in cmd.tools {
+    if name == "read_file" {
+      tools += [read.schema()]
+    } else if name == "write_file" {
+      tools += [edit.write_schema()]
+    } else if name == "edit_file" {
+      tools += [edit.edit_schema()]
+    } else if name == "shell" {
+      tools += [shell.schema()]
+    }
+  }
   for extra in extra_tools { tools += [extra] }
   if cmd.route == .Gateway {
     let prompt = collect {

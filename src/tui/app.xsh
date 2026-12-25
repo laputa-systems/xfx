@@ -97,7 +97,7 @@ proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, syste
   Ok(identity.Ask(
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms,
-    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:,
+    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:, tools: cfg.tools,
   ))
 }
 
@@ -127,8 +127,10 @@ proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any
   Ok(())
 }
 
-proc turn_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
+proc turn_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
   let _ = session
+  let _ = tool_name
+  let _ = tool_kind
   let rule = permission.decide(policy, key, path)
   return Ok(rule) when rule != .Ask
   return Ok(.Deny) when control == null or !interactive
@@ -136,7 +138,7 @@ proc turn_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bo
   let request_path = control / "request.json"
   let reply_path = control / "reply.json"
   let id = f"perm-{time.now()}-{random.secure_bytes(4)?.hex()}"
-  let request: Map[Any] = {id: id, key: key, path: path ?? ""}
+  let request: Map[Any] = {id: id, key: key, path: path ?? "", raw_input: raw_input, tool_name: tool_name, tool_kind: tool_kind}
   request_path.write_atomic(json.encode(request)?) ?? { |cause| return Err(cause) }
   defer { let _ = request_path.remove() }
   loop {

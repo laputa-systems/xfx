@@ -8,7 +8,9 @@ use provider.client
 use provider.wire
 use session.store
 use time
+use tools.edit
 use tools.read
+use tools.shell
 
 ## Causes kept internally while public diagnostics expose only the phase.
 export error TurnError = Session(cause: Error) | Write(cause: Error) | Provider(cause: Error) | Tool(cause: Error) | Hook(cause: Error) | Config(cause: Error)
@@ -22,7 +24,7 @@ export type Outcome = {stop: Stop, text: Str, inputs: Int, outputs: Int, calls: 
 ## Projection hooks shared by CLI and ACP.
 export type Hooks = {
   emit: proc(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] -> Result[Unit, Error],
-  decide: proc(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error],
+  decide: proc(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error],
   cancelled: proc(control: Path?, session: Str) [fs, net, process, env, time, error, io] -> Bool,
 }
 
@@ -57,8 +59,13 @@ proc emit(hooks: Hooks, control: Path?, session: Str, mode: identity.Mode, event
   hooks.emit(control, session, mode, event) ?? { |cause| return Err(TurnError.Hook(cause)) }
 }
 
-proc decide_tool(hooks: Hooks, control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) -> Result[permission.Decision, Error] {
-  hooks.decide(control, session, policy, interactive, deadline, key, path) ?? { |cause| return Err(TurnError.Hook(cause)) }
+proc decide_tool(hooks: Hooks, control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) -> Result[permission.Decision, Error] {
+  hooks.decide(control, session, policy, interactive, deadline, key, path, raw_input, tool_name, tool_kind) ?? { |cause| return Err(TurnError.Hook(cause)) }
+}
+
+proc decision_input(candidate: Str?) -> Map[Any] {
+  if let path = candidate { return {path: path} }
+  {}
 }
 
 proc discard(state: store.Store?) {
@@ -87,7 +94,7 @@ proc run_read(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, co
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   emit(hooks, control, session, cmd.mode, {kind: "tool_start", call_id: tool.id, name: tool.function.name, arguments: parsed.map, tool_kind: "read"})
   let candidate = read_candidate(parsed.map)
-  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, "read", candidate)?
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, "read", candidate, decision_input(candidate), "read_file", "read")?
   if decision == .Stop or decision == .Cancel {
     let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
     if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
@@ -111,6 +118,72 @@ proc run_read(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, co
   Ok(ToolStep(call: projected, message:, stop: null))
 }
 
+proc tool_error_step(tool: wire.Tool, session: Str, hooks: Hooks, control: Path?, mode: identity.Mode, name: Str, text: Str, arguments: Map[Any]) -> Result[ToolStep, Error] {
+  emit(hooks, control, session, mode, {kind: "tool_end", call_id: tool.id, name: name, status: "error", text: text})
+  let status_bytes = bytes.from_text(text).len()
+  let call: Map[Any] = {name: name, call_id: tool.id, arguments: arguments, result: {text: text, bytes: status_bytes, truncated: false}, status: "error"}
+  let message: Map[Any] = {role: "tool", tool_call_id: tool.id, content: text}
+  Ok(ToolStep(call:, message:, stop: null))
+}
+
+proc run_edit(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, control: Path?, deadline: Int?, parsed: ParsedArgs) -> Result[ToolStep, Error] {
+  let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
+  let name = tool.function.name
+  emit(hooks, control, session, cmd.mode, {kind: "tool_start", call_id: tool.id, name: name, arguments: parsed.map, tool_kind: "edit"})
+  if !parsed.valid_json or !parsed.is_object {
+    let reason = if !parsed.valid_json { "invalid_json" } else { "invalid_arguments" }
+    let text = failure_text("tool_argument_error", reason, f"{name} arguments must be a JSON object", name)
+    return tool_error_step(tool, session, hooks, control, cmd.mode, name, text, {})
+  }
+  let candidate = read_candidate(parsed.map)
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, "edit", candidate, decision_input(candidate), name, "edit")?
+  if decision == .Stop or decision == .Cancel {
+    let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
+    if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
+    return Ok(ToolStep(call: {}, message: {}, stop:))
+  }
+  if hooks.cancelled(control, session) {
+    return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled))
+  }
+  if decision != .Allow {
+    return tool_error_step(tool, session, hooks, control, cmd.mode, name, denial_text(name), parsed.map)
+  }
+  let call = edit.perform(tool.id, name, tool.function.arguments) ?? { |cause| return Err(TurnError.Tool(cause)) }
+  let status = if call.success { "completed" } else { "error" }
+  emit(hooks, control, session, cmd.mode, {kind: "tool_end", call_id: tool.id, name: name, status: status, text: call.result.text})
+  let projected: Map[Any] = {name: call.name, call_id: call.call_id, arguments: call.arguments, result: call.result, status: if call.success { "success" } else { "error" }}
+  let message: Map[Any] = {role: "tool", tool_call_id: tool.id, content: call.result.text}
+  Ok(ToolStep(call: projected, message:, stop: null))
+}
+
+proc run_shell(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, control: Path?, deadline: Int?, parsed: ParsedArgs) -> Result[ToolStep, Error] {
+  let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
+  emit(hooks, control, session, cmd.mode, {kind: "tool_start", call_id: tool.id, name: "shell", arguments: parsed.map, tool_kind: "execute"})
+  if !parsed.valid_json or !parsed.is_object {
+    let reason = if !parsed.valid_json { "invalid_json" } else { "invalid_arguments" }
+    let text = failure_text("tool_argument_error", reason, "shell arguments must be a JSON object", "shell")
+    return tool_error_step(tool, session, hooks, control, cmd.mode, "shell", text, {})
+  }
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, "shell", null, parsed.map, "shell", "execute")?
+  if decision == .Stop or decision == .Cancel {
+    let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
+    if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
+    return Ok(ToolStep(call: {}, message: {}, stop:))
+  }
+  if hooks.cancelled(control, session) {
+    return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled))
+  }
+  if decision != .Allow {
+    return tool_error_step(tool, session, hooks, control, cmd.mode, "shell", denial_text("shell"), parsed.map)
+  }
+  let call = shell.perform(tool.id, "shell", tool.function.arguments) ?? { |cause| return Err(TurnError.Tool(cause)) }
+  let status = if call.success { "completed" } else { "error" }
+  emit(hooks, control, session, cmd.mode, {kind: "tool_end", call_id: tool.id, name: "shell", status: status, text: call.result.text})
+  let projected: Map[Any] = {name: call.name, call_id: call.call_id, arguments: call.arguments, result: call.result, status: if call.success { "success" } else { "error" }}
+  let message: Map[Any] = {role: "tool", tool_call_id: tool.id, content: call.result.text}
+  Ok(ToolStep(call: projected, message:, stop: null))
+}
+
 proc run_mcp(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, control: Path?, deadline: Int?, parsed: ParsedArgs, host: children.Host) -> Result[ToolStep, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let name = tool.function.name
@@ -123,7 +196,7 @@ proc run_mcp(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, con
     let message: Map[Any] = {role: "tool", tool_call_id: tool.id, content: text}
     return Ok(ToolStep(call:, message:, stop: null))
   }
-  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, name, null)?
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, name, null, {}, name, "other")?
   if decision == .Stop or decision == .Cancel {
     let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
     if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
@@ -227,8 +300,12 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
           return stop_outcome(.Cancelled, state, inputs, outputs, calls, step, id, "")
         }
         let parsed = parse_arguments(tool.function.arguments)
-        let done = if tool.function.name == "read_file" {
+        let done = if tool.function.name == "read_file" and "read_file" in cmd.tools {
           run_read(tool, cmd, id, hooks, control, deadline, parsed) ?? { |cause| return Err(cause) }
+        } else if (tool.function.name == "write_file" or tool.function.name == "edit_file") and tool.function.name in cmd.tools {
+          run_edit(tool, cmd, id, hooks, control, deadline, parsed) ?? { |cause| return Err(cause) }
+        } else if tool.function.name == "shell" and "shell" in cmd.tools {
+          run_shell(tool, cmd, id, hooks, control, deadline, parsed) ?? { |cause| return Err(cause) }
         } else if children.has(host, tool.function.name) {
           run_mcp(tool, cmd, id, hooks, control, deadline, parsed, host) ?? { |cause| return Err(cause) }
         } else {
@@ -284,11 +361,14 @@ proc cli_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]
   Ok(())
 }
 
-proc cli_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
+proc cli_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
   let _ = control
   let _ = session
   let _ = interactive
   let _ = deadline
+  let _ = raw_input
+  let _ = tool_name
+  let _ = tool_kind
   let rule = permission.decide(policy, key, path)
   return Ok(.Deny) when rule == .Ask or rule == .Stop or rule == .Cancel
   Ok(rule)

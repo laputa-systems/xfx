@@ -53,6 +53,7 @@ export type Ask = {
   workspace: Str,
   mcp_limit: Int,
   system: Str,
+  tools: List[Str],
 }
 
 ## Validated ACP server settings.
@@ -68,6 +69,7 @@ export type AcpConfig = {
   permission: Map[Any],
   log_file: Str?,
   mcp_limit: Int,
+  tools: List[Str],
 }
 
 type Auth = {type: Str}
@@ -209,6 +211,24 @@ proc mcp_limit_of(raw: Map[Any]) -> Result[Int, Error] {
   Ok(8)
 }
 
+proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
+  let known = ["read_file", "write_file", "edit_file", "shell"]
+  return Ok(["read_file"]) when "tools" not in raw
+  let value = raw.get("tools") ?? null
+  var items: List[Any] = []
+  if let Ok(found) = value.require(List[Any]) { items = found } else { return Err(InputError.Invalid("invalid tools list")) }
+  var tools: List[Str] = []
+  for item in items {
+    var name = ""
+    if let Ok(tool_name) = item.require(Str) { name = tool_name } else { return Err(InputError.Invalid("invalid tools list")) }
+    return Err(InputError.Invalid("unknown tool in tools list")) unless name in known
+    return Err(InputError.Invalid("duplicate tool in tools list")) if name in tools
+    tools += [name]
+  }
+  return Err(InputError.Invalid("empty tools list")) if tools.is_empty()
+  Ok(tools)
+}
+
 proc home_of(profile: Str) -> Result[Path, Error] {
   let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
   var home = fp"{base}"
@@ -318,7 +338,8 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let policy = permission_of(raw)?
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:, system: ""))
+  let tools = tools_of(raw)?
+  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
@@ -384,11 +405,12 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   }
   let permission = permission_of(raw)?
   let mcp_limit = mcp_limit_of(raw)?
+  let tools = tools_of(raw)?
   var log_file = null
   if "--log-file" in values { log_file = values["--log-file"] }
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:))
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

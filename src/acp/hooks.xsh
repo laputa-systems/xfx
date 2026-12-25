@@ -69,7 +69,7 @@ proc session_mode(control: Path, session: Str) -> identity.SessionMode {
   deny
 }
 
-proc decide_hook(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
+proc decide_hook(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
   let rule = permission.decide(policy, key, path)
   return Ok(rule) when rule != .Ask
   return Ok(.Deny) when control == null or ! interactive
@@ -77,14 +77,10 @@ proc decide_hook(control: Path?, session: Str, policy: Map[Any], interactive: Bo
   return Ok(.Deny) when mode != .AskSession
   let stamp = time.monotonic() ?? 0
   let request_id = f"perm-{session}-{stamp}"
-  let tool_name = if key == "read" { "read_file" } else { key }
-  let tool_kind = if key == "read" { "read" } else { "other" }
-  var raw_input: Any = {}
-  if path != null {
-    let input: Map[Any] = {path: path}
-    raw_input = input
-  }
-  let tool_call: Map[Any] = {toolCallId: request_id, name: tool_name, kind: tool_kind, status: "pending", rawInput: raw_input}
+  let display_name = if tool_name.is_empty() { key } else { tool_name }
+  let display_kind = if tool_kind.is_empty() { "other" } else { tool_kind }
+  var input_value: Any = raw_input
+  let tool_call: Map[Any] = {toolCallId: request_id, name: display_name, kind: display_kind, status: "pending", rawInput: input_value}
   let options: List[Any] = [
     {optionId: "allow_once", name: "Allow once", kind: "allow_once"},
     {optionId: "reject_once", name: "Reject once", kind: "reject_once"},
