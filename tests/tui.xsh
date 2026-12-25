@@ -1,3 +1,4 @@
+use tui.input
 use tui.view
 
 test tui_viewport_clips_and_scrolls_transcript {
@@ -26,4 +27,83 @@ test tui_viewport_handles_empty_transcript {
   assert screen.lines.is_empty()
   assert screen.footer == "empty"
   assert view.render(["a"], width: 10, height: 1, scroll: 0, status: "one").lines == ["a"]
+}
+
+test tui_input_decodes_text_and_controls {
+  let decoded = input.decode("", "hi\r\u{7f}\u{3}\u{4}\u{7}")
+  assert decoded.rest == ""
+  assert decoded.keys == [input.Insert("h"), input.Insert("i"), input.Enter, input.Backspace, input.Interrupt, input.Eof, input.Editor]
+  let controls = input.decode("", "\u{1}\u{5}\u{2}\u{6}\u{10}\u{e}\u{15}\u{b}\u{17}")
+  assert controls.keys == [input.Home, input.End, input.Left, input.Right, input.Up, input.Down, input.ClearLine, input.KillLine, input.BackWord]
+}
+
+test tui_input_decodes_escape_sequences {
+  let esc = "\u{1b}"
+  let arrows = input.decode("", esc + "[A" + esc + "[B" + esc + "[C" + esc + "[D" + esc + "[H" + esc + "[F" + esc + "[3~" + esc + "[5~" + esc + "[6~" + esc + "OH" + esc + "OF")
+  assert arrows.rest == ""
+  assert arrows.keys == [input.Up, input.Down, input.Right, input.Left, input.Home, input.End, input.Delete, input.PageUp, input.PageDown, input.Home, input.End]
+  let partial = input.decode("", esc + "[")
+  assert partial.keys.is_empty()
+  assert partial.rest == esc + "["
+  let finished = input.decode(partial.rest, "A")
+  assert finished.keys == [input.Up] and finished.rest == ""
+  let lone = input.decode("", esc)
+  assert lone.keys.is_empty() and lone.rest == esc
+  let flushed = input.flush(lone.rest)
+  assert flushed.keys == [input.Escape] and flushed.rest == ""
+}
+
+test tui_input_decodes_bracketed_paste {
+  let esc = "\u{1b}"
+  let first = input.decode("", esc + "[200~hello\nwor")
+  assert first.keys.is_empty()
+  let done = input.decode(first.rest, "ld" + esc + "[201~")
+  assert done.keys == [input.Paste("hello world")]
+  assert done.rest == ""
+  let stray = input.decode("", esc + "[201~ok")
+  assert stray.keys == [input.Insert("o"), input.Insert("k")]
+}
+
+test tui_input_edits_and_recalls_history {
+  var line = input.empty_line()
+  line = input.apply(line, .Insert("h"))
+  line = input.apply(line, .Insert("i"))
+  assert line.text == "hi" and line.cursor == 2
+  line = input.apply(line, input.Left)
+  line = input.apply(line, .Insert("X"))
+  assert line.text == "hXi" and line.cursor == 2
+  line = input.apply(line, input.Backspace)
+  assert line.text == "hi" and line.cursor == 1
+  line = input.apply(line, input.Delete)
+  assert line.text == "h" and line.cursor == 1
+  line = input.apply(line, input.End)
+  line = input.apply(line, .Insert("ello world"))
+  assert line.text == "hello world"
+  line = input.apply(line, input.BackWord)
+  assert line.text == "hello " and line.cursor == 6
+  line = input.apply(line, input.Home)
+  line = input.apply(line, input.KillLine)
+  assert line.text == "" and line.cursor == 0
+  line = input.insert(line, "abc")
+  line = input.apply(line, input.Home)
+  line = input.apply(line, input.ClearLine)
+  assert line.text == ""
+
+  var hist = input.empty_line()
+  hist = input.submit(input.insert(hist, "first"))
+  assert hist.text == "" and hist.history == ["first"]
+  hist = input.submit(input.insert(hist, "second"))
+  assert hist.history == ["first", "second"]
+  hist = input.insert(hist, "draft")
+  let up1 = input.apply(hist, input.Up)
+  assert up1.text == "second" and up1.position == 1
+  let up2 = input.apply(up1, input.Up)
+  assert up2.text == "first" and up2.position == 0
+  assert input.apply(up2, input.Up).text == "first"
+  let down1 = input.apply(up2, input.Down)
+  assert down1.text == "second" and down1.position == 1
+  let down2 = input.apply(down1, input.Down)
+  assert down2.text == "draft" and down2.position == -1
+  let pasted = input.apply(hist, .Paste(" pasted"))
+  assert pasted.text == "draft pasted"
 }
