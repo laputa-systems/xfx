@@ -44,12 +44,12 @@ cli main(tree: Path, head: Str, focus: Str) {
   let immutable = hash.sha256(runtime_path)?.hex()
   let runtime_name = runtime_path.name()
   var runtime_sha = ""
-  for line in (here.parent() / "bootstrap/buildlib-tasks.lock").lines()? {
+  for line in fp"{root}/bootstrap/buildlib-tasks.lock".lines()? {
     let parts = line.split(" ")
     if parts.len() == 5 and parts[1].ends_with(runtime_name) { runtime_sha = parts[3] }
   }
   assert immutable == runtime_sha and !runtime_sha.is_empty()
-  let archive = (here.parent() / "conformance/x3/xmcp-modules.zip").resolve()?
+  let archive = fp"{root}/conformance/x3/xmcp-modules.zip".resolve()?
   assert hash.sha256(archive)?.hex() == ARCHIVE_SHA
   let evaluator = hash.sha256(bytes.from_text(immutable + hash.sha256(here / "grade.xsh")?.hex() + hash.sha256(here / "verify.xsh")?.hex())).hex()
   let node = fp"{e"HOME"?}/.local/bin/node"
@@ -60,7 +60,7 @@ cli main(tree: Path, head: Str, focus: Str) {
     inputs += hash.sha256(here / file)?.hex()
   }
   for file in ["bootstrap/buildlib-tasks", "bootstrap/buildlib-tasks.lock", "conformance/x3/xmcp-modules.zip", "xsht-config.ini", "sources.lock.json"] {
-    inputs += hash.sha256(here.parent() / file)?.hex()
+    inputs += hash.sha256(fp"{root}/{file}")?.hex()
   }
   let corpus = hash.sha256(bytes.from_text(inputs)).hex()
   let tmpdir = fp"{e"TMPDIR"?}"
