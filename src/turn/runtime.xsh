@@ -100,7 +100,7 @@ proc run_read(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, co
   var scope = rules
   if decision == .Allow and !rules.workspace {
     if let approved = candidate {
-      scope = permission.Scope(false, rules.paths + [approved])
+      scope = permission.Scope(false, [@rules.paths, approved])
     }
   }
   let call = read.perform(tool.id, tool.function.name, tool.function.arguments, scope) ?? { |cause| return Err(TurnError.Tool(cause)) }
