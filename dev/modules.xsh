@@ -124,7 +124,7 @@ cli main(tree: Path, archive: Path, runtime: Path, cache: Path) {
     prepare(bad, tree)
     catalog(bad)
     let lock = (bad / "bootstrap/buildlib-tasks.lock").read_text()?
-    let wrong = lock.replace("452c71d56b673f6c5d3587e6ee2c0911ba37dab3226ce2aba70af8a547e9e0f5", with: "0000000000000000000000000000000000000000000000000000000000000000")
+    let wrong = lock.replace(runtime_digest(tree, runtime)?, with: "0000000000000000000000000000000000000000000000000000000000000000")
     assert wrong != lock
     (bad / "bootstrap/buildlib-tasks.lock").write(wrong)
     let refused = run_catalog(bad, shim, temp / "bad-cache", true, archive, runtime)
