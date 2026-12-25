@@ -1,4 +1,5 @@
 use tui.input
+use tui.term
 use tui.view
 
 test tui_viewport_clips_and_scrolls_transcript {
@@ -106,4 +107,66 @@ test tui_input_edits_and_recalls_history {
   assert down2.text == "draft" and down2.position == -1
   let pasted = input.apply(hist, .Paste(" pasted"))
   assert pasted.text == "draft pasted"
+}
+
+test tui_term_round_trip_on_a_pty {
+  let pty = unix.open_pty()?
+  defer unix.close_fd(pty.master)
+  defer unix.close_fd(pty.replica)
+  assert term.window(pty.replica) == term.Size(cols: 80, rows: 24)
+  unix.set_window_size(30, 100, fd: pty.replica)
+  assert term.window(pty.replica) == term.Size(cols: 100, rows: 30)
+  let saved = term.enter_raw(pty.replica)?
+  let raw = unix.tty_attrs(pty.replica)?
+  assert raw.raw and !raw.echo
+  term.enter_screen(pty.replica)
+  let screen = term.frame(view.View(["hello", "world"], "ready"), term.Size(cols: 40, rows: 5))
+  term.write(pty.replica, screen)
+  let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 200)?
+  assert !ready.is_empty()
+  let painted = unix.read_fd(pty.master, 4096)?.utf8() ?? { |_| "" }
+  assert painted.find("\u{1b}[?1049h") != null
+  assert painted.find("hello\r\nworld") != null
+  assert painted.find("\u{1b}[5;1H\u{1b}[2Kready") != null
+  let _ = unix.write_fd(pty.master, bytes.from_text("o\r"))?
+  let pressed = term.read(pty.replica, "", 200)?
+  match pressed {
+    term.Keys(decoded) => {
+      assert decoded.rest == ""
+      assert decoded.keys == [input.Insert("o"), input.Enter]
+    }
+    term.Timeout => fail "expected keys"
+    term.Eof => fail "expected keys"
+  }
+  let idle = term.read(pty.replica, "", 20)?
+  match idle {
+    term.Timeout => ()
+    term.Keys(_) => fail "expected timeout"
+    term.Eof => fail "expected timeout"
+  }
+  let _ = unix.write_fd(pty.master, bytes.from_text("\u{1b}["))?
+  let partial = term.read(pty.replica, "", 200)?
+  var pending = ""
+  match partial {
+    term.Keys(decoded) => {
+      assert decoded.keys.is_empty()
+      assert decoded.rest == "\u{1b}["
+      pending = decoded.rest
+    }
+    term.Timeout => fail "expected partial keys"
+    term.Eof => fail "expected partial keys"
+  }
+  let _ = unix.write_fd(pty.master, bytes.from_text("A"))?
+  let completed = term.read(pty.replica, pending, 200)?
+  match completed {
+    term.Keys(decoded) => assert decoded.keys == [input.Up] and decoded.rest == ""
+    term.Timeout => fail "expected completed keys"
+    term.Eof => fail "expected completed keys"
+  }
+  term.leave_screen(pty.replica)
+  let leaving = unix.read_fd(pty.master, 4096)?.utf8() ?? { |_| "" }
+  assert leaving.find("\u{1b}[?1049l") != null
+  term.restore_raw(pty.replica, saved)
+  let restored = unix.tty_attrs(pty.replica)?
+  assert restored.raw == saved.raw and restored.echo == saved.echo
 }
