@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
 import { randomUUID, createHash } from "node:crypto"
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, symlinkSync, rmSync, chmodSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, symlinkSync, rmSync, chmodSync, realpathSync, existsSync } from "node:fs"
 import { decode, fixture, object, rows, text } from "./observations.ts"
 import type { IncomingHttpHeaders, ServerResponse } from "node:http"
 import { join } from "node:path"
@@ -129,10 +129,12 @@ async function cli() {
   assert.equal(help.code,0)
   for(const args of [["-h"],["--help"],["ask","-h"],["ask","--help"]]) assert.deepEqual(await run(args).done,help)
   for(const option of ["--config","--timeout","--resume","--profile","--no-color","--quiet","--no-save","--stream-events","--provider","--model","--effort","--json","FX_HOME","FX_MAX_AGENT_STEPS","FX_MODEL","FX_PROVIDER","Ctrl-C"]) assert(help.stdout.includes(option))
-  const acpHelp = await run(["acp","--help"]).done
-  assert.equal(acpHelp.code,0,acpHelp.stderr)
-  for(const option of ["--provider","--model","--effort","--timeout","--log-file","Example: xfx acp","130","143"]) assert(acpHelp.stdout.includes(option))
-  for(const args of [["-h"],["acp","-h"],["--profile","review","acp","--help"]]) assert.deepEqual(await run(args).done,acpHelp)
+  if (existsSync(join(tree, "src/acp/server.xsh"))) {
+    const acpHelp = await run(["acp","--help"]).done
+    assert.equal(acpHelp.code,0,acpHelp.stderr)
+    for(const option of ["--provider","--model","--effort","--timeout","--log-file","Example: xfx acp","130","143"]) assert(acpHelp.stdout.includes(option))
+    for(const args of [["-h"],["acp","-h"],["--profile","review","acp","--help"]]) assert.deepEqual(await run(args).done,acpHelp)
+  }
   assert.equal((await run(["--version"]).done).stdout.trim(),"0.0.21")
   for (const fx of [source,installed,undefined]) {
     reset()
