@@ -51,7 +51,7 @@ record = {
     "workspace": {
         "cwd": workspace.get("cwd", ""),
         "repository": workspace.get("repository", ""),
-        "branch": workspace.get("branch", ""),
+        "branch": workspace.get("branch") or "detached",
         "head": workspace.get("head", ""),
         "dirty": bool(workspace.get("dirty", True)),
         "observedAt": workspace.get("observedAt", ""),
