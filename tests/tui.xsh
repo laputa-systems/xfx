@@ -1,4 +1,5 @@
 use tui.input
+use tui.screen
 use tui.term
 use tui.view
 
@@ -169,4 +170,51 @@ test tui_term_round_trip_on_a_pty {
   term.restore_raw(pty.replica, saved)
   let restored = unix.tty_attrs(pty.replica)?
   assert restored.raw == saved.raw and restored.echo == saved.echo
+}
+
+test tui_screen_folds_prompt_tools_and_usage {
+  var state = screen.empty()
+  assert state.status == "ready" and state.transcript.is_empty() and !state.busy
+  state = screen.apply(state, .Prompt("read note"))
+  assert state.busy and state.status == "thinking"
+  assert state.transcript == ["> read note"]
+  state = screen.apply(state, .ToolStart("read_file", "note.txt"))
+  assert state.transcript == ["> read note", "* read_file note.txt"]
+  assert state.status == "tool: read_file"
+  state = screen.apply(state, .ToolEnd("read_file", "completed", "ok line\nsecond"))
+  assert state.transcript[-1] == "  read_file completed: ok line"
+  state = screen.apply(state, .Assistant("answer\nline two"))
+  assert state.transcript[-2..] == ["answer", "line two"]
+  state = screen.apply(state, .Settled(.EndTurn, 12, 3))
+  assert !state.busy and state.status == "end_turn"
+  assert state.usage == screen.Usage(inputs: 12, outputs: 3)
+  state = screen.apply(state, .Settled(.Cancelled, 4, 0))
+  assert state.status == "cancelled"
+  assert state.usage == screen.Usage(inputs: 16, outputs: 3)
+}
+
+test tui_screen_tracks_permission_failure_and_scroll {
+  var state = screen.empty()
+  state = screen.apply(state, .Prompt("write"))
+  state = screen.apply(state, .ToolStart("write_file", ""))
+  assert state.transcript[-1] == "* write_file"
+  state = screen.apply(state, .Permission("req-1", "write_file", "note.txt"))
+  assert state.permission == "req-1"
+  assert state.status == "allow write_file note.txt? [y/n]"
+  state = screen.apply(state, .Resolved)
+  assert state.permission == null and state.status == "thinking"
+  state = screen.apply(state, .Failed("provider failed"))
+  assert state.status == "error" and !state.busy
+  assert state.transcript[-1] == "! provider failed"
+  state = screen.apply(state, .Scrolled(5))
+  assert state.scroll == state.transcript.len()
+  state = screen.apply(state, .Scrolled(-100))
+  assert state.scroll == 0
+  state = screen.apply(state, .Scrolled(500))
+  assert state.scroll == state.transcript.len()
+  state = screen.apply(state, .Notice("saved"))
+  assert state.transcript[-1] == "~ saved"
+  let frame = screen.render(state, width: 60, height: 5)
+  assert !frame.lines.is_empty()
+  assert frame.footer == f"error | in 0 out 0 | scroll {state.scroll}"
 }
