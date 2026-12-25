@@ -14,13 +14,13 @@ Cancellation, permission and deadlines are inputs to these transitions, not hidd
 
 ## First executable round-trip fixture
 
-Once X3's `store.abort` is integrated, `tests/continuation.xsh` exercises the serializable journal at each boundary without a provider or a scheduler:
+`tests/continuation.xsh` exercises the serializable journal at each boundary without a provider or a scheduler:
 
 - a committed turn reopens with the same two-message history;
 - a pending submission without a commit refuses resume, and `store.abort` returns the session to its last committed prefix before the next turn commits;
 - a pending effect refuses resume, and `store.abort` discards the unfinished tool turn while retaining earlier committed history.
 
-The fixture runs in the ordinary `make check` test set on that branch.
+The fixture runs in the ordinary test set.
 
 ## Remaining X5 work
 
