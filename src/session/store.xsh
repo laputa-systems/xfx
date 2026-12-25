@@ -30,7 +30,7 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   }
 }
 
-type Snapshot = {raw: Str, seq: Int, turn: Int, phase: Phase, history: List[Any]}
+type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any]}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
@@ -78,6 +78,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   var turn = 0
   var phase = Ready
   var committed = []
+  var committed_end = 0
   var first = true
   for index in range(parts.len()) {
     let line = parts[index]
@@ -101,6 +102,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
       fail "mismatched session provider" unless (as_text(record.get("provider") ?? null) ?? "") == s.provider
       fail "mismatched session model" unless (as_text(record.get("model") ?? null) ?? "") == s.model
       first = false
+      committed_end = index
       continue
     }
     let entry = match kind {
@@ -117,10 +119,12 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
     if phase == Ready {
       turn += 1
       committed = messages
+      committed_end = index
     }
   }
   fail "empty session log" if seq == 0
-  Ok(Snapshot(raw: text, seq:, turn:, phase:, history: committed))
+  let committed_raw = parts[0..committed_end + 1].join("\n") + "\n"
+  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed))
 }
 
 proc append_state(s: Store, kind: Entry, messages: List[Any]) {
@@ -205,4 +209,31 @@ export proc effect(s: Store, messages: List[Any]) -> Result[Unit, Error] {
 ## Commit the conversation as a durable turn and clear pending state.
 export proc finish(s: Store, messages: List[Any]) -> Result[Unit, Error] {
   append_state(s, Commit, messages)
+}
+
+## Abort an uncommitted turn for one session id from its own journal header.
+export proc abort_id(home: Path, id: Str) -> Result[Unit, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
+  let root = fs.open_root(home)?
+  let path = log_path(id)?
+  let snapshot = root.read_regular(path, max_bytes: MAX_LOG)?
+  let text = snapshot.data.utf8() ?? { |_| fail "session log is not UTF-8" }
+  fail "torn session log" unless text.ends_with("\n")
+  let header = text.split("\n")[0]
+  let decoded = json.decode(header) ?? { |_| fail "malformed session record" }
+  let record = if let found = as_fields(decoded) { found } else { fail "session record is not an object" }
+  let workspace = as_text(record.get("workspace") ?? null) ?? ""
+  let provider = as_text(record.get("provider") ?? null) ?? ""
+  let model = as_text(record.get("model") ?? null) ?? ""
+  let store = Store(home:, id:, workspace:, provider:, model:)
+  abort(store)
+}
+
+## Drop an uncommitted turn so a cancelled or refused request can resume from the last commit.
+export proc abort(s: Store) -> Result[Unit, Error] {
+  let root = fs.open_root(s.home)?
+  let path = log_path(s.id)?
+  let snapshot = read_state(root, s)?
+  return Ok(()) when snapshot.phase == Ready
+  root.write_atomic(path, snapshot.committed, mode: 0o600, replace: "regular_or_absent")
 }

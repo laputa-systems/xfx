@@ -1,0 +1,245 @@
+##! Supervised XMCP stdio child transport with bounded process lifetime.
+
+use json
+use mcp.client
+
+## One configured child server command.
+export type Server = {name: Str, command: List[Str]}
+
+## One exposed child tool.
+export type Tool = {name: Str, exposed: Str, schema: Map[Any]}
+
+## One started child connection and its listed tools.
+export type Child = {server: Str, connection: client.Connection, tools: List[Tool]}
+
+## The children started for one request or session prompt.
+export type Host = {children: List[Child]}
+
+## The model-visible outcome of one child tool call.
+export type ToolResult = {success: Bool, text: Str}
+
+proc server_name(value: Any) -> Result[Str, Error] {
+  guard let name = value.require(Str) else { fail "invalid mcp server name" }
+  fail "invalid mcp server name" unless rx"^[A-Za-z0-9_-]{1,64}$".matches(name)
+  Ok(name)
+}
+
+proc command_list(raw: Map[Any]) -> Result[List[Str], Error] {
+  let command_value = raw.get("command") ?? null
+  var command = []
+  if command_value is Str {
+    command = [command_value]
+  } else if command_value is List[Any] {
+    for item in command_value.require(List[Any])? {
+      command += [item.require(Str)?]
+    }
+  } else {
+    fail "invalid mcp command"
+  }
+  if "args" in raw {
+    let args_value = raw.get("args") ?? null
+    if args_value != null {
+      for item in args_value.require(List[Any])? {
+        command += [item.require(Str)?]
+      }
+    }
+  }
+  fail "empty mcp command" if command.is_empty() or command[0].is_empty()
+  Ok(command)
+}
+
+proc env_empty(raw: Map[Any], acp: Bool) {
+  return Ok(()) when "env" not in raw
+  let value = raw.get("env") ?? null
+  return Ok(()) when value == null
+  if acp {
+    let entries = value.require(List[Any])?
+    fail "mcp server env is not supported" unless entries.is_empty()
+    return Ok(())
+  }
+  let entries = value.require(Map[Any])?
+  fail "mcp server env is not supported" unless entries.is_empty()
+  Ok(())
+}
+
+## Read configured stdio servers from a private home's mcp.json.
+export proc configured(home: Path) -> Result[List[Server], Error] {
+  let root = fs.open_root(home)?
+  return Ok([]) unless root.exists(p"mcp.json")
+  let file = root.read_regular(p"mcp.json", max_bytes: 65536) ?? { |problem|
+    if problem is NotFound { return Ok([]) } else { return Err(problem) }
+  }
+  let decoded = json.decode(file.data as Str)?.require(Map[Any])?
+  guard let section = decoded.get("mcp") else { return Ok([]) }
+  return Ok([]) when section == null
+  let entries = section.require(Map[Any])?
+  var servers: List[Server] = []
+  var seen = []
+  for {key, value} in entries {
+    let name = server_name(key)?
+    fail "duplicate mcp server" if name in seen
+    seen += [name]
+    let raw = value.require(Map[Any])?
+    env_empty(raw, false)
+    servers += [Server(name:, command: command_list(raw)?)]
+  }
+  Ok(servers)
+}
+
+## Parse the ACP session mcpServers list, accepting stdio entries only.
+export proc from_acp(value: Any) -> Result[List[Server], Error] {
+  let entries = value.require(List[Any])?
+  var servers: List[Server] = []
+  var seen = []
+  for item in entries {
+    let raw = item.require(Map[Any])?
+    let name = server_name(raw.get("name") ?? null)?
+    fail "duplicate mcp server" if name in seen
+    seen += [name]
+    guard let command = raw.get("command") else { fail "invalid mcp command" }
+    fail "invalid mcp command" unless command is Str
+    env_empty(raw, true)
+    servers += [Server(name:, command: command_list(raw)?)]
+  }
+  Ok(servers)
+}
+
+## Refuse configured children beyond the admitted limit.
+export proc bounded(servers: List[Server], limit: Int) -> Result[Unit, Error] {
+  fail "mcp child limit exceeded" when servers.len() > limit
+  Ok(())
+}
+
+proc start_server(server: Server) -> Result[Child, Error] {
+  let options = client.options("xfx", "0.0.21", quiet: 5s, longest: 60s, max_message: 1048576)
+  let connection = client.start(server.command, options)?
+  let listed = match client.tools(connection) {
+    Ok(tools) => tools
+    Err(problem) => {
+      let _ = close_one(connection)
+      return Err(problem)
+    }
+  }
+  var tools: List[Tool] = []
+  var seen = []
+  for tool in listed {
+    let tool_name = tool.get("name")?.require(Str)?
+    fail "invalid mcp tool name" if tool_name.is_empty() or tool_name.byte_len() > 128
+    fail "invalid mcp tool name" if tool_name in seen
+    seen += [tool_name]
+    let exposed = f"mcp_{server.name}_{tool_name}"
+    let description = tool.get("description")?.require(Str) ?? ""
+    var input_schema: Map[Any] = {type: "object"}
+    if "inputSchema" in tool {
+      let raw_schema = tool.get("inputSchema") ?? null
+      fail "invalid mcp tool schema" unless raw_schema is Map[Any]
+      input_schema = raw_schema.require(Map[Any])?
+    }
+    let schema: Map[Any] = {type: "function", function: {name: exposed, description: description, parameters: input_schema}}
+    tools += [Tool(name: tool_name, exposed:, schema:)]
+  }
+  Ok(Child(server: server.name, connection:, tools:))
+}
+
+proc close_one(connection: client.Connection) {
+  match client.close(connection) {
+    Ok(_) => ()
+    Err(problem) => eprint f"xfx: mcp child close failed ({short_message(problem)})"
+  }
+}
+
+## Start every configured child, closing earlier ones if a later start fails.
+export proc prepare(servers: List[Server], limit: Int) -> Result[Host, Error] {
+  bounded(servers, limit)
+  var children: List[Child] = []
+  for server in servers {
+    match start_server(server) {
+      Ok(child) => { children += [child] }
+      Err(problem) => {
+        for child in children {
+          close_one(child.connection)
+        }
+        return Err(problem)
+      }
+    }
+  }
+  Ok(Host(children:))
+}
+
+## Model-visible OpenAI function schemas for every child tool.
+export pure schemas(host: Host) -> List[Any] {
+  var rows: List[Any] = [
+    tool.schema
+    for child in host.children
+    for tool in child.tools
+  ]
+  rows
+}
+
+proc short_message(problem: Error) -> Str {
+  let raw = problem.message
+  return raw when raw.byte_len() <= 512
+  raw.byte_slice(0, length: 512)
+}
+
+proc text_of(result: Map[Any]) -> Str {
+  return "" when "content" not in result
+  let content = result.get("content") ?? null
+  if content is List[Any] {
+    let parts: List[Str] = collect {
+      for item in content.require(List[Any])? {
+        let block = if let Ok(found) = item.require(Map[Any]) { found } else { continue }
+        let kind = block.get("type")?.require(Str) ?? ""
+        if kind == "text" {
+          if "text" in block {
+            let value = block.get("text") ?? null
+            yield value when value is Str
+          }
+        }
+      }
+    }
+    return parts.join("")
+  }
+  ""
+}
+
+## Call one exposed child tool and return a model-visible text result.
+export proc call(host: Host, exposed: Str, arguments: Map[Any]) -> Result[ToolResult, Error] {
+  for child in host.children {
+    for tool in child.tools {
+      if tool.exposed == exposed {
+        match client.call(child.connection, tool.name, arguments) {
+          Ok(result) => {
+            let is_error = if "isError" in result {
+              let raw = result.get("isError") ?? false
+              raw == true
+            } else { false }
+            return Ok(ToolResult(!is_error, text_of(result)))
+          }
+          Err(problem) => {
+            let failure = json.encode({error: {type: "tool_error", reason: "mcp_error", message: short_message(problem), denied: false, tool_name: exposed}}) ?
+            return Ok(ToolResult(false, failure))
+          }
+        }
+      }
+    }
+  }
+  fail "unknown mcp tool"
+}
+
+## End every child connection and reap its process.
+export proc close(host: Host) {
+  for child in host.children {
+    close_one(child.connection)
+  }
+}
+
+## Report whether an exposed child tool exists.
+export pure has(host: Host, exposed: Str) -> Bool {
+  for child in host.children {
+    for tool in child.tools {
+      return true when tool.exposed == exposed
+    }
+  }
+  false
+}

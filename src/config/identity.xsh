@@ -1,23 +1,13 @@
-##! Parse trusted profile settings and the explicit headless command.
+##! Parse trusted profile settings and the explicit headless or ACP commands.
 
 use permission.rules as permission
 
 ## Only local keyless proxy connections are admitted.
-export enum Route { Local, Go, Router, Gateway }
+export enum Route { Local, Go, Router, Gateway, Configured }
 ## Accepted effort levels.
 export enum Effort { Low, Medium, High, ExtraHigh, Maximum }
 ## Safe descriptions for rejected command arguments.
 export error InputError = Invalid(message: Str)
-
-## Serialize only after selecting a route.
-export pure provider_name(route: Route) -> Str {
-  match route {
-    Local => "omlx"
-    Go => "opencode-go"
-    Router => "openrouter"
-    Gateway => "gateway"
-  }
-}
 
 ## Render the effort at the provider boundary.
 export pure effort_name(effort: Effort) -> Str {
@@ -30,10 +20,55 @@ export pure effort_name(effort: Effort) -> Str {
   }
 }
 
+## Parse one supported effort name.
+export proc effort_of(name: Str) -> Result[Effort, Error] {
+  match name {
+    "low" => Ok(Low)
+    "medium" => Ok(Medium)
+    "high" => Ok(High)
+    "xhigh" => Ok(ExtraHigh)
+    "max" => Ok(Maximum)
+    else => Err(InputError.Invalid("unknown --effort"))
+  }
+}
+
 ## Projection of a completed turn.
-export enum Mode { Text, Json, Events }
+export enum Mode { Text, Json, Events, Acp }
 ## Validated command with provider identity and finite resource bounds.
-export type Ask = {home: Path, route: Route, url: Str, model: Str, effort: Effort, prompt: Str, mode: Mode, resume: Str?, save: Bool, steps: Int, timeout: Duration, rules: permission.Scope}
+export type Ask = {
+  home: Path,
+  provider: Str,
+  route: Route,
+  url: Str,
+  model: Str,
+  effort: Effort,
+  prompt: Str,
+  mode: Mode,
+  resume: Str?,
+  save: Bool,
+  steps: Int,
+  timeout: Duration,
+  rules: permission.Scope,
+  policy: Map[Any],
+  workspace: Str,
+  mcp_limit: Int,
+}
+
+## Validated ACP server settings.
+export type AcpConfig = {
+  home: Path,
+  provider: Str,
+  route: Route,
+  url: Str,
+  model: Str,
+  effort: Effort,
+  steps: Int,
+  deadline_ms: Int,
+  permission: Map[Any],
+  log_file: Str?,
+  mcp_limit: Int,
+}
+
 type Auth = {type: Str}
 type Connection = {protocol: Str, base_url: Str, auth: Auth}
 type Settings = {provider: Str, providers: Map[Connection], models: Map[Str], permission: Map[Any]}
@@ -41,16 +76,28 @@ type Settings = {provider: Str, providers: Map[Connection], models: Map[Str], pe
 ## A blank operand denotes a switch.
 export type OptionSpec = {operand: Str, description: Str}
 
-## Argument values and descriptions shared by parsing and help.
-export proc options_schema() -> Map[OptionSpec] {
+## Command-independent options accepted before ask or acp.
+export proc global_options_schema() -> Map[OptionSpec] {
   {
     "--profile": OptionSpec(operand: "NAME", description: "select settings under profiles/NAME"),
-    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter or gateway"),
+  }
+}
+
+## Options shared by ask and acp.
+export proc command_options_schema() -> Map[OptionSpec] {
+  {
+    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter, gateway or an approved configured name"),
     "--model": OptionSpec(operand: "ID", description: "configured model for the selected provider"),
     "--effort": OptionSpec(operand: "LEVEL", description: "low (default), medium, high, xhigh or max"),
+    "--timeout": OptionSpec(operand: "SECONDS", description: "deadline 1 to 300 seconds; ask default 10, acp default one hour"),
+  }
+}
+
+## Ask-only options.
+export proc ask_options_schema() -> Map[OptionSpec] {
+  {
     "--resume": OptionSpec(operand: "ID", description: "resume a committed session in this workspace"),
     "--config": OptionSpec(operand: "max_agent_steps=N", description: "default 8, limited by FX_MAX_AGENT_STEPS (default 2000)"),
-    "--timeout": OptionSpec(operand: "SECONDS", description: "deadline 1 to 300, default 10"),
     "--no-save": OptionSpec(operand: "", description: "skip persistence, incompatible with --resume"),
     "--json": OptionSpec(operand: "", description: "emit one receipt instead of text"),
     "--stream-events": OptionSpec(operand: "", description: "emit JSON lines, takes precedence over --json"),
@@ -59,11 +106,140 @@ export proc options_schema() -> Map[OptionSpec] {
   }
 }
 
+## Every option accepted by ask, shared by parsing and help.
+export proc options_schema() -> Map[OptionSpec] {
+  let global = global_options_schema()
+  let command = command_options_schema()
+  let ask = ask_options_schema()
+  {
+    "--profile": global["--profile"],
+    "--provider": command["--provider"],
+    "--model": command["--model"],
+    "--effort": command["--effort"],
+    "--resume": ask["--resume"],
+    "--config": ask["--config"],
+    "--timeout": command["--timeout"],
+    "--no-save": ask["--no-save"],
+    "--json": ask["--json"],
+    "--stream-events": ask["--stream-events"],
+    "--no-color": ask["--no-color"],
+    "--quiet": ask["--quiet"],
+  }
+}
+
+## Session permission mode selected by an ACP client.
+export enum SessionMode { AskSession, DenySession }
+
+## Render a session mode for the ACP wire.
+export pure session_mode_name(mode: SessionMode) -> Str {
+  match mode {
+    AskSession => "ask"
+    DenySession => "deny"
+  }
+}
+
+## Parse a session mode from the ACP wire once at the boundary.
+export proc session_mode_of(text: Str) -> Result[SessionMode, Error] {
+  match text {
+    "ask" => Ok(AskSession)
+    "deny" => Ok(DenySession)
+    else => Err(InputError.Invalid("unsupported session mode"))
+  }
+}
+
+## Options specific to the ACP command.
+export proc acp_options_schema() -> Map[OptionSpec] {
+  {
+    "--log-file": OptionSpec(operand: "PATH", description: "write bounded ACP lifecycle diagnostics"),
+  }
+}
+
+proc route_of(provider: Str) -> Route {
+  match provider {
+    "omlx" => Local
+    "opencode-go" => Go
+    "openrouter" => Router
+    "gateway" => Gateway
+    else => Configured
+  }
+}
+
+proc connection_ok(route: Route, protocol: Str, auth: Str, endpoint: Str) -> Bool {
+  let expected = if route == Gateway { "vercel-ai-gateway" } else { "openai-chat-completions" }
+  protocol == expected and auth == "none" and rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
+}
+
+proc url_for(route: Route, endpoint: Str) -> Str {
+  if route == Gateway { endpoint.byte_slice(0, length: endpoint.byte_len() - 3) + "/v4/ai/language-model" } else { endpoint + "/chat/completions" }
+}
+
 proc number(raw: Str, bound: Int) -> Result[Int] {
   return Err(InputError.Invalid("invalid --timeout or step limit")) unless rx"^[1-9][0-9]{0,3}$".matches(raw)
   let value = raw as Int
   return Err(InputError.Invalid("--timeout or step limit too high")) when value > bound
   Ok(value)
+}
+
+proc load_raw(home: Path) -> Result[Map[Any], Error] {
+  let root = fs.open_root(home)?
+  let file = root.read_regular(p"settings.json", max_bytes: 65536)?
+  json.decode(file.data as Str)?.require()
+}
+
+proc raw_map(raw: Map[Any], key: Str) -> Result[Map[Any], Error] {
+  let value = raw.get(key)?.require(Map[Any])?
+  Ok(value)
+}
+
+proc permission_of(raw: Map[Any]) -> Result[Map[Any], Error] {
+  return raw_map(raw, "permission") when "permission" in raw
+  Ok({})
+}
+
+proc mcp_limit_of(raw: Map[Any]) -> Result[Int, Error] {
+  if "mcp_max_children" in raw {
+    let value = raw.get("mcp_max_children") ?? null
+    if value is Int {
+      let limit = value
+      return Ok(limit) when limit >= 1 and limit <= 16
+    }
+    return Err(InputError.Invalid("invalid mcp_max_children"))
+  }
+  Ok(8)
+}
+
+proc home_of(profile: Str) -> Result[Path, Error] {
+  let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
+  var home = fp"{base}"
+  if !profile.is_empty() {
+    return Err(InputError.Invalid("invalid profile")) unless rx"^[A-Za-z0-9_-]{1,64}$".matches(profile)
+    home = home / "profiles" / profile
+  }
+  Ok(home)
+}
+
+proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Str, Error] {
+  let providers = raw_map(raw, "providers")?
+  guard let connection = providers.get(provider) else { return Err(InputError.Invalid("invalid proxy")) }
+  guard let fields = connection.require(Map[Any]) else { return Err(InputError.Invalid("invalid proxy")) }
+  guard let protocol = fields.get("protocol")?.require(Str) else { return Err(InputError.Invalid("invalid proxy")) }
+  guard let endpoint = fields.get("base_url")?.require(Str) else { return Err(InputError.Invalid("invalid proxy")) }
+  guard let auth = fields.get("auth")?.require(Map[Any]) else { return Err(InputError.Invalid("invalid proxy")) }
+  guard let kind = auth.get("type")?.require(Str) else { return Err(InputError.Invalid("invalid proxy")) }
+  return Ok(endpoint) when connection_ok(route, protocol, kind, endpoint)
+  Err(InputError.Invalid("loopback proxy required"))
+}
+
+proc model_of(raw: Map[Any], provider: Str, requested: Str?) -> Result[Str, Error] {
+  let models = raw_map(raw, "models")?
+  guard let configured = models.get(provider)?.require(Str) else { return Err(InputError.Invalid("unconfigured --model")) }
+  let model = requested ?? configured
+  return Err(InputError.Invalid("unconfigured --model")) if model.is_empty() or model != configured
+  Ok(model)
+}
+
+proc approval(model: Str, effort: Effort, route: Route) {
+  fail "unapproved --model or --effort" when route == Router and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
 }
 
 ## Reject unknown options, ambiguous selection and any credential-bearing configuration.
@@ -101,51 +277,116 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   return Err(InputError.Invalid("duplicate profile")) if !profile.is_empty() and "--profile" in options
   return Err(InputError.Invalid("empty profile")) if "--profile" in options and options["--profile"].is_empty()
   profile = options.get("--profile") ?? profile
-  let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
-  var home = fp"{base}"
-  if !profile.is_empty() {
-    return Err(InputError.Invalid("invalid profile")) unless rx"^[A-Za-z0-9_-]{1,64}$".matches(profile)
-    home = home / "profiles" / profile
+  let home = home_of(profile)?
+  let raw = load_raw(home)?
+  let settings = raw.require(Settings)?
+  var provider = settings.provider
+  if "--provider" in options {
+    provider = options["--provider"]
+  } else {
+    if let Ok(value) = e"FX_PROVIDER" { provider = value }
   }
-  let root = fs.open_root(home)?
-  let file = root.read_regular(p"settings.json", max_bytes: 65536)?
-  let cfg = json.decode(file.data as Str)?.require(Settings)?
-  let provider = options.get("--provider") ?? e"FX_PROVIDER" ?? cfg.provider
-  let route = match provider {
-    "omlx" => Local
-    "opencode-go" => Go
-    "openrouter" => Router
-    "gateway" => Gateway
-    else => { return Err(InputError.Invalid("unknown --provider")) }
-  }
+  return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
+  let route = route_of(provider)
   return Err(InputError.Invalid("Gateway requires explicit selection")) if route == Gateway and "--provider" not in options
-  let connection = cfg.providers.get(provider)?
-  let protocol = if route == Gateway { "vercel-ai-gateway" } else { "openai-chat-completions" }
-  return Err(InputError.Invalid("invalid proxy")) unless connection.protocol == protocol and connection.auth.type == "none"
-  let endpoint = connection.base_url
-  return Err(InputError.Invalid("loopback proxy required")) unless rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
-  let url = if route == Gateway { endpoint.byte_slice(0, length: endpoint.byte_len() - 3) + "/v4/ai/language-model" } else { endpoint + "/chat/completions" }
-  let model = options.get("--model") ?? e"FX_MODEL" ?? cfg.models.get(provider)?
-  return Err(InputError.Invalid("unconfigured --model")) unless !model.is_empty() and cfg.models.get(provider)? == model
-  let effort = match options.get("--effort") ?? "low" {
-    "low" => Low
-    "medium" => Medium
-    "high" => High
-    "xhigh" => ExtraHigh
-    "max" => Maximum
-    else => { return Err(InputError.Invalid("unknown --effort")) }
+  let endpoint = connection_of(raw, provider, route)?
+  var requested = null
+  if "--model" in options {
+    requested = options["--model"]
+  } else {
+    if let Ok(value) = e"FX_MODEL" { requested = value }
   }
-  return Err(InputError.Invalid("unapproved --model or --effort")) if route == Router and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
+  let model = model_of(raw, provider, requested)?
+  let effort_text = if "--effort" in options { options["--effort"] } else { "low" }
+  let effort = effort_of(effort_text)?
+  approval(model, effort, route)
   let mode = if "--stream-events" in options { Events } else if "--json" in options { Json } else { Text }
-  let limit = number(e"FX_MAX_AGENT_STEPS" ?? "2000", 2000)?
+  var limit_text = "2000"
+  if let Ok(value) = e"FX_MAX_AGENT_STEPS" { limit_text = value }
+  let limit = number(limit_text, 2000)?
   var steps = if limit < 8 { limit } else { 8 }
-  if let Ok(spec) = options.get("--config") {
+  if "--config" in options {
+    let spec = options["--config"]
     let pair = spec.split("=")
     return Err(InputError.Invalid("unsupported --config")) unless pair.len() == 2 and pair[0] == "max_agent_steps"
     steps = number(pair[1], limit)?
   }
-  let seconds = number(options.get("--timeout") ?? "10", 300)?
-  let resume = if "--resume" in options { options["--resume"] } else { null }
-  let rules = permission.decode(cfg.permission.get("read") ?? "deny")
-  Ok(Ask(home:, route:, url:, model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:))
+  let timeout_text = if "--timeout" in options { options["--timeout"] } else { "10" }
+  let seconds = number(timeout_text, 300)?
+  let resume: Str? = if "--resume" in options { options["--resume"] } else { null }
+  let policy = permission_of(raw)?
+  let rules = permission.decode(policy.get("read") ?? "deny")
+  let mcp_limit = mcp_limit_of(raw)?
+  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:))
+}
+
+## Parse the ACP command from trusted profile settings and explicit flags.
+export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
+  return Err(InputError.Invalid("missing acp command")) if words.is_empty()
+  var i = 0
+  var profile = ""
+  if words[0] == "--profile" {
+    return Err(InputError.Invalid("missing profile")) unless words.len() >= 3
+    return Err(InputError.Invalid("empty profile")) if words[1].is_empty()
+    profile = words[1]
+    i = 2
+  }
+  return Err(InputError.Invalid("expected acp")) unless i < words.len() and words[i] == "acp"
+  i += 1
+  var values: Map[Str] = {}
+  let command = command_options_schema()
+  let acp = acp_options_schema()
+  while i < words.len() {
+    let key = words[i]
+    i += 1
+    return Err(InputError.Invalid("unknown acp option")) unless key in command or key in acp
+    return Err(InputError.Invalid("duplicate acp option")) if key in values
+    return Err(InputError.Invalid("expected a value for the acp option")) unless i < words.len()
+    values[key] = words[i]
+    i += 1
+  }
+  let home = home_of(profile)?
+  let raw = load_raw(home)?
+  let settings = raw.require(Settings)?
+  var provider = settings.provider
+  if "--provider" in values {
+    provider = values["--provider"]
+  } else {
+    if let Ok(value) = e"FX_PROVIDER" { provider = value }
+  }
+  return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
+  let route = route_of(provider)
+  let endpoint = connection_of(raw, provider, route)?
+  var requested_model = null
+  if "--model" in values {
+    requested_model = values["--model"]
+  } else {
+    if let Ok(value) = e"FX_MODEL" { requested_model = value }
+  }
+  let model = model_of(raw, provider, requested_model)?
+  let effort_text = if "--effort" in values { values["--effort"] } else { "low" }
+  let effort = effort_of(effort_text)?
+  approval(model, effort, route)
+  var limit = 2000
+  if "max_agent_steps" in raw {
+    let configured = raw.get("max_agent_steps") ?? null
+    return Err(InputError.Invalid("invalid step limit")) unless configured is Int
+    limit = configured
+  }
+  if let Ok(env_limit) = e"FX_MAX_AGENT_STEPS" {
+    let parsed = number(env_limit, 2000)?
+    limit = if parsed < limit { parsed } else { limit }
+  }
+  return Err(InputError.Invalid("invalid step limit")) unless limit >= 1 and limit <= 2000
+  var deadline = 3600000
+  if "--timeout" in values {
+    deadline = number(values["--timeout"], 300)? * 1000
+  }
+  let permission = permission_of(raw)?
+  let mcp_limit = mcp_limit_of(raw)?
+  var log_file = null
+  if "--log-file" in values { log_file = values["--log-file"] }
+  if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
+  if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:))
 }

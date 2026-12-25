@@ -9,9 +9,10 @@ export type Request = {headers: List[Header], body: Str}
 type Plain = {role: Str, content: Str}
 
 ## Encode history using the selected protocol.
-export proc request(cmd: identity.Ask, messages: List[Any], session: Str) -> Result[Request, Error] {
+export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_tools: List[Any] = []) -> Result[Request, Error] {
   var headers = [Header(name: "Content-Type", value: "application/json")]
-  let tools = [read.schema()]
+  var tools: List[Any] = [read.schema()]
+  for extra in extra_tools { tools += [extra] }
   if cmd.route == .Gateway {
     let prompt = collect {
       for message in messages {
@@ -35,8 +36,12 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str) -> Res
 }
 
 ## Retry only an explicit immediate rejection of the first submission.
-export proc exchange(cmd: identity.Ask, outbound: Request, retryable: Bool) -> Result[wire.Reply, Error] {
+export proc exchange(cmd: identity.Ask, outbound: Request, retryable: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
   for attempt in range(2) {
+    match wire.watch(cancel, deadline, global_cancel) {
+      Ok(_) => ()
+      Err(cause) => { return Err(cause) }
+    }
     let response = net.open({method: "POST", url: cmd.url, headers: outbound.headers, body: bytes.from_text(outbound.body), redirects: 0, timeout: cmd.timeout, max_body_bytes: 1048576})?
     if response.status == 429 and attempt == 0 and retryable {
       let delays = [h.value for h in response.headers if h.name.lower() == "retry-after"]
@@ -45,7 +50,7 @@ export proc exchange(cmd: identity.Ask, outbound: Request, retryable: Bool) -> R
     fail "request rejected" unless response.status == 200
     let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
     fail "expected event stream" unless types == ["text/event-stream"]
-    let reply = wire.receive(response, cmd.model, cmd.route == .Gateway)?
+    let reply = wire.receive(response, cmd.model, cmd.route == .Gateway, cancel, deadline, global_cancel)?
     fail "unsolicited Gateway tool" if cmd.route == .Gateway and !reply.calls.is_empty()
     return Ok(reply)
   }

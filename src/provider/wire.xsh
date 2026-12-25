@@ -6,8 +6,13 @@ export type Invocation = {name: Str, arguments: Str}
 ## A decoded tool call in wire order.
 export type Tool = {id: Str, function: Invocation}
 
+## Why a watched response stopped before its end.
+export enum Stop { Cancelled, TimedOut }
+## A stream interrupted by the caller's cancellation probe or deadline.
+export error StreamError = Interrupted(why: Stop)
+
 ## One completed model reply with optional accounting.
-export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool}
+export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool}
 
 type UsageCounts = {inputs: Int, outputs: Int}
 
@@ -113,8 +118,19 @@ proc build_calls(ids: Map[Int, Str], names: Map[Int, Str], arguments: Map[Int, S
   Ok(calls)
 }
 
+## Report a pending cancellation marker or elapsed deadline.
+export proc watch(cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[Unit, Error] {
+  return Err(StreamError.Interrupted(.Cancelled)) when cancel != null and cancel.exists()
+  return Err(StreamError.Interrupted(.Cancelled)) when global_cancel != null and global_cancel.exists()
+  if deadline != null {
+    let now = time.monotonic()?
+    return Err(StreamError.Interrupted(.TimedOut)) when now >= deadline
+  }
+  Ok(())
+}
+
 ## Decode one bounded model response from an open HTTP stream.
-export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[Reply, Error] {
+export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[Reply, Error] {
   fail "empty model" if model.is_empty()
   var pending = b""
   var event_data = ""
@@ -127,6 +143,7 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
   var accounted = false
   var finished = false
   var finish_reason = null
+  var limited = false
   var complete = false
   var eof = false
   var call_ids: Map[Int, Str] = {}
@@ -137,7 +154,18 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
   var gateway_next = 0
 
   while !complete and !eof {
-    if let part = response.read(8192)? {
+    var incoming = null
+    if cancel != null or deadline != null or global_cancel != null {
+      watch(cancel, deadline, global_cancel)
+      match response.read(8192, timeout: 50ms) {
+        Ok(bytes) => { incoming = bytes }
+        Err(.Timeout {..}) => { continue }
+        Err(problem) => { return Err(problem) }
+      }
+    } else {
+      incoming = response.read(8192)?
+    }
+    if let part = incoming {
       total_bytes += part.len()
       fail "response too large" if total_bytes > MAX_BYTES
       pending = bytes.concat([pending, part])
@@ -280,6 +308,9 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
                   fail "unexpected tool calls" unless call_ids.is_empty()
                 } else if unified == "tool-calls" or unified == "tool_calls" {
                   fail "missing tool calls" if call_ids.is_empty()
+                } else if unified == "length" {
+                  fail "unexpected tool calls" unless call_ids.is_empty()
+                  limited = true
                 } else {
                   fail "unsupported finish reason"
                 }
@@ -435,12 +466,13 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
                 if let Ok(value) = choice.get("finish_reason") {
                   if value != null {
                     let reason = as_str(value)?
-                    fail "unsupported finish reason" unless reason in ["stop", "tool_calls"]
+                    fail "unsupported finish reason" unless reason in ["stop", "tool_calls", "length"]
                     if reason == "tool_calls" {
                       fail "missing tool call" if call_ids.is_empty()
                     } else {
                       fail "unexpected tool call" unless call_ids.is_empty()
                     }
+                    if reason == "length" { limited = true }
                     finish_reason = reason
                     finished = true
                   }
@@ -474,5 +506,5 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool) -> Result[R
   fail "missing finish" unless finished
   let calls = build_calls(call_ids, call_names, call_args, call_types)?
   fail "missing usage" unless accounted or !calls.is_empty()
-  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:))
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:))
 }

@@ -1,5 +1,8 @@
 ##! Headless command entry.
+use acp.server
 use config.identity
+use io
+use process
 use turn.runtime
 
 const VERSION = "0.0.21"
@@ -7,15 +10,24 @@ const VERSION = "0.0.21"
 proc help() {
   print "xfx — headless coding agent"
   print "Usage: xfx [--profile NAME] ask [options] -- PROMPT"
+  print "       xfx [--profile NAME] acp [options]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
-  print "Each option may appear once. The default saves a new session."
-  for {key, value} in identity.options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  print "Each ask option may appear once. The default saves a new session."
+  print "Common options:"
+  for {key, value} in identity.global_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  for {key, value} in identity.command_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  print "ask options:"
+  for {key, value} in identity.ask_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  print "acp serves ACP JSON-RPC over stdio for one configured loopback provider."
+  print "acp options:"
+  for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
   print "Use FX_HOME (default ~/.fx) for settings.json and sessions."
   print "Flags override FX_PROVIDER and FX_MODEL, then settings apply."
-  print "Exit 0 on success, 1 on failure or unsupported command, 2 on invalid ask."
-  print "Ctrl-C stops immediately (130). Pending turns cannot be replayed."
+  print "Exit 0 on success, 1 on failure or unsupported command, 2 on invalid ask or acp."
+  print "Ask stops immediately on Ctrl-C. ACP cancels active turns and discards pending writes on SIGHUP, SIGINT, SIGQUIT or SIGTERM, then dies by the signal (shell 128+signal, e.g. 130 or 143)."
   print "Example: xfx ask --no-save --json -- 'Explain the current task'"
+  print "Example: xfx acp --provider omlx --model local-model --effort low --log-file acp.log"
 }
 
 proc diagnostic(problem: Error) -> Str {
@@ -29,6 +41,10 @@ proc diagnostic(problem: Error) -> Str {
     return "session access denied" when cause is PermissionDenied
     return "unavailable, invalid or interrupted session"
   }
+  if problem is runtime.TurnError.Config {
+    return "invalid model context protocol configuration"
+  }
+  return "turn hook failed" when problem is runtime.TurnError.Hook
   if let runtime.TurnError.Provider {cause} = problem {
     return "provider deadline exceeded" when cause is Timeout
     return "provider exchange failed"
@@ -40,14 +56,50 @@ proc diagnostic(problem: Error) -> Str {
   "invalid settings, session or turn limits"
 }
 
+proc finish_interrupted(name: Str) {
+  eprint "xfx: interrupted; saved session kept, re-run to resume\n"
+  io.flush_stderr()
+  process.set_signal_action(name, "default")
+  let pid = process.current_pid()?
+  process.kill(pid, signal: name)
+  Ok(())
+}
+
 ## Run one command, restricting failure output to public protocol data.
 export proc dispatch(words: List[Str]) {
   if words == ["--version"] {
     print $VERSION
     return
   }
-  if words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"]] {
+  let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp"] and words[3] in ["-h", "--help"])
+  if wants_help {
     help()
+    return
+  }
+  if words[0] == "acp" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "acp") {
+    match identity.parse_acp(words) {
+      Err(problem) => {
+        eprint f"xfx: invalid acp options or settings.json ({diagnostic(problem)}). Check --provider and --model with xfx -h"
+        exit 2
+      }
+      Ok(cfg) => {
+        match server.serve(cfg) {
+          Err(problem) => {
+            eprint f"xfx: acp failed ({diagnostic(problem)})"
+            exit 1
+          }
+          Ok(signal) => {
+            if let name = signal {
+              match finish_interrupted(name) {
+                Ok(_) => ()
+                Err(_) => exit 1
+              }
+            }
+          }
+        }
+      }
+    }
     return
   }
   if words[0] not in ["ask", "--profile"] {
