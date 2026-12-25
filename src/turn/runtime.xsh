@@ -84,10 +84,10 @@ proc read_candidate(fields: Map[Any]) -> Str? {
 }
 
 proc run_read(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, control: Path?, deadline: Int?, parsed: ParsedArgs) -> Result[ToolStep, Error] {
-  let acp = cmd.mode == .Acp
+  let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   emit(hooks, control, session, cmd.mode, {kind: "tool_start", call_id: tool.id, name: tool.function.name, arguments: parsed.map, tool_kind: "read"})
   let candidate = read_candidate(parsed.map)
-  let decision = decide_tool(hooks, control, session, cmd.policy, acp, deadline, "read", candidate)?
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, "read", candidate)?
   if decision == .Stop or decision == .Cancel {
     let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
     if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
@@ -112,7 +112,7 @@ proc run_read(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, co
 }
 
 proc run_mcp(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, control: Path?, deadline: Int?, parsed: ParsedArgs, host: children.Host) -> Result[ToolStep, Error] {
-  let acp = cmd.mode == .Acp
+  let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let name = tool.function.name
   emit(hooks, control, session, cmd.mode, {kind: "tool_start", call_id: tool.id, name: name, arguments: parsed.map, tool_kind: "other"})
   if !parsed.valid_json or !parsed.is_object {
@@ -123,7 +123,7 @@ proc run_mcp(tool: wire.Tool, cmd: identity.Ask, session: Str, hooks: Hooks, con
     let message: Map[Any] = {role: "tool", tool_call_id: tool.id, content: text}
     return Ok(ToolStep(call:, message:, stop: null))
   }
-  let decision = decide_tool(hooks, control, session, cmd.policy, acp, deadline, name, null)?
+  let decision = decide_tool(hooks, control, session, cmd.policy, interactive, deadline, name, null)?
   if decision == .Stop or decision == .Cancel {
     let stop: Stop = if decision == .Cancel { .Cancelled } else { .Refused }
     if hooks.cancelled(control, session) { return Ok(ToolStep(call: {}, message: {}, stop: .Cancelled)) }
@@ -182,7 +182,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     messages = store.history(state) ?? { |cause| return Err(TurnError.Session(cause)) }
   }
   messages += [{role: "user", content: cmd.prompt}]
-  let acp = cmd.mode == .Acp
+  let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   emit(hooks, control, id, cmd.mode, {kind: "turn_start", session_id: id, model: cmd.model, provider: cmd.provider})
   let schemas = children.schemas(host)
   var inputs = 0
@@ -200,7 +200,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     let cancel_file: Path? = if control != null { control / f"cancel-{id}" } else { null }
     let global_cancel: Path? = if control != null { control / "signal" } else { null }
     let reply = watched_exchange(cmd, outbound, step == 0, cancel_file, deadline, global_cancel) ?? { |cause|
-      if acp {
+      if interactive {
         let stop: Stop = if cause is wire.StreamError.Interrupted or cause is Timeout { .Cancelled } else { .Refused }
         return stop_outcome(stop, state, inputs, outputs, calls, step, id, "")
       }
@@ -210,7 +210,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     outputs += reply.outputs
     if !reply.calls.is_empty() {
       if step + 1 == cmd.steps {
-        if acp {
+        if interactive {
           return stop_outcome(.MaxTurnRequests, state, inputs, outputs, calls, step, id, "")
         }
         fail "step limit"
@@ -243,7 +243,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
       continue
     }
     if reply.limited {
-      if acp {
+      if interactive {
         if !reply.text.is_empty() {
           emit(hooks, control, id, cmd.mode, {kind: "message", text: reply.text})
         }
@@ -252,7 +252,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
       fail "incomplete turn"
     }
     if !reply.accounted or reply.text.trim().is_empty() {
-      return stop_outcome(.Refused, state, inputs, outputs, calls, step, id, "") when acp
+      return stop_outcome(.Refused, state, inputs, outputs, calls, step, id, "") when interactive
       fail "incomplete turn"
     }
     messages += [{role: "assistant", content: reply.text}]

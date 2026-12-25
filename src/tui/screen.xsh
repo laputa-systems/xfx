@@ -106,3 +106,10 @@ export pure render(screen: Screen, width: Int, height: Int) -> view.View {
   let footer = f"{screen.status} | {usage} | scroll {screen.scroll}"
   view.render(screen.transcript, width, height, screen.scroll, footer)
 }
+
+## Render the transcript with the editable prompt line above the footer.
+export pure render_input(screen: Screen, draft: Str, width: Int, height: Int) -> view.View {
+  let usage = f"in {screen.usage.inputs} out {screen.usage.outputs}"
+  let footer = f"{screen.status} | {usage} | scroll {screen.scroll}"
+  view.render([@screen.transcript, f"> {draft}"], width, height, screen.scroll, footer)
+}

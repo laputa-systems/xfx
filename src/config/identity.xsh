@@ -33,7 +33,7 @@ export proc effort_of(name: Str) -> Result[Effort, Error] {
 }
 
 ## Projection of a completed turn.
-export enum Mode { Text, Json, Events, Acp }
+export enum Mode { Text, Json, Events, Acp, Interactive }
 ## Validated command with provider identity and finite resource bounds.
 export type Ask = {
   home: Path,
@@ -320,9 +320,8 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:))
 }
 
-## Parse the ACP command from trusted profile settings and explicit flags.
-export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
-  return Err(InputError.Invalid("missing acp command")) if words.is_empty()
+proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
+  return Err(InputError.Invalid(f"missing {command_name} command")) if words.is_empty()
   var i = 0
   var profile = ""
   if words[0] == "--profile" {
@@ -331,7 +330,7 @@ export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
     profile = words[1]
     i = 2
   }
-  return Err(InputError.Invalid("expected acp")) unless i < words.len() and words[i] == "acp"
+  return Err(InputError.Invalid(f"expected {command_name}")) unless i < words.len() and words[i] == command_name
   i += 1
   var values: Map[Str] = {}
   let command = command_options_schema()
@@ -339,9 +338,9 @@ export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
   while i < words.len() {
     let key = words[i]
     i += 1
-    return Err(InputError.Invalid("unknown acp option")) unless key in command or key in acp
-    return Err(InputError.Invalid("duplicate acp option")) if key in values
-    return Err(InputError.Invalid("expected a value for the acp option")) unless i < words.len()
+    return Err(InputError.Invalid(f"unknown {command_name} option")) unless key in command or key in acp
+    return Err(InputError.Invalid(f"duplicate {command_name} option")) if key in values
+    return Err(InputError.Invalid(f"expected a value for the {command_name} option")) unless i < words.len()
     values[key] = words[i]
     i += 1
   }
@@ -389,4 +388,14 @@ export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
   Ok(AcpConfig(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:))
+}
+
+## Parse the ACP command from trusted profile settings and explicit flags.
+export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
+  parse_service(words, "acp")
+}
+
+## Parse the terminal command from trusted profile settings and explicit flags.
+export proc parse_tui(words: List[Str]) -> Result[AcpConfig, Error] {
+  parse_service(words, "tui")
 }

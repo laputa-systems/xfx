@@ -1,0 +1,451 @@
+##! Interactive terminal session over the shared turn runtime.
+
+use bytes
+use config.identity
+use json
+use mcp.children
+use permission.rules as permission
+use session.store
+use time
+use tui.input
+use tui.screen
+use tui.term
+use turn.runtime
+use unix
+
+const POLL_MS = 25
+
+type EventBatch = {events: List[Map[Any]], seen: Int}
+
+enum Work {
+  Poll(Str),
+  Turn(identity.Ask, Path),
+}
+
+enum Done {
+  Ticked(List[input.Key], Str, Bool, term.Size),
+  Turned(runtime.Outcome),
+  TurnFailed(Str),
+}
+
+proc field_text(fields: Map[Any], key: Str) -> Str {
+  let value = fields.get(key) ?? null
+  if let Ok(text) = value.require(Str) { text } else { "" }
+}
+
+proc clip_text(text: Str, limit: Int) -> Str {
+  let safe = tui.safe_single_line(text)
+  return safe when safe.count_chars() <= limit
+  safe[0..limit] + "..."
+}
+
+proc tool_summary(value: Any) -> Str {
+  if let Ok(fields) = value.require(Map[Any]) {
+    let path = fields.get("path") ?? null
+    if let Ok(text) = path.require(Str) { return clip_text(text, 80) }
+  }
+  clip_text(json.encode(value) ?? "", 80)
+}
+
+proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
+  let kind = field_text(event, "kind")
+  if kind == "message" {
+    return screen.apply(current, .Assistant(field_text(event, "text")))
+  }
+  if kind == "tool_start" {
+    return screen.apply(current, .ToolStart(field_text(event, "name"), tool_summary(event.get("arguments") ?? null)))
+  }
+  if kind == "tool_end" {
+    return screen.apply(current, .ToolEnd(field_text(event, "name"), field_text(event, "status"), clip_text(field_text(event, "text"), 120)))
+  }
+  current
+}
+
+proc stop_of(stop: runtime.Stop) -> screen.Stop {
+  match stop {
+    runtime.EndTurn => screen.EndTurn
+    runtime.Cancelled => screen.Cancelled
+    runtime.Refused => screen.Refused
+    runtime.MaxTurnRequests => screen.MaxTurnRequests
+    runtime.MaxTokens => screen.MaxTokens
+  }
+}
+
+proc new_events(path: Path, seen: Int) -> EventBatch {
+  let raw = if let Ok(text) = path.read_text() { text } else { "" }
+  var count = 0
+  let events = collect {
+    for line in raw.split("\n") {
+      continue when line.is_empty()
+      count += 1
+      continue when count <= seen
+      if let Ok(value) = json.decode(line) {
+        if let Ok(fields) = value.require(Map[Any]) {
+          yield fields
+        }
+      }
+    }
+  }
+  EventBatch(events:, seen: count)
+}
+
+proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str) -> Result[identity.Ask, Error] {
+  let policy = cfg.permission
+  let rules = permission.decode(policy.get("read") ?? "deny")
+  Ok(identity.Ask(
+    home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
+    prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms,
+    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit,
+  ))
+}
+
+proc pending_signals() -> List[Str] {
+  if let Ok(found) = unix.take_signals() { found } else { [] }
+}
+
+proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] {
+  let _ = session
+  let _ = mode
+  guard control != null else { return Ok(()) }
+  let file = control / "events.jsonl"
+  let fd = unix.open_fd(file, write: true, flags: ["append"]) ?? { |cause| return Err(cause) }
+  defer { let _ = unix.close_fd(fd) }
+  let row = json.encode(event)? + "\n"
+  unix.write_all_fd(fd, bytes.from_text(row)) ?? { |cause| return Err(cause) }
+  Ok(())
+}
+
+proc turn_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
+  let _ = session
+  let rule = permission.decide(policy, key, path)
+  return Ok(rule) when rule != .Ask
+  return Ok(.Deny) when control == null or !interactive
+  let top = control.parent()
+  let request_path = control / "request.json"
+  let reply_path = control / "reply.json"
+  let id = f"perm-{time.now()}-{random.secure_bytes(4)?.hex()}"
+  let request: Map[Any] = {id: id, key: key, path: path ?? ""}
+  request_path.write_atomic(json.encode(request)?) ?? { |cause| return Err(cause) }
+  defer { let _ = request_path.remove() }
+  loop {
+    return Ok(.Cancel) when (top / "cancel").exists() ?? false
+    return Ok(.Cancel) when (top / "signal").exists() ?? false
+    if deadline != null {
+      return Ok(.Cancel) when (time.monotonic() ?? 0) >= deadline
+    }
+    if reply_path.exists() ?? false {
+      let raw = reply_path.read_text() ?? ""
+      let _ = reply_path.remove()
+      let decoded = json.decode(raw) ?? { |_| return Ok(.Stop) }
+      let fields = decoded.require(Map[Any]) ?? { |_| return Ok(.Stop) }
+      let answer_id = (fields.get("id") ?? null).require(Str) ?? { |_| return Ok(.Stop) }
+      let answer = (fields.get("decision") ?? null).require(Str) ?? { |_| return Ok(.Stop) }
+      continue unless answer_id == id
+      return Ok(.Allow) when answer == "allow_once"
+      return Ok(.Deny) when answer == "reject_once"
+      return Ok(.Stop)
+    }
+    time.sleep(10ms)
+  }
+}
+
+proc turn_cancelled(control: Path?, session: Str) [fs, net, process, env, time, error, io] -> Bool {
+  let _ = session
+  guard control != null else { return false }
+  let top = control.parent()
+  ((top / "cancel").exists() ?? false) or ((top / "signal").exists() ?? false)
+}
+
+proc turn_worker(ask: identity.Ask, turn_dir: Path) -> Result[runtime.Outcome, Error] {
+  let servers = children.configured(ask.home) ?? { |cause| return Err(cause) }
+  let hooks = runtime.Hooks(emit: turn_emit, decide: turn_decide, cancelled: turn_cancelled)
+  runtime.session_turn(ask, hooks, servers, turn_dir, null)
+}
+
+proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done, Error] {
+  let _ = cfg
+  let _ = control
+  match work {
+    Poll(pending) => {
+      let size = term.window(1)
+      let ready = unix.poll_fd(0, ["readable"], timeout_ms: POLL_MS)?
+      if ready.is_empty() {
+        return Ok(Ticked([], "", false, size)) when pending.is_empty()
+        let flushed = input.flush(pending)
+        return Ok(Ticked(flushed.keys, flushed.rest, false, size))
+      }
+      let chunk = unix.read_fd(0, 4096)?
+      return Ok(Ticked([], pending, true, size)) when chunk.is_empty()
+      let decoded = input.decode(pending, chunk.utf8() ?? "")
+      Ok(Ticked(decoded.keys, decoded.rest, false, size))
+    }
+    Turn(ask, turn_dir) => {
+      match turn_worker(ask, turn_dir) {
+        Ok(outcome) => Ok(Turned(outcome)),
+        Err(cause) => Ok(TurnFailed(clip_text(cause.message, 160))),
+      }
+    }
+  }
+}
+
+proc answer_permission(turn_dir: Path, id: Str, allow: Bool) {
+  let row: Map[Any] = {id: id, decision: if allow { "allow_once" } else { "reject_once" }}
+  (turn_dir / "reply.json").write_atomic(json.encode(row)?)
+  let _ = (turn_dir / "request.json").remove()
+  Ok(())
+}
+
+## Run the interactive terminal session until exit, EOF or a captured signal.
+export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
+  let probe = fs.tempdir()?
+  let base = probe.host_path()?.parent()?
+  let _ = probe.close()
+  let name = f".xfx-tui-{process.current_pid()?}-{random.secure_bytes(8)?.hex()}"
+  let base_root = fs.open_root(base)?
+  let rel = fp"{name}".require(RelPath)?
+  base_root.mkdir(rel, mode: 0o700)
+  let control = base / name
+  defer { let _ = control.remove() }
+
+  let saved = term.enter_raw(0)?
+  defer { let _ = term.restore_raw(0, saved) }
+  let entering = term.enter_screen(1)
+  defer { let _ = term.leave_screen(1) }
+  entering ?? { |cause| return Err(cause) }
+
+  var size = term.window(1)
+  var current = screen.empty()
+  var line = input.empty_line()
+  var pending: Str = ""
+  var running = true
+  var active = false
+  var stop_signal = null
+  var pending_prompt = null
+  var queued_prompt = null
+  var event_file = control / "unused.jsonl"
+  var event_seen = 0
+  var turn_seq = 0
+  var active_dir = null
+  var polling = true
+  var session_ready = false
+  let session_id = random.secure_bytes(16)?.hex()
+  let workspace = f"{fs.cwd()?.resolve()?}"
+
+  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
+
+  let initial: List[Work] = [Poll("")]
+  let queue = initial.to_queue()
+  for done in queue |> par-map(jobs: 2) { |work| perform(work, cfg, control)? } {
+    var dirty = false
+    var keys: List[input.Key] = []
+    match done {
+      Ticked(tapped, rest, eof, window) => {
+        polling = false
+        pending = rest
+        keys = tapped
+        if window != size {
+          size = window
+          dirty = true
+        }
+        if eof {
+          running = false
+          if active { let _ = (control / "cancel").write_atomic("") }
+        }
+      }
+      Turned(outcome) => {
+        let batch = new_events(event_file, event_seen)
+        event_seen = batch.seen
+        for event in batch.events { current = fold(current, event) }
+        current = screen.apply(current, .Settled(stop_of(outcome.stop), outcome.inputs, outcome.outputs))
+        active = false
+        active_dir = null
+        let _ = (control / "cancel").remove()
+        if queued_prompt != null {
+          pending_prompt = queued_prompt
+          queued_prompt = null
+        }
+        dirty = true
+      }
+      TurnFailed(message) => {
+        let batch = new_events(event_file, event_seen)
+        event_seen = batch.seen
+        for event in batch.events { current = fold(current, event) }
+        current = screen.apply(current, .Failed(message))
+        active = false
+        active_dir = null
+        let _ = (control / "cancel").remove()
+        dirty = true
+      }
+    }
+
+    for signal in pending_signals() {
+      if signal == "WINCH" {
+        size = term.window(1)
+        dirty = true
+        continue
+      }
+      if stop_signal == null {
+        stop_signal = signal
+        let _ = (control / "signal").write_atomic(signal)
+        let _ = (control / "cancel").write_atomic("")
+        running = false
+        if active { current = screen.apply(current, .Notice("interrupted")) }
+        dirty = true
+      }
+    }
+
+    for key in keys {
+      guard current.permission == null else {
+        let pending_id = current.permission
+        match key {
+          input.Insert(value) => {
+            if value == "y" or value == "Y" {
+              if let dir = active_dir { answer_permission(dir, pending_id, true) ?? { |cause| return Err(cause) } }
+              current = screen.apply(current, .Resolved)
+              dirty = true
+            } else if value == "n" or value == "N" {
+              if let dir = active_dir { answer_permission(dir, pending_id, false) ?? { |cause| return Err(cause) } }
+              current = screen.apply(current, .Resolved)
+              dirty = true
+            }
+          }
+          input.Escape => {
+            if let dir = active_dir { answer_permission(dir, pending_id, false) ?? { |cause| return Err(cause) } }
+            current = screen.apply(current, .Resolved)
+            dirty = true
+          }
+          input.Interrupt => {
+            let _ = (control / "cancel").write_atomic("")
+            current = screen.apply(current, .Resolved)
+            dirty = true
+          }
+          else => {}
+        }
+        continue
+      }
+      match key {
+        input.Insert(value) => {
+          line = input.insert(line, value)
+          dirty = true
+        }
+        input.Paste(value) => {
+          line = input.insert(line, value)
+          dirty = true
+        }
+        input.Enter => {
+          let text = line.text.trim()
+          line = input.submit(line)
+          if !text.is_empty() {
+            if active {
+              queued_prompt = text
+              current = screen.apply(current, .Notice(f"queued: {text}"))
+            } else {
+              pending_prompt = text
+              current = screen.apply(current, .Prompt(text))
+            }
+          }
+          dirty = true
+        }
+        input.Interrupt => {
+          if active {
+            let _ = (control / "cancel").write_atomic("")
+            current = screen.apply(current, .Notice("cancelling"))
+            dirty = true
+          } else if !line.text.is_empty() {
+            line = input.apply(line, .ClearLine)
+            dirty = true
+          } else {
+            running = false
+          }
+        }
+        input.Eof => {
+          if !active and line.text.is_empty() { running = false }
+        }
+        input.PageUp => {
+          current = screen.apply(current, .Scrolled(size.rows))
+          dirty = true
+        }
+        input.PageDown => {
+          current = screen.apply(current, .Scrolled(0 - size.rows))
+          dirty = true
+        }
+        input.Escape => {
+          if active {
+            let _ = (control / "cancel").write_atomic("")
+            current = screen.apply(current, .Notice("cancelling"))
+            dirty = true
+          }
+        }
+        else => {
+          line = input.apply(line, key)
+          dirty = true
+        }
+      }
+    }
+
+    if !active and running and pending_prompt != null {
+      let text = pending_prompt
+      pending_prompt = null
+      if !session_ready {
+        if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, cfg.model, false) {
+          current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+          dirty = true
+        } else {
+          session_ready = true
+        }
+      }
+      if session_ready {
+        match make_ask(cfg, workspace, session_id, text) {
+          Ok(ask) => {
+            turn_seq += 1
+            let dir = control / f"turn-{turn_seq}"
+            let _ = dir.mkdir()
+            let events = dir / "events.jsonl"
+            let _ = events.write_atomic("")
+            event_file = events
+            event_seen = 0
+            active = true
+            active_dir = dir
+            queue.push(Turn(ask, dir))
+          }
+          Err(cause) => {
+            current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+            dirty = true
+          }
+        }
+      }
+    }
+
+    if current.permission == null {
+      if let dir = active_dir {
+        let request_path = dir / "request.json"
+        if request_path.exists() ?? false {
+          let raw = request_path.read_text() ?? ""
+          if let Ok(decoded) = json.decode(raw) {
+            if let Ok(fields) = decoded.require(Map[Any]) {
+              let id = field_text(fields, "id")
+              let key = field_text(fields, "key")
+              let path = field_text(fields, "path")
+              if !id.is_empty() {
+                current = screen.apply(current, .Permission(id, key, path))
+                dirty = true
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if dirty {
+      term.write(1, term.frame(screen.render_input(current, line.text, size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
+    }
+
+    if running or active {
+      if !polling {
+        polling = true
+        queue.push(Poll(pending))
+      }
+    }
+  }
+  Ok(stop_signal)
+}

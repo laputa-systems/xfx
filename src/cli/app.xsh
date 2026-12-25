@@ -3,6 +3,7 @@ use acp.server
 use config.identity
 use io
 use process
+use tui.app as tui_app
 use turn.runtime
 
 const VERSION = "0.0.21"
@@ -11,6 +12,7 @@ proc help() {
   print "xfx — headless coding agent"
   print "Usage: xfx [--profile NAME] ask [options] -- PROMPT"
   print "       xfx [--profile NAME] acp [options]"
+  print "       xfx [--profile NAME] tui [options]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -22,10 +24,14 @@ proc help() {
   print "acp serves ACP JSON-RPC over stdio for one configured loopback provider."
   print "acp options:"
   for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  print "tui runs the interactive terminal session for one configured loopback provider."
+  print "tui options:"
+  for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
   print "Use FX_HOME (default ~/.fx) for settings.json and sessions."
   print "Flags override FX_PROVIDER and FX_MODEL, then settings apply."
   print "Exit 0 on success, 1 on failure or unsupported command, 2 on invalid ask or acp."
   print "Ask stops immediately on Ctrl-C. ACP cancels active turns and discards pending writes on SIGHUP, SIGINT, SIGQUIT or SIGTERM, then dies by the signal (shell 128+signal, e.g. 130 or 143)."
+  print "TUI restores the terminal modes on exit or signal and cancels an active turn on Ctrl-C."
   print "Example: xfx ask --no-save --json -- 'Explain the current task'"
   print "Example: xfx acp --provider omlx --model local-model --effort low --log-file acp.log"
 }
@@ -71,8 +77,8 @@ export proc dispatch(words: List[Str]) {
     print $VERSION
     return
   }
-  let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"]]
-    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp"] and words[3] in ["-h", "--help"])
+  let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui"] and words[3] in ["-h", "--help"])
   if wants_help {
     help()
     return
@@ -87,6 +93,31 @@ export proc dispatch(words: List[Str]) {
         match server.serve(cfg) {
           Err(problem) => {
             eprint f"xfx: acp failed ({diagnostic(problem)})"
+            exit 1
+          }
+          Ok(signal) => {
+            if let name = signal {
+              match finish_interrupted(name) {
+                Ok(_) => ()
+                Err(_) => exit 1
+              }
+            }
+          }
+        }
+      }
+    }
+    return
+  }
+  if words[0] == "tui" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "tui") {
+    match identity.parse_tui(words) {
+      Err(problem) => {
+        eprint f"xfx: invalid tui options or settings.json ({diagnostic(problem)}). Check --provider and --model with xfx -h"
+        exit 2
+      }
+      Ok(cfg) => {
+        match tui_app.serve(cfg) {
+          Err(problem) => {
+            eprint f"xfx: tui failed ({diagnostic(problem)})"
             exit 1
           }
           Ok(signal) => {
