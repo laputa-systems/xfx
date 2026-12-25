@@ -243,6 +243,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   let session_id = random.secure_bytes(16)?.hex()
   let workspace = f"{fs.cwd()?.resolve()?}"
   let user_home = fp"{e"HOME"?}"
+  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
+
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
   match context.compose(fp"{workspace}", user_home) {
@@ -252,10 +254,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+      term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |problem| return Err(problem) }
     }
   }
-
-  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
 
   let initial: List[Work] = [Poll("")]
   let queue = initial.to_queue()
