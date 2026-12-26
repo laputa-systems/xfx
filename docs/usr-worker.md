@@ -155,20 +155,19 @@ pinned runtimes and XMCP closure:
 
 | Target | Bytes | SHA-256 |
 | --- | --- | --- |
-| darwin-arm64 | 7,986,756 | `498fd5662327b44ee0454fb771c32e907c8f65cdc2cc8f2051e6e8c750c1b771` |
-| linux-arm64 | 8,920,232 | `64e396cc1d314cb65760fe9b64da9c46788df7559aa3a6947de6d771f1f05453` |
-| linux-x64 | 10,587,672 | `ff2091711c2beacf50c159e00cbf3a4b68c5ba1461986de82a934f1a618b8946` |
+| darwin-arm64 | 7,993,536 | `9c5666d400b2e8d601eac3c6c20767b727514db7bd388d92264a5577681c53a4` |
+| linux-arm64 | 8,927,092 | `9b6bfa84d3177b2f9af42864ff7cb0bc2ca2708f62aa43c18a0fe51bc1ec75e8` |
+| linux-x64 | 10,594,544 | `3678ac69e7c498287e4ad85c83373df9c909c48a7ffac0cfe6c15e0143a949ff` |
 
-The table above is the main at `c56bf126057508af6ba7ef584d0602077ff72c2a` (common XSH pin
+The table above is the main at `2ba4cf66f12c24ebca84c69e34de4d2037353ba1` (common XSH pin `52c07fac`; includes session observation, the X6 subscription route with its credential/broker/JWKS/entitlement slices and the ACP hard-kill resume fix plus the independent-review follow-up: broker key scrub from child environments, typed provider stops in CLI/ACP, streaming broker relay, account-bound entitlement cache, fail-closed Responses decoder) built with `dev/artifact.xsh`; the relocated darwin-arm64 archive prints `0.0.21`.
+Earlier archives: `c56bf126057508af6ba7ef584d0602077ff72c2a` was 7,986,756 B `498fd566…`, 8,920,232 B `64e396cc…`, 10,587,672 B `ff209171…` (usr's current `xfx-worker` pilot pin); `e81fe44` was `85deef8f…` (7,975,660 B), `1cf13311…` (8,909,028 B) and `282b14ca…` (10,576,488 B); the `93f6b993` pin produced `2dd1b7d9…`, `0e8903c7…` and `978a5c5f…`; all are superseded except c56bf12 for the pin until usr bumps. usr's
+`tools/sync/xfx.pin.json` moves from `c56bf12` to `2ba4cf6` with these digests when its `xfx-worker` lane bumps; release tag publication stays owner-gated.
+
 `52c07fac`; includes session observation, the X6 subscription route with its
 credential/broker slice and the ACP hard-kill resume fix) built with
 `dev/artifact.xsh`; the relocated darwin-arm64 archive prints `0.0.21` and its
-`xfx subscription --help` mentions the subscription commands. Earlier archives:
-`e81fe44` was `85deef8f…` (7,975,660 B), `1cf13311…` (8,909,028 B) and
-`282b14ca…` (10,576,488 B); the `93f6b993` pin produced `2dd1b7d9…`,
-`0e8903c7…` and `978a5c5f…`; all are superseded. usr's
-`tools/sync/xfx.pin.json` moves from `e81fe44` to `c56bf12` with these digests
-when its `xfx-worker` lane lands; release tag publication stays owner-gated.
+`xfx subscription --help` mentions the subscription commands. usr's
+`tools/sync/xfx.pin.json` pinned `c56bf12` for the pilot.
 
 Building the darwin-arm64 archive twice from the same tree and runtime gives
 the same digest. The usr pin proposal uses the archive's SHA-256 and size as
