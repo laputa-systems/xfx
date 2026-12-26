@@ -37,6 +37,7 @@ export type Config = {
   policy: Map[Any],
   rules: permission.Scope,
   extra_tools: List[Any],
+  auth_path: Str? = null,
 }
 
 ## One tool call supplied by a provider reply.
@@ -129,7 +130,7 @@ export proc config_of(cmd: identity.Ask, session: Str, workspace: Str, schemas: 
     session:, workspace:, provider: cmd.provider, route: identity.route_name(cmd.route), url: cmd.url, model: cmd.model,
     effort: identity.effort_name(cmd.effort), timeout_ms: cmd.timeout_ms, steps: cmd.steps,
     interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system:, tools: cmd.tools, policy: cmd.policy, rules: cmd.rules,
-    extra_tools: schemas,
+    extra_tools: schemas, auth_path: cmd.auth_path,
   ))
 }
 
@@ -141,7 +142,7 @@ export proc ask_of(config: Config) -> Result[identity.Ask, Error] {
     home: p"", provider: config.provider, route:, url: config.url, model: config.model, effort:, prompt: "",
     mode: if config.interactive { .Acp } else { .Text }, resume: null, save: false, steps: config.steps,
     timeout: time.millis(config.timeout_ms), timeout_ms: config.timeout_ms, rules: config.rules, policy: config.policy,
-    workspace: config.workspace, mcp_limit: 8, system: config.system, tools: config.tools,
+    workspace: config.workspace, mcp_limit: 8, system: config.system, tools: config.tools, auth_path: config.auth_path,
   ))
 }
 

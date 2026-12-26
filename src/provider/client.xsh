@@ -1,6 +1,7 @@
 ##! Loopback transports and route-specific request framing.
 use composition.toolbox
 use config.identity
+use config.secrets as secrets
 use json
 use provider.wire
 use tools.edit
@@ -109,6 +110,10 @@ proc failure_code(text: Str) -> Str {
 ## Encode history using the selected protocol.
 export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_tools: List[Any] = []) -> Result[Request, Error] {
   var headers = [Header(name: "Content-Type", value: "application/json")]
+  if let key_path = cmd.auth_path {
+    let credential = secrets.read_key(key_path)?
+    headers += [Header(name: "Authorization", value: f"Bearer {credential.value}")]
+  }
   var tools: List[Any] = []
   for name in cmd.tools {
     if name == "read_file" {

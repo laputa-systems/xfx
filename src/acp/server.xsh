@@ -415,6 +415,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     mcp_limit: cfg.mcp_limit,
     system: "",
     tools: cfg.tools,
+    auth_path: cfg.auth_path,
   }
   let hooks = hooks.project_hooks()
   let outcome = match runtime.session_turn(ask, hooks, info.servers, control, deadline) {

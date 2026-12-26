@@ -1,5 +1,6 @@
 ##! Parse trusted profile settings and the explicit headless or ACP commands.
 
+use config.secrets as secrets
 use permission.rules as permission
 
 ## Local keyless proxies plus the loopback broker route for the ChatGPT subscription provider.
@@ -58,6 +59,7 @@ export type Ask = {
   mcp_limit: Int,
   system: Str,
   tools: List[Str],
+  auth_path: Str? = null,
 }
 
 ## Validated ACP server settings.
@@ -74,9 +76,10 @@ export type AcpConfig = {
   log_file: Str?,
   mcp_limit: Int,
   tools: List[Str],
+  auth_path: Str? = null,
 }
 
-type Auth = {type: Str}
+type Auth = {type: Str, path: Str? = null}
 type Connection = {protocol: Str, base_url: Str, auth: Auth}
 type Settings = {provider: Str, providers: Map[Connection], models: Map[Str]}
 
@@ -197,13 +200,30 @@ proc route_of(provider: Str) -> Route {
   }
 }
 
+## One admitted provider connection: the endpoint and an optional dedicated credential file.
+export type Target = {endpoint: Str, auth_path: Str?}
+
+## The two pinned upstream origins that may take a dedicated credential file.
+export proc trusted_endpoint(route: Route) -> Str? {
+  return "https://ai-gateway.vercel.sh/v1" when route == Gateway
+  return "https://openrouter.ai/api/v1" when route == Router
+  null
+}
+
+proc loopback_endpoint(endpoint: Str) -> Bool {
+  rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
+}
+
+proc protocol_for(route: Route) -> Str {
+  if route == Gateway { "vercel-ai-gateway" } else if route == Responses { "openai-responses" } else { "openai-chat-completions" }
+}
+
 proc connection_ok(route: Route, protocol: Str, auth: Str, endpoint: Str) -> Bool {
-  let loopback = rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
+  let loopback = loopback_endpoint(endpoint)
   if route == Responses {
     return protocol == "openai-responses" and auth == "broker" and loopback
   }
-  let expected = if route == Gateway { "vercel-ai-gateway" } else { "openai-chat-completions" }
-  protocol == expected and auth == "none" and loopback
+  protocol == protocol_for(route) and auth == "none" and loopback
 }
 
 proc url_for(route: Route, endpoint: Str) -> Str {
@@ -281,7 +301,7 @@ proc effort_text_of(raw: Map[Any], explicit: Str?) -> Result[Str, Error] {
   Ok(configured)
 }
 
-proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Str, Error] {
+proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Target, Error] {
   let providers = raw_map(raw, "providers")?
   guard let connection = providers.get(provider) else { return Err(InputError.Invalid("invalid proxy")) }
   guard let fields = connection.require(Map[Any]) else { return Err(InputError.Invalid("invalid proxy")) }
@@ -289,8 +309,16 @@ proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Str, Er
   guard let endpoint = fields.get("base_url")?.require(Str) else { return Err(InputError.Invalid("invalid proxy")) }
   guard let auth = fields.get("auth")?.require(Map[Any]) else { return Err(InputError.Invalid("invalid proxy")) }
   guard let kind = auth.get("type")?.require(Str) else { return Err(InputError.Invalid("invalid proxy")) }
-  return Ok(endpoint) when connection_ok(route, protocol, kind, endpoint)
-  Err(InputError.Invalid("loopback proxy required"))
+  return Ok(Target(endpoint: endpoint, auth_path: null)) when connection_ok(route, protocol, kind, endpoint)
+  return Err(InputError.Invalid("loopback proxy required")) unless kind == "file"
+  guard let trusted = trusted_endpoint(route) else { return Err(InputError.Invalid("loopback proxy required")) }
+  return Err(InputError.Invalid("loopback proxy required")) unless protocol == protocol_for(route) and (endpoint == trusted or loopback_endpoint(endpoint))
+  guard let path = auth.get("path")?.require(Str) else { return Err(InputError.Invalid("credential key path required")) }
+  match secrets.check(path) {
+    Ok(_) => ()
+    Err(message) => { return Err(InputError.Invalid(message)) }
+  }
+  Ok(Target(endpoint: endpoint, auth_path: path))
 }
 
 proc model_of(raw: Map[Any], provider: Str, requested: Str?) -> Result[Str, Error] {
@@ -301,8 +329,9 @@ proc model_of(raw: Map[Any], provider: Str, requested: Str?) -> Result[Str, Erro
   Ok(model)
 }
 
-proc approval(model: Str, effort: Effort, route: Route) {
-  fail "unapproved --model or --effort" when route == Router and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
+proc approval(model: Str, effort: Effort, route: Route) -> Result[Unit, Error] {
+  return Err(InputError.Invalid("unapproved --model or --effort")) when route in [Router, Gateway] and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
+  Ok(())
 }
 
 ## Reject unknown options, ambiguous selection and any credential-bearing configuration.
@@ -352,7 +381,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
   let route = route_of(provider)
   return Err(InputError.Invalid("Gateway requires explicit selection")) if route == Gateway and "--provider" not in options
-  let endpoint = connection_of(raw, provider, route)?
+  let target = connection_of(raw, provider, route)?
   var requested = null
   if "--model" in options {
     requested = options["--model"]
@@ -362,7 +391,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let model = model_of(raw, provider, requested)?
   let explicit_effort: Str? = if "--effort" in options { options["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
-  approval(model, effort, route)
+  approval(model, effort, route)?
   let mode = if "--stream-events" in options { Events } else if "--json" in options { Json } else { Text }
   var limit_text = "2000"
   if let Ok(value) = e"FX_MAX_AGENT_STEPS" { limit_text = value }
@@ -381,7 +410,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
   let tools = tools_of(raw)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:))
+  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
@@ -419,7 +448,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   }
   return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
   let route = route_of(provider)
-  let endpoint = connection_of(raw, provider, route)?
+  let target = connection_of(raw, provider, route)?
   var requested_model = null
   if "--model" in values {
     requested_model = values["--model"]
@@ -429,7 +458,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   let model = model_of(raw, provider, requested_model)?
   let explicit_effort: Str? = if "--effort" in values { values["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
-  approval(model, effort, route)
+  approval(model, effort, route)?
   var limit = 2000
   if "max_agent_steps" in raw {
     let configured = raw.get("max_agent_steps") ?? null
@@ -452,7 +481,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if "--log-file" in values { log_file = values["--log-file"] }
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:))
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:, auth_path: target.auth_path))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

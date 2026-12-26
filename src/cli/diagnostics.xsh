@@ -2,6 +2,7 @@
 
 use composition.trust
 use config.identity
+use config.secrets as secrets
 use fs
 use json
 use mcp.children
@@ -106,25 +107,31 @@ proc load_profile(home: Path) -> Profile {
   var endpoint = ""
   var protocol = ""
   var auth_kind = ""
+  var auth_path = ""
   if provider_known {
     if let Ok(entry) = (configured.get("providers") ?? null).require(Map[Any])?.get(provider_text)?.require(Map[Any]) {
       endpoint = (entry.get("base_url") ?? null).require(Str) ?? ""
       protocol = (entry.get("protocol") ?? null).require(Str) ?? ""
       if let Ok(auth) = (entry.get("auth") ?? null).require(Map[Any]) {
         auth_kind = (auth.get("type") ?? null).require(Str) ?? ""
+        auth_path = (auth.get("path") ?? null).require(Str) ?? ""
       }
     }
   }
   let loopback = rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
   let route = if provider_text == "omlx" { "local" } else if provider_text == "subscription" { "responses" } else if provider_text == "opencode-go" { "go" } else if provider_text == "openrouter" { "router" } else if provider_text == "gateway" { "gateway" } else { "configured" }
+  let expected = if route == "gateway" { "vercel-ai-gateway" } else { "openai-chat-completions" }
+  let trusted = if route == "gateway" { "https://ai-gateway.vercel.sh/v1" } else if route == "router" { "https://openrouter.ai/api/v1" } else { "" }
   var connection_ok = provider_known and loopback
   if connection_ok {
     if route == "responses" {
       connection_ok = protocol == "openai-responses" and auth_kind == "broker"
     } else {
-      let expected = if route == "gateway" { "vercel-ai-gateway" } else { "openai-chat-completions" }
       connection_ok = protocol == expected and auth_kind == "none"
     }
+  }
+  if provider_known and !connection_ok and auth_kind == "file" and !trusted.is_empty() and (endpoint == trusted or loopback) {
+    connection_ok = protocol == expected and !auth_path.is_empty() and secrets.usable(auth_path)
   }
   Profile(present: true, valid: provider_known and connection_ok and tools_valid and permission_ok, provider: provider_text, models:, providers:, tools:, tools_valid:, permission:, permission_ok:, mcp_max_children: mcp_limit, provider_known:, endpoint:, protocol:, auth: auth_kind, route:, connection_ok:, error: "")
 }
