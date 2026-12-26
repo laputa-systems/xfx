@@ -3,8 +3,11 @@ use acp.server
 use composition.trust
 use config.identity
 use io
+use json
 use process
 use session.observe
+use subscription.auth as subauth
+use subscription.broker as subbroker
 use tui.app as tui_app
 use turn.runtime
 
@@ -15,6 +18,7 @@ proc help() {
   print "       xfx [--profile NAME] tui [options]"
   print "       xfx [--profile NAME] trust [--forget | --status]"
   print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
+  print "       xfx subscription status [--json] | logout | login [--port N] | broker --key-file PATH [--port N]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -116,6 +120,60 @@ proc run_observe(cmd: identity.ObserveCommand) {
   exit 1
 }
 
+
+proc subscription_home() -> Path {
+  let state = e"XFX_STATE_HOME" ?? f"{e"HOME"?}/.local/state/xfx"
+  fp"{state}"
+}
+
+proc run_subscription(opts: subauth.Options) {
+  let home = subscription_home()
+  if opts.action == "status" {
+    match subauth.status(home) {
+      Err(problem) => { eprint f"xfx: subscription status failed ({problem.message})"; exit 1 }
+      Ok(found) => {
+        if opts.json {
+          print (json.encode(found)?)
+        } else if found.get("configured")? == true {
+          let account = found.get("account")?.require(Map[Any])?
+          let subject = account.get("subject")?.require(Str) ?? ""
+          let email = account.get("email")?.require(Str) ?? ""
+          let plan = found.get("plan_usage")? == true
+          let scope_state = if plan { "granted" } else { "missing" }
+          print f"subscription: configured ({subauth.PLAN_SCOPE} {scope_state})"
+          print f"account: {subject}"
+          if !email.is_empty() { print f"email: {email}" }
+        } else {
+          print "subscription: not configured"
+        }
+      }
+    }
+    return
+  }
+  if opts.action == "logout" {
+    match subauth.logout(home) {
+      Err(problem) => { eprint f"xfx: subscription logout failed ({problem.message})"; exit 1 }
+      Ok(changed) => { if changed { print "signed out" } else { print "no sign-in" } }
+    }
+    return
+  }
+  if opts.action == "login" {
+    match subauth.login(home, opts.auth_base, opts.port, opts.callback_timeout_ms) {
+      Err(problem) => { eprint f"xfx: subscription login failed ({problem.message})"; exit 1 }
+      Ok(found) => {
+        let subject = found.get("subject")?.require(Str)?
+        print f"signed in as {subject}"
+      }
+    }
+    return
+  }
+  let key_file = fp"{opts.key_file ?? ""}"
+  if let Err(problem) = subbroker.serve(home, key_file, opts.port, opts.auth_base, opts.api_base) {
+    eprint f"xfx: subscription broker failed ({problem.message})"
+    exit 1
+  }
+}
+
 ## Run one command, restricting failure output to public protocol data.
 export proc dispatch(words: List[Str]) {
   if words == ["--version"] {
@@ -123,10 +181,25 @@ export proc dispatch(words: List[Str]) {
     return
   }
   let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
-    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"]]
+    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"]]
     or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe"] and words[3] in ["-h", "--help"])
   if wants_help {
     help()
+    return
+  }
+  if words[0] == "subscription" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "subscription") {
+    if words[0] == "subscription" and words.len() >= 2 and words[1] in ["-h", "--help"] {
+      help()
+      return
+    }
+    let rest = if words[0] == "--profile" { words[3..] } else { words[1..] }
+    match subauth.options(subscription_home(), rest) {
+      Err(problem) => {
+        eprint f"xfx: invalid subscription options ({diagnostic(problem)}). Check xfx -h"
+        exit 2
+      }
+      Ok(opts) => run_subscription(opts)
+    }
     return
   }
   if words[0] == "observe" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "observe") {
