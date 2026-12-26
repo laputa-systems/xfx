@@ -16,7 +16,11 @@ command's output, so the bridge never blocks the command's pipes.
 Each request is one JSON line `{v: 1, token, op: "call", tool, arguments}`
 and the reply is one JSON line: `{status: "ok", success, text}` when the tool
 ran (the tool's own `isError` is `success: false`), or
-`{status: "refused" | "error", error: {...}}`. A request is refused before
+`{status: "refused" | "error", error: {...}}`. The writer waits while the
+socket buffer is full and the reader keeps reading until the reply's newline,
+so a reply larger than the socket buffer (tens of kilobytes) arrives whole and
+a tool that takes seconds to answer is waited for; only the shell tool's own
+output limits apply afterwards. A request is refused before
 any MCP call when the token does not match or the tool's permission rule is
 not `allow` under the turn's policy; the refused error uses the same
 `tool_permission_denied` shape as a direct denied call. Unknown tools,
@@ -30,4 +34,5 @@ and exits 0.
 
 `tests/mcp-call.xsh` covers the outside-a-turn refusal and help, a loopback
 turn whose shell command reaches an allowed MCP tool through the bridge while
-a denied tool is refused before the server sees it.
+a denied tool is refused before the server sees it, and a turn whose bridge
+call returns a 40 KB reply and one whose tool answers after 2.5 seconds.

@@ -7,6 +7,7 @@ use mcp.children
 use permission.rules as permission
 use process
 use random
+use time
 use unix
 
 ## One live bridge socket and the host it can reach.
@@ -44,24 +45,35 @@ export proc close(bridge: Bridge) {
   let _ = bridge.dir.remove()
 }
 
+# One reply can exceed the socket buffer: write_all_fd waits while a nonblocking descriptor is full.
 proc write_all(fd: Int, data: Bytes) {
-  var rest = data
-  while !rest.is_empty() {
-    let count = unix.write_fd(fd, rest) ?? { |_| return }
-    rest = rest.slice(count)
-  }
+  let _ = unix.write_all_fd(fd, data)
 }
 
+# Read one request line. The client writes the whole request at once; the deadline only bounds a stuck peer, because
+# the shell tool serves the bridge between its own pipe polls.
 proc read_line(fd: Int) -> Str {
   var raw = b""
+  let started = time.monotonic() ?? 0
+  let limit_ns = 5000 * 1000000
+  var errors = 0
   loop {
-    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 250) ?? { |_| return raw.utf8() ?? "" }
-    return raw.utf8() ?? "" when ready.is_empty()
-    let chunk = unix.read_fd(fd, 65536) ?? { |_| return raw.utf8() ?? "" }
-    return raw.utf8() ?? "" when chunk.is_empty()
-    raw = bytes.concat([raw, chunk])
     let text = raw.utf8() ?? ""
     return text when text.find("\n") != null or raw.len() > 1048576
+    let now = time.monotonic() ?? 0
+    return text when now - started >= limit_ns
+    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100) ?? { |_| return text }
+    return text when !ready.is_empty() and "readable" not in ready
+    continue when ready.is_empty()
+    if let Ok(chunk) = unix.read_fd(fd, 65536) {
+      return text when chunk.is_empty()
+      raw = bytes.concat([raw, chunk])
+      errors = 0
+    } else {
+      errors += 1
+      return text when errors > 16
+      time.sleep(time.millis(5))
+    }
   }
 }
 

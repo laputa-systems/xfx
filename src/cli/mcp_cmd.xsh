@@ -4,18 +4,34 @@ use bytes
 use io
 use json
 use process
+use time
 use unix
 
+const REPLY_WAIT = 120000000000
+
+# Read the reply line until the newline arrives. A tool call can take seconds to answer, so a poll timeout only means
+# the reply has not started yet; the overall deadline bounds a stuck bridge.
 proc mcp_bridge_read(fd: Int) -> Str {
   var raw = b""
+  let started = time.monotonic() ?? 0
+  var errors = 0
   loop {
-    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 1000) ?? { |_| return raw.utf8() ?? "" }
-    return raw.utf8() ?? "" when ready.is_empty()
-    let chunk = unix.read_fd(fd, 65536) ?? { |_| return raw.utf8() ?? "" }
-    return raw.utf8() ?? "" when chunk.is_empty()
-    raw = bytes.concat([raw, chunk])
     let text = raw.utf8() ?? ""
-    return text when text.find("\n") != null
+    return text when text.find("\n") != null or raw.len() > 4194304
+    let now = time.monotonic() ?? 0
+    return text when now - started >= REPLY_WAIT
+    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 250) ?? { |_| return text }
+    return text when !ready.is_empty() and "readable" not in ready
+    continue when ready.is_empty()
+    if let Ok(chunk) = unix.read_fd(fd, 65536) {
+      return text when chunk.is_empty()
+      raw = bytes.concat([raw, chunk])
+      errors = 0
+    } else {
+      errors += 1
+      return text when errors > 16
+      time.sleep(time.millis(5))
+    }
   }
 }
 
