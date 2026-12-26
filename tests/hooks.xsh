@@ -1,0 +1,231 @@
+use bytes
+use composition.hooks
+use composition.trust
+use fs
+use json
+use net
+use time
+
+proc modules_path(root: Path) -> Str {
+  let base = e"XSH_MODULE_PATH" ?? ""
+  assert !base.is_empty()
+  f"{root}/src:{base}"
+}
+
+proc write_hooks(home: Path, workspace: Path, profile_hooks: Any, project_hooks: Any) {
+  (home / "hooks.json").write(json.encode({hooks: {PreToolUse: profile_hooks}})?, mode: 0o600)
+  let project = workspace / ".fx"
+  project.mkdir()
+  (project / "hooks.json").write(json.encode({hooks: {PreToolUse: project_hooks}})?, mode: 0o600)
+}
+
+test hooks_require_approval_and_match_tool_names {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let marker = dir / "marker.txt"
+    marker.write("block-me")
+    let script = dir / "deny.sh"
+    script.write("#!/bin/sh\ncat >/dev/null\ngrep -q block-me \"$MARKER_FILE\" && { echo blocked >&2; exit 2; }\nexit 0\n", mode: 0o700)
+    let profile = [{matcher: "shell", hooks: [{type: "command", command: f"MARKER_FILE='{marker}' '{script}'", timeout: 5}]}]
+    write_hooks(home, workspace, profile, [])
+    let input: Map[Any] = {action: "run", command: "echo hi"}
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "proceed"
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1").starts_with("deny:")
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "read_file", input, "c2") == "proceed"
+    let other: Map[Any] = {path: "x"}
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "read_file", other, "c3") == "proceed"
+    guard let saved_trust = trust.read(home)? else { fail "missing trust file" }
+    assert saved_trust.fields.get("version")? == 1
+    let trusted = saved_trust.fields.get("approved")?.require(List[Any])?
+    assert trusted.len() == 1
+  }
+}
+
+test hooks_honor_allow_ask_exit_codes_and_on_failure {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let mode_file = dir / "mode.txt"
+    mode_file.write("allow")
+    let script = dir / "decide.sh"
+    script.write("#!/bin/sh\ncat >/dev/null\nmode=$(cat \"$MODE_FILE\")\ncase \"$mode\" in\n  allow) printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\"}}' ;;\n  ask) printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"confirm\"}}' ;;\n  fail) echo broken >&2; exit 1 ;;\n  silent) exit 0 ;;\nesac\n", mode: 0o700)
+    let profile = [{matcher: "*", hooks: [{type: "command", command: f"MODE_FILE='{mode_file}' '{script}'", timeout: 5, on_failure: "block"}]}]
+    write_hooks(home, workspace, profile, [])
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    let input: Map[Any] = {}
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "allow"
+    mode_file.write("ask")
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "ask:confirm"
+    mode_file.write("fail")
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "deny:broken"
+    mode_file.write("silent")
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "proceed"
+  }
+}
+
+test hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_files {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let marker = dir / "marker.txt"
+    marker.write("deny-me")
+    let script = dir / "deny.sh"
+    script.write("#!/bin/sh\ncat >/dev/null\ngrep -q deny-me \"$MARKER_FILE\" && { echo project-denied >&2; exit 2; }\nexit 0\n", mode: 0o700)
+    let project = [{matcher: "shell", hooks: [{type: "command", command: f"MARKER_FILE='{marker}' '{script}'", timeout: 5}]}]
+    write_hooks(home, workspace, [], project)
+    let input: Map[Any] = {}
+    assert trust.trust(home, f"{workspace}")?
+    assert hooks.approve(home, "project", f"{workspace}")? == true
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "deny:project-denied"
+    let hook_file = workspace / ".fx/hooks.json"
+    let original = hook_file.read_text()?
+    hook_file.write(original.replace("\"timeout\":5", with: "\"timeout\":6"), mode: 0o600)
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "proceed"
+    hook_file.write(original, mode: 0o600)
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "deny:project-denied"
+    (home / "hooks.json").write(json.encode({hooks: {PreToolUse: [{matcher: "shell", hooks: [{type: "command", command: "exit 2"}]}]}})?, mode: 0o660)
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "deny:project-denied"
+  }
+}
+
+test hooks_workspace_layer_and_disabled_entries {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let resolved = f"{workspace.resolve()?}"
+    let hook_list: List[Any] = [{matcher: "shell", hooks: [{type: "command", command: "echo nope >&2; exit 2", id: "ws-hook"}]}]
+    let workspace_entry: Map[Any] = {hooks: {PreToolUse: hook_list}}
+    var workspaces: Map[Any] = {}
+    workspaces[resolved] = workspace_entry
+    let config: Map[Any] = {hooks: {PreToolUse: []}, workspaces: workspaces}
+    (home / "hooks.json").write(json.encode(config)?, mode: 0o600)
+    let input: Map[Any] = {}
+    assert hooks.verdict(home, resolved, "ask", "s1", "shell", input, "c1") == "proceed"
+    assert hooks.approve(home, "workspace", f"{workspace}")?
+    assert hooks.verdict(home, resolved, "ask", "s1", "shell", input, "c1") == "deny:nope"
+    assert hooks.verdict(home, f"{dir}", "ask", "s1", "shell", input, "c1") == "proceed"
+    let saved = (home / "hooks-trust.json").read_text()?
+    var fields = json.decode(saved)?.require(Map[Any])?
+    fields["disabled"] = [{workspace: resolved, id: "ws-hook"}]
+    (home / "hooks-trust.json").write(json.encode(fields)?, mode: 0o600)
+    assert hooks.verdict(home, resolved, "ask", "s1", "shell", input, "c1") == "proceed"
+  }
+}
+
+test hooks_scrub_broker_key_from_hook_environment {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let out = dir / "env.txt"
+    let profile = [{matcher: "*", hooks: [{type: "command", command: f"printenv XFX_BROKER_KEY > '{out}'; exit 0", timeout: 5}]}]
+    write_hooks(home, workspace, profile, [])
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    let _ = hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", {}, "c1")
+    let text = out.read_text()?
+    assert text.is_empty()
+  }
+}
+
+proc sse(events: List[Any]) -> Str {
+  let parts = collect {
+    for event in events {
+      yield f"data: {json.encode(event)?}\n\n"
+    }
+  }
+  parts.join("") + "data: [DONE]\n\n"
+}
+
+proc read_body(conn: TcpConnection) -> Result[Str, Error] {
+  var raw = b""
+  while net.parse_request_head(raw)? == null {
+    let part = conn.recv(8192)?
+    assert !part.is_empty()
+    raw = bytes.concat([raw, part])
+  }
+  guard let head = net.parse_request_head(raw)? else { fail "missing request" }
+  let sizes = [h.value as Int for h in head.headers if h.name.lower() == "content-length"]
+  var body = raw[head.consumed..]
+  while body.len() < sizes[0] {
+    let part = conn.recv(8192)?
+    assert !part.is_empty()
+    body = bytes.concat([body, part])
+  }
+  body.utf8()
+}
+
+test hooks_deny_tool_call_end_to_end {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir dir {
+    cd (dir) {
+      let work = dir / "work"
+      work.mkdir()
+      let home = dir / "home"
+      home.mkdir()
+      let guard_script = dir / "guard.sh"
+      guard_script.write("#!/bin/sh\npayload=$(cat)\ncase \"$payload\" in *forbidden*) echo 'command forbidden' >&2; exit 2 ;; esac\nexit 0\n", mode: 0o700)
+      let fx_home = home / ".fx"
+      fx_home.mkdir()
+      let profile = [{matcher: "shell", hooks: [{type: "command", command: f"'{guard_script}'", timeout: 5}]}]
+      (fx_home / "hooks.json").write(json.encode({hooks: {PreToolUse: profile}})?, mode: 0o600)
+      assert hooks.approve(fx_home, "profile", f"{work}")?
+      let listener = net.listen("127.0.0.1", 0)?
+      let port = listener.port
+      let settings = {permission: {read: "allow", shell: "allow", "*": "deny"}, tools: ["shell"], provider: "omlx", models: {omlx: "local-model"}, providers: {omlx: {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{port}/v1", auth: {type: "none"}}}}
+      (fx_home / "settings.json").write(json.encode(settings)?)
+      let blocked_call: Map[Any] = {index: 0, id: "call-b", type: "function", function: {name: "shell", arguments: "{\"action\":\"run\",\"command\":\"touch blocked-marker forbidden\"}"}}
+      let allowed_call: Map[Any] = {index: 0, id: "call-a", type: "function", function: {name: "shell", arguments: "{\"action\":\"run\",\"command\":\"touch allowed-marker\"}"}}
+      let first = sse([{id: "c1", model: "local-model", choices: [{index: 0, delta: {tool_calls: [blocked_call]}, finish_reason: null}]}, {id: "c1", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "tool_calls"}]}])
+      let second = sse([{id: "c2", model: "local-model", choices: [{index: 0, delta: {tool_calls: [allowed_call]}, finish_reason: null}]}, {id: "c2", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "tool_calls"}]}])
+      let third = sse([{id: "c3", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "done"}, finish_reason: null}]}, {id: "c3", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]}, {id: "c3", model: "local-model", choices: [], usage: {prompt_tokens: 5, completion_tokens: 1, total_tokens: 6}}])
+      let jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let bodies = collect {
+            for payload in [first, second, third] {
+            let conn = listener.accept(timeout: 25s)?
+            let body = read_body(conn)?
+            let _ = conn.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"))
+            let _ = conn.send(bytes.from_text(payload))
+            let _ = conn.close()
+            yield body
+            }
+          }
+          json.encode({bodies})?
+        } else {
+          let command = f"cd '{work}' && env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{xsh}' '{root}/src/main.xsh' ask --provider omlx --model local-model --effort low --no-save --json -- 'do it'"
+          let result = run.capture --text --timeout=90s sh -c $command
+          let finished = result?
+          assert finished.status.ok, finished.stderr
+          finished.stdout
+        }
+      }
+      let _ = listener.close()
+      assert !((work / "blocked-marker").exists() ?? { |_| false })
+      assert (work / "allowed-marker").exists() ?? { |_| false }
+      let receipt = json.decode(jobs[1])?.require(Map[Any])?
+      assert receipt.get("output")? == "done"
+      let upstream = json.decode(jobs[0])?.require(Map[Any])?
+      let bodies = upstream.get("bodies")?.require(List[Any])?
+      assert bodies.len() == 3
+      let second_body = bodies[1].require(Str)?
+      assert "command forbidden" in second_body or "tool_permission_denied" in second_body
+      let third_body = bodies[2].require(Str)?
+      assert "allowed-marker" in third_body
+      let tool_calls = receipt.get("tool_calls")?.require(List[Any])?
+      assert tool_calls.len() == 2
+    }
+  }
+}

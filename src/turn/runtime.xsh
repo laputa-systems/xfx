@@ -1,5 +1,6 @@
 ##! One submission and effect loop for every presentation.
 
+use composition.hooks as pre_hooks
 use config.identity
 use mcp.children
 use permission.rules as permission
@@ -22,6 +23,19 @@ export type Hooks = {
   emit: proc(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] -> Result[Unit, Error],
   decide: proc(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error],
   cancelled: proc(control: Path?, session: Str) [fs, net, process, env, time, error, io] -> Bool,
+}
+
+proc hooks_verdict(cmd: identity.Ask, workspace: Str, session: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Str {
+  let verdict = pre_hooks.verdict(cmd.home, workspace, hook_surface(cmd.mode), session, tool_name, tool_input, tool_use_id)
+  return "deny" when verdict.starts_with("deny:")
+  return "ask" when verdict.starts_with("ask:")
+  verdict
+}
+
+proc hook_surface(mode: identity.Mode) -> Str {
+  return "acp" when mode == .Acp
+  return "interactive" when mode == .Interactive
+  "ask"
 }
 
 proc emit(hooks: Hooks, control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) {
@@ -83,7 +97,12 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
         var path_arg: Str? = null
         if !request.path.is_empty() { path_arg = request.path }
         let raw_decision = hooks.decide(control, id, config.policy, interactive, deadline, request.key, path_arg, request.raw_input, request.tool_name, request.tool_kind) ?? { |cause| return Err(TurnError.Hook(cause)) }
-        let decision: permission.Decision = if raw_decision == .Ask { .Deny } else { raw_decision }
+        var adjusted = raw_decision
+        let hook_verdict = hooks_verdict(cmd, workspace, id, request.tool_name, request.raw_input, request.call_id)
+        if hook_verdict == "deny" { adjusted = .Deny }
+        if hook_verdict == "allow" and raw_decision == .Ask { adjusted = .Allow }
+        if hook_verdict == "ask" { adjusted = .Deny }
+        let decision: permission.Decision = if adjusted == .Ask { .Deny } else { adjusted }
         current = step.resolve_permission(current, request.id, decision) ?? { |cause| return Err(TurnError.Tool(cause)) }
       }
       step.Submit(effect) => {
@@ -124,7 +143,15 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
         if hooks.cancelled(control, id) {
           return stop_outcome(.Cancelled, state, current.inputs, current.outputs, current.calls, current.step, id, "")
         }
-        let tool_outcome = exec.run_tool(effect, host) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        var runnable = effect
+        if let Ok(decision_value) = (effect.payload.get("decision") ?? null).require(Str) {
+          if decision_value == "allow" {
+            let tool_verdict = hooks_verdict(cmd, workspace, id, name, arguments, call_id)
+            if tool_verdict == "deny" { runnable = {...effect, payload: effect.payload.set("decision", "deny").set("reason", "hook_denied")} }
+            if tool_verdict == "ask" { runnable = {...effect, payload: effect.payload.set("decision", "deny").set("reason", "hook_ask")} }
+          }
+        }
+        let tool_outcome = exec.run_tool(runnable, host) ?? { |cause| return Err(TurnError.Tool(cause)) }
         let status = if tool_outcome.success { "completed" } else { "error" }
         emit(hooks, control, id, cmd.mode, {kind: "tool_end", call_id: call_id, name: name, status: status, text: tool_outcome.text})
         current = step.settle(current, effect.id, .Applied(tool_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }
