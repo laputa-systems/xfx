@@ -23,10 +23,10 @@ The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject
 | Case | Profile | Native test | Expected observation |
 | --- | --- | --- | --- |
 | `x4:tools-edit-roundtrip` | tools | `tests/tools.xsh::edit_write_file_and_edit_file_round_trip` | write_file/edit_file round trip plus ambiguity, missing and invalid-path refusals |
-| `x4:tools-shell-bounded` | tools | `tests/tools.xsh::shell_runs_and_reports_bounded_output` | shell action=run bounded output, exit status and argument refusals |
-| `x4:hooks-require-approval` | composition | `tests/hooks.xsh::hooks_require_approval_and_match_tool_names` | Unapproved, changed or writable hook files do not run; matcher resolves tool names and aliases |
-| `x4:hooks-allow-ask-exit-codes` | composition | `tests/hooks.xsh::hooks_honor_allow_ask_exit_codes_and_on_failure` | allow/deny/ask decisions, exit code 2 deny and on_failure block behave as documented |
-| `x4:hooks-project-trust` | composition | `tests/hooks.xsh::hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_files` | Project hooks load only in a trusted folder; changed or writable files are ignored |
+| `x4:tools-shell-bounded` | tools | `tests/tools.xsh::shell_runs_and_reports_bounded_output` | shell action=run returns stdout/stderr and exit status in JSON; unsupported action and empty command are refused |
+| `x4:hooks-require-approval` | composition | `tests/hooks.xsh::hooks_require_approval_and_match_tool_names` | Unapproved hook file does not run; approved hook runs; matcher resolves shell/read_file names and the Bash alias for shell |
+| `x4:hooks-allow-ask-exit-codes` | composition | `tests/hooks.xsh::hooks_honor_allow_ask_exit_codes_and_on_failure` | allow and ask decisions, on_failure block on non-zero exit, and silent exit 0 no-opinion behave as documented |
+| `x4:hooks-project-trust` | composition | `tests/hooks.xsh::hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_files` | Project hooks do not run in an untrusted folder; after trust and approval they run until a changed hook file stops them; a writable profile hook file is ignored |
 | `x4:hooks-workspace-disabled` | composition | `tests/hooks.xsh::hooks_workspace_layer_and_disabled_entries` | Workspace hook layer runs and disabled entries are skipped |
 | `x4:hooks-env-scrub` | composition | `tests/hooks.xsh::hooks_scrub_broker_key_from_hook_environment` | Hook handlers never see XFX_BROKER_KEY |
 | `x4:hooks-deny-e2e` | composition | `tests/hooks.xsh::hooks_deny_tool_call_end_to_end` | A PreToolUse hook denies a shell call in a loopback turn; the blocked command never runs |
@@ -36,7 +36,7 @@ The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject
 | `x4:mcp-http-reject` | mcp | `tests/mcp-http.xsh::mcp_http_config_rejects_ambiguous_and_insecure_entries` | Ambiguous, missing and non-loopback HTTP entries are refused |
 | `x4:mcp-http-call` | mcp | `tests/mcp-http.xsh::mcp_http_child_lists_and_calls_tools` | Streamable HTTP child lists and calls tools with configured headers |
 | `x4:mcp-http-cancel` | mcp | `tests/mcp-http.xsh::mcp_http_cancel_notification_ends_call` | A server notification during a waiting call ends it with reason cancelled when the session cancel file exists |
-| `x4:mcp-call-outside-turn` | mcp | `tests/mcp-call.xsh::mcp_call_outside_a_turn_is_refused` | xfx mcp call outside a shell-started command exits 1; --help exits 0 |
+| `x4:mcp-call-outside-turn` | mcp | `tests/mcp-call.xsh::mcp_call_outside_a_turn_is_refused` | xfx mcp call outside a shell-started command exits non-zero with the diagnostic; --help exits 0 |
 | `x4:mcp-call-bridge` | mcp | `tests/mcp-call.xsh::mcp_call_bridge_reaches_allowed_tool_and_refuses_denied_one` | Shell command reaches allowed MCP tool through the private socket; denied tool is refused before the server sees it |
 | `x4:shell-cancel-tree` | tools | `tests/tools.xsh::shell_cancel_kills_the_running_process_tree` | Cancel file kills the shell's whole process group within bounds |
 | `x4:acp-cancel-shell` | acp | `tests/worker.xsh::worker_acp_cancel_kills_running_shell` | session/cancel over ACP stops a running shell prompt with stopReason cancelled and no surviving grandchild |
@@ -109,8 +109,4 @@ These rows are recorded honestly and are not counted as native in the report (`u
 
 ## Freeze and review
 
-Per the roadmap scoring contract, this set changes the admitted denominator (100 -> 100 + 74) and needs a documented coordinator proposal and owner checkpoint; the freeze is only valid after independent review (River DeepSeek reviewer record) approves this manifest, the runner and the report at the exact candidate head. Until then X4 is "implementation landed, closing set proposed, not yet qualified".
-
-## Run evidence (pre-freeze, at a9e4d44)
-
-Run on Darwin arm64 at main `a9e447...`: subject `a9e4d447c7d6170b1c5b3244f31795ecbd39df40` -> prior 100/100 native + closing 74/74 native = 174/174, `test_status` 0. Report SHA-256 `e5d893e317a0c0582a2bfb5640ae1a885fc069a662c7503fdee51ef11ac4cabe`, corpus `8da5e0d5e3c46032559ca7f3dce7e4b276b406727b258580b398e928d015f745`, evaluator `2f46512c8e6a9048951000d69f062421ccb7a8f7fc23df4c0d18ec156f279cce`. The run was repeated at the final commit head after packaging; the receipt digests are recorded in the roadmap Status entry. This is evidence for the freeze request, not yet an admitted epoch: admission requires the independent River review and the coordinator/owner checkpoint.
+Per the roadmap scoring contract, this set changes the admitted denominator (100 -> 100 + 74) and needs a documented coordinator proposal and owner checkpoint; the freeze is only valid after independent review (River DeepSeek reviewer record) approves this manifest, the runner and the report at the exact candidate head. Until then X4 is "implementation landed, closing set proposed, not yet qualified". The run report digests recorded in the roadmap Status entry are for the exact subject SHA named there.

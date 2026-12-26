@@ -18,25 +18,25 @@
       "id": "x4:tools-shell-bounded",
       "profile": "tools",
       "test": "tests/tools.xsh::shell_runs_and_reports_bounded_output",
-      "note": "shell action=run bounded output, exit status and argument refusals"
+      "note": "shell action=run returns stdout/stderr and exit status in JSON; unsupported action and empty command are refused"
     },
     {
       "id": "x4:hooks-require-approval",
       "profile": "composition",
       "test": "tests/hooks.xsh::hooks_require_approval_and_match_tool_names",
-      "note": "Unapproved, changed or writable hook files do not run; matcher resolves tool names and aliases"
+      "note": "Unapproved hook file does not run; approved hook runs; matcher resolves shell/read_file names and the Bash alias for shell"
     },
     {
       "id": "x4:hooks-allow-ask-exit-codes",
       "profile": "composition",
       "test": "tests/hooks.xsh::hooks_honor_allow_ask_exit_codes_and_on_failure",
-      "note": "allow/deny/ask decisions, exit code 2 deny and on_failure block behave as documented"
+      "note": "allow and ask decisions, on_failure block on non-zero exit, and silent exit 0 no-opinion behave as documented"
     },
     {
       "id": "x4:hooks-project-trust",
       "profile": "composition",
       "test": "tests/hooks.xsh::hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_files",
-      "note": "Project hooks load only in a trusted folder; changed or writable files are ignored"
+      "note": "Project hooks do not run in an untrusted folder; after trust and approval they run until a changed hook file stops them; a writable profile hook file is ignored"
     },
     {
       "id": "x4:hooks-workspace-disabled",
@@ -96,7 +96,7 @@
       "id": "x4:mcp-call-outside-turn",
       "profile": "mcp",
       "test": "tests/mcp-call.xsh::mcp_call_outside_a_turn_is_refused",
-      "note": "xfx mcp call outside a shell-started command exits 1; --help exits 0"
+      "note": "xfx mcp call outside a shell-started command exits non-zero with the diagnostic; --help exits 0"
     },
     {
       "id": "x4:mcp-call-bridge",

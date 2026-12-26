@@ -88,7 +88,17 @@ cli main(milestone: Str, tree: Path, head: Str, focus: Str, mode: Str) {
   assert tmpdir.exists()?
   let cache = tmpdir / "x4-grade-modules-cache"
   let archive = fp"{root}/conformance/x3/xmcp-modules.zip"
-  let runtime_path = fp"{root}/.work/tmp/xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-apple-darwin"
+  let uname = system.uname()?
+  let target = if uname.sysname == "Darwin" and uname.machine == "arm64" {
+    "aarch64-apple-darwin"
+  } else if uname.sysname == "Linux" and uname.machine == "aarch64" {
+    "aarch64-linux-musl"
+  } else if uname.sysname == "Linux" and uname.machine == "x86_64" {
+    "x86_64-linux-musl"
+  } else {
+    fail f"unsupported host for closing set: {uname.sysname} {uname.machine}"
+  }
+  let runtime_path = fp"{root}/.work/tmp/xsh-release-52c07face589edfd1638557c3671e714f11185bc-{target}".resolve()?
   let module_script = here / "modules.xsh"
   let builder = run.text --timeout=120s $runtime_path $module_script -- $tree $archive $runtime_path $cache
   let modules = fp"{builder.trim()}"

@@ -19,13 +19,13 @@
       "id": "x6:sign-in-failure",
       "profile": "auth",
       "test": "tests/subscription-auth.xsh::subscription_login_failure_stores_nothing_and_reports_failure",
-      "note": "Failed verification stores nothing and reports failure"
+      "note": "A failed login leaves no tokens in credentials.json and reports failure"
     },
     {
       "id": "x6:token-lifecycle-broker",
       "profile": "auth",
       "test": "tests/subscription-auth.xsh::subscription_broker_forwards_responses_and_rotates_refresh_token",
-      "note": "Broker forwards Responses and rotates the refresh token; refresh lock/serialization"
+      "note": "Broker forwards Responses and rotates the refresh token with a replacement refresh token"
     },
     {
       "id": "x6:entitlement-catalog",
@@ -55,19 +55,19 @@
       "id": "x6:responses-config",
       "profile": "responses",
       "test": "tests/subscription.xsh::subscription_rejects_bad_configuration",
-      "note": "Non-loopback/protocol/auth/missing-key bad configuration rejected"
+      "note": "Non-loopback HTTPS and wrong-protocol settings are rejected"
     },
     {
       "id": "x6:keyless-boundary",
       "profile": "boundary",
       "test": "tests/subscription.xsh::subscription_worker_shell_cannot_read_broker_key",
-      "note": "Worker shell cannot read XFX_BROKER_KEY; key absent from results, logs, observe"
+      "note": "Worker shell cannot read XFX_BROKER_KEY; key absent from results, session log and observe output; Authorization header only on the broker hop"
     },
     {
       "id": "x6:typed-refusals",
       "profile": "refusal",
       "test": "tests/subscription.xsh::subscription_cli_reports_typed_provider_stops",
-      "note": "Typed provider stops reach CLI JSON stop_code/stderr and ACP refusal errorCode"
+      "note": "CLI JSON stop_code and stderr carry the typed provider stop for a 429 limit and an SSE response.failed"
     },
     {
       "id": "x6:provider-failures-limits",

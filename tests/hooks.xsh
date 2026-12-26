@@ -38,6 +38,12 @@ test hooks_require_approval_and_match_tool_names {
     assert hooks.verdict(home, f"{workspace}", "ask", "s1", "read_file", input, "c2") == "proceed"
     let other: Map[Any] = {path: "x"}
     assert hooks.verdict(home, f"{workspace}", "ask", "s1", "read_file", other, "c3") == "proceed"
+    let alias_profile = [{matcher: "Bash", hooks: [{type: "command", command: f"MARKER_FILE='{marker}' '{script}'", timeout: 5}]}]
+    write_hooks(home, workspace, alias_profile, [])
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c4").starts_with("deny:")
+    write_hooks(home, workspace, profile, [])
+    assert hooks.approve(home, "profile", f"{workspace}")?
     guard let saved_trust = trust.read(home)? else { fail "missing trust file" }
     assert saved_trust.fields.get("version")? == 1
     let trusted = saved_trust.fields.get("approved")?.require(List[Any])?
@@ -82,6 +88,7 @@ test hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_
     let project = [{matcher: "shell", hooks: [{type: "command", command: f"MARKER_FILE='{marker}' '{script}'", timeout: 5}]}]
     write_hooks(home, workspace, [], project)
     let input: Map[Any] = {}
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "proceed"
     assert trust.trust(home, f"{workspace}")?
     assert hooks.approve(home, "project", f"{workspace}")? == true
     assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", input, "c1") == "deny:project-denied"
@@ -129,10 +136,13 @@ test hooks_scrub_broker_key_from_hook_environment {
     let workspace = dir / "workspace"
     workspace.mkdir()
     let out = dir / "env.txt"
-    let profile = [{matcher: "*", hooks: [{type: "command", command: f"printenv XFX_BROKER_KEY > '{out}'; exit 0", timeout: 5}]}]
+    let ran = dir / "ran.txt"
+    let profile = [{matcher: "*", hooks: [{type: "command", command: f"touch '{ran}'; printenv XFX_BROKER_KEY > '{out}'; exit 0", timeout: 5}]}]
     write_hooks(home, workspace, profile, [])
     assert hooks.approve(home, "profile", f"{workspace}")?
-    let _ = hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", {}, "c1")
+    let verdict = env ({XFX_BROKER_KEY: "canary-broker-key"}) { hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", {}, "c1") } ?? { |_| fail "hook verdict failed" }
+    assert verdict == "proceed"
+    assert (ran.exists() ?? false) == true
     let text = out.read_text()?
     assert text.is_empty()
   }
