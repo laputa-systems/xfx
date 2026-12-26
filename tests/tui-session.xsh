@@ -58,7 +58,19 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
   }
 }
 
-proc serve_session(listener: TcpListener, home: Path) {
+proc serve_editor(listener: TcpListener, home: Path) {
+  let first = listener.accept(timeout: 25s)?
+  let request = read_request(first)?
+  let messages = json.decode(request)?.require(Request)?.messages
+  assert messages[-1].require(Message)?.content == "hello edited"
+  first.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+  first.send(bytes.from_text(REPLY_SSE))
+  let _ = first.close()
+  (home / "requests.txt").write_atomic("1")
+  Ok(())
+}
+
+proc serve_session(listener: TcpListener, home: Path, expected = "hello") {
   let first = listener.accept(timeout: 25s)?
   let request_one = read_request(first)?
   let first_messages = json.decode(request_one)?.require(Request)?.messages
@@ -70,7 +82,7 @@ proc serve_session(listener: TcpListener, home: Path) {
   assert "Explicit-only skills" in first_system.content
   assert "- manual: manual helper" in first_system.content
   assert "MANUAL BODY SECRET" not in first_system.content
-  assert first_messages[-1].require(Message)?.content == "hello"
+  assert first_messages[-1].require(Message)?.content == expected
   first.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
   first.send(bytes.from_text(READ_SSE))
   let _ = first.close()
@@ -179,5 +191,88 @@ test tui_session_prompt_permission_and_restore {
     assert "Trusted marker" not in log_text
     assert "\"system\"" not in log_text
     assert "Workspace marker" not in log_text
+  }
+}
+
+proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime: Path, root: Path, modules: Str) {
+  let saved = unix.tty_attrs(replica)?
+  assert saved.echo and !saved.raw
+  (home / "report.xsh").write("let a = unix.tty_attrs(0)?\nprint f\"raw={a.raw} echo={a.echo}\"\n")
+  let editor = home / "editor.sh"
+  editor.write("#!/bin/sh\nstty -a > \"$HOME/editor-stty.txt\" 2>&1\nprintf '%s edited\\n' \"$(cat \"$1\")\" > \"$1\"\n", mode: 0o755)
+  let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' VISUAL='{editor}' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let report = f"env -i HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' '{runtime}' '{home}/report.xsh' > '{home}/tty.txt' 2>&1"
+  let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
+  let child = unix.spawn_with_tty(command, tty: tty_name)?
+  var text = ""
+  var ready_tries = 0
+  while text.find("ready") == null and ready_tries < 150 {
+    ready_tries += 1
+    let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
+    if !ready.is_empty() {
+      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+    }
+  }
+  assert text.find("ready") != null, f"no ready frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  let _ = unix.write_fd(master, bytes.from_text("hello"))?
+  let _ = unix.write_fd(master, bytes.from_text("\u{7}"))?
+  text = read_until(master, text, "> hello edited", 300)?
+  let cooked = (home / "editor-stty.txt").read_text()?
+  assert " icanon" in cooked and "-icanon" not in cooked, f"editor did not run on a cooked terminal: {cooked}"
+  assert " echo " in cooked or "\techo" in cooked or "lflags:" in cooked, f"stty output missing: {cooked}"
+  let _ = unix.write_fd(master, bytes.from_text("\r"))?
+  text = read_until(master, text, "end_turn", 300)?
+  assert text.find("local reply") != null
+  assert text.find("in 12 out 3") != null
+  assert text.find("> hello edited") != null
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
+  let _ = read_until(master, "", "\u{1b}[?1049l", 100)?
+  var exited = false
+  var tries = 0
+  while !exited and tries < 600 {
+    tries += 1
+    let events = unix.reap_child_events()?.collect()
+    for event in events {
+      if event.pid == child.pid {
+        assert event.status.exited_with(0)
+        exited = true
+      }
+    }
+    if !exited { time.sleep(10ms) }
+  }
+  assert exited
+  assert (home / "status.txt").read_text()? == "tui=0\n"
+  assert (home / "tty.txt").read_text()? == "raw=false echo=true\n"
+  Ok(())
+}
+
+test tui_session_external_editor_round_trip {
+  let root = fs.cwd()?.resolve()?
+  let runtime = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    (home / ".fx").mkdir()
+    (home / "work").mkdir()
+    (home / "work/xsht-config.ini").write(f"module_path = {root}/src\n  {root}/.work/tmp/xsh\n  {modules}\n")
+    let listener = net.listen("127.0.0.1", 0)?
+    let metadata = {context_window: 131072, max_output_tokens: 8192, reasoning_efforts: {low: {reasoning_effort: "low"}}}
+    let provider = {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}, model_metadata: {"local-model": metadata}}
+    let settings = {permission: {"*": "deny"}, provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}}
+    (home / ".fx/settings.json").write(json.encode(settings)?)
+    let pty = unix.open_pty()?
+    defer unix.close_fd(pty.master)
+    defer unix.close_fd(pty.replica)
+    let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
+      if job == "listen" {
+        serve_editor(listener, home)
+        "listen"
+      } else {
+        drive_editor_session(pty.master, pty.replica, pty.name, home, runtime, root, modules)
+        "drive"
+      }
+    } |> collect()
+    assert "listen" in outcomes and "drive" in outcomes
   }
 }

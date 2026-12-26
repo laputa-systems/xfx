@@ -9,6 +9,7 @@ use permission.rules as permission
 use session.store
 use skills.load as skills
 use time
+use tui.editor
 use tui.input
 use tui.screen
 use tui.term
@@ -240,6 +241,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var event_seen = 0
   var turn_seq = 0
   var active_dir = null
+  var editor_signals = []
   var polling = true
   var session_ready = false
   let session_id = random.secure_bytes(16)?.hex()
@@ -305,7 +307,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       }
     }
 
-    for signal in pending_signals() {
+    let waited = if editor_signals.is_empty() { pending_signals() } else {
+      let queued = editor_signals
+      editor_signals = []
+      [@queued, @pending_signals()]
+    }
+    for signal in waited {
       if signal == "WINCH" {
         size = term.window(1)
         dirty = true
@@ -388,6 +395,31 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         input.Eof => {
           if !active and line.text.is_empty() { running = false }
+        }
+        input.Editor => {
+          if line.position >= 0 {
+            current = screen.apply(current, .Notice("external editing requires a plain draft; leave history browsing first"))
+          } else {
+            term.restore_raw(0, saved) ?? { |cause| return Err(cause) }
+            term.leave_screen(1) ?? { |cause| return Err(cause) }
+            let outcome = editor.edit(line.text)
+            let _ = term.enter_raw(0) ?? { |cause| return Err(cause) }
+            term.enter_screen(1) ?? { |cause| return Err(cause) }
+            for signal in unix.take_signals() ?? { |_| [] } {
+              if signal != "INT" and signal != "QUIT" { editor_signals += [signal] }
+            }
+            size = term.window(1)
+            match outcome {
+              editor.Edited(text) => {
+                line = input.replace(line, text)
+              }
+              editor.Canceled => {}
+              editor.Failed(failure) => {
+                current = screen.apply(current, .Notice(editor.message(failure)))
+              }
+            }
+          }
+          dirty = true
         }
         input.PageUp => {
           current = screen.apply(current, .Scrolled(size.rows))

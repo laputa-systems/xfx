@@ -193,6 +193,11 @@ export pure insert(line: Line, value: Str) -> Line {
   with_text(line, text, line.cursor + value.count_chars())
 }
 
+## Replace the whole draft with edited text and leave history browsing.
+export pure replace(line: Line, text: Str) -> Line {
+  Line(text:, cursor: text.count_chars(), history: line.history, position: -1, draft: "")
+}
+
 ## Delete the scalar before the cursor; at the start the line is unchanged.
 export pure backspace(line: Line) -> Line {
   return line when line.cursor == 0
