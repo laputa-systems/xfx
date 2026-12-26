@@ -65,6 +65,7 @@ export type State = {
   stop: Stop?,
   text: Str,
   cancelled: Bool,
+  inflight: Str?,
   permission_id: Str?,
   permission_decision: Str?,
 }
@@ -147,7 +148,7 @@ export proc begin(config: Config, history: List[Any], prompt: Str) -> Result[Sta
   fail "invalid step budget" unless config.steps >= 1
   let messages = [@history, {role: "user", content: prompt}]
   Ok(State(version: VERSION, config:, messages:, calls: [], seen: [], pending: [], step: 0, inputs: 0, outputs: 0,
-           phase: .NeedSubmit, stop: null, text: "", cancelled: false, permission_id: null, permission_decision: null))
+           phase: .NeedSubmit, stop: null, text: "", cancelled: false, inflight: null, permission_id: null, permission_decision: null))
 }
 
 ## Encode the continuation state as canonical JSON.
@@ -173,12 +174,12 @@ export pure reply_record(reply: wire.Reply) -> Reply {
 
 ## Record an explicit cancellation input before asking for the next action.
 export pure cancel(state: State) -> State {
-  {...state, cancelled: true, permission_id: null, permission_decision: null}
+  {...state, cancelled: true, inflight: null, permission_id: null, permission_decision: null}
 }
 
 ## Record an external stop such as a cancelled or refused provider exchange.
 export pure finish(state: State, stop: Stop, text: Str) -> State {
-  {...state, phase: .NeedCommit, stop: stop, text: text, permission_id: null, permission_decision: null}
+  {...state, phase: .NeedCommit, stop: stop, text: text, inflight: null, permission_id: null, permission_decision: null}
 }
 
 pure effect_key(session: Str, id: Str, operation: Str, payload: Map[Any]) -> Result[Str, Error] {
@@ -318,6 +319,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
       let outcome = Outcome(stop: .Cancelled, text: "", inputs: state.inputs, outputs: state.outputs, calls: state.calls, steps: state.step, session: state.config.session)
       return Ok(Advance(state:, action: Finish(outcome)))
     }
+    fail "effect in flight; settle or abort" when state.inflight != null
     if state.phase == .NeedCommit {
       let stop = state.stop ?? .EndTurn
       let outcome = Outcome(stop:, text: state.text, inputs: state.inputs, outputs: state.outputs, calls: state.calls, steps: state.step, session: state.config.session)
@@ -325,7 +327,8 @@ export proc advance(input: State) -> Result[Advance, Error] {
     }
     if state.phase == .NeedSubmit {
       let submit = submit_effect(state)?
-      return Ok(Advance(state:, action: Submit(submit)))
+      let next = {...state, inflight: submit.id}
+      return Ok(Advance(state: next, action: Submit(submit)))
     }
     guard !state.pending.is_empty() else {
       state = {...state, phase: .NeedSubmit}
@@ -346,7 +349,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
     }
     if pre_invalid {
       let invalid_effect = tool_effect(state, call, kind, "invalid", invalid_reason, parsed, null)?
-      let next = {...state, seen: [@state.seen, call.id]}
+      let next = {...state, seen: [@state.seen, call.id], inflight: invalid_effect.id}
       return Ok(Advance(state: next, action: Tool(invalid_effect)))
     }
     let candidate = if kind == "read" or kind == "edit" { read_candidate(parsed.map) } else { null }
@@ -384,7 +387,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
       choice = "deny"
     }
     let tool_effect_value = tool_effect(state, call, kind, choice, "", parsed, candidate)?
-    let next = {...state, seen: [@state.seen, call.id], permission_id: null, permission_decision: null}
+    let next = {...state, seen: [@state.seen, call.id], inflight: tool_effect_value.id, permission_id: null, permission_decision: null}
     return Ok(Advance(state: next, action: Tool(tool_effect_value)))
   }
 }
@@ -392,6 +395,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
 proc settle_submit(state: State, effect_id: Str, finding: Finding) -> Result[State, Error] {
   fail "continuation is not ready to submit" unless state.phase == .NeedSubmit
   fail "effect mismatch" unless effect_id == f"submit:{state.step}"
+  if let inflight = state.inflight { fail "effect mismatch" unless inflight == effect_id }
   match finding {
     Applied(value) => {
       let reply = value.require(Reply)?
@@ -404,7 +408,7 @@ proc settle_submit(state: State, effect_id: Str, finding: Finding) -> Result[Sta
         let tool_calls = [{id: call.id, type: "function", function: {name: call.name, arguments: call.arguments}} for call in reply.calls]
         let messages = [@state.messages, {role: "assistant", content: reply.text, tool_calls: tool_calls}]
         let pending = [ToolCall(...call) for call in reply.calls]
-        return Ok({...next, messages: messages, pending: pending, phase: .NeedTool, stop: null, text: "", permission_id: null, permission_decision: null})
+        return Ok({...next, messages: messages, pending: pending, phase: .NeedTool, stop: null, text: "", inflight: null, permission_id: null, permission_decision: null})
       }
       if reply.limited {
         return Ok(finish(next, .MaxTokens, reply.text)) when state.config.interactive
@@ -452,9 +456,9 @@ proc fold_tool(state: State, call: ToolCall, outcome: ToolOutcome) -> State {
   let calls = [@state.calls, record]
   let pending = state.pending[1..state.pending.len()]
   if pending.is_empty() {
-    {...state, messages: messages, calls: calls, pending: pending, step: state.step + 1, phase: .NeedSubmit}
+    {...state, messages: messages, calls: calls, pending: pending, step: state.step + 1, phase: .NeedSubmit, inflight: null}
   } else {
-    {...state, messages: messages, calls: calls, pending: pending, phase: .NeedTool}
+    {...state, messages: messages, calls: calls, pending: pending, phase: .NeedTool, inflight: null}
   }
 }
 
@@ -463,6 +467,7 @@ proc settle_tool(state: State, effect_id: Str, finding: Finding) -> Result[State
   guard !state.pending.is_empty() else { fail "no pending tool call" }
   let call = state.pending[0]
   fail "effect mismatch" unless effect_id == f"tool:{call.id}"
+  if let inflight = state.inflight { fail "effect mismatch" unless inflight == effect_id }
   match finding {
     Applied(value) => {
       let outcome = value.require(ToolOutcome)?

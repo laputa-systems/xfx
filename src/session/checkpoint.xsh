@@ -27,6 +27,7 @@ export type Checkpoint = {
   seen: List[Str],
   stop: Str?,
   cancelled: Bool,
+  inflight: Str?,
   permission_id: Str?,
   permission_decision: Str?,
   text_digest: Str?,
@@ -315,7 +316,7 @@ export proc create(home: Path, session: Str, config: step.Config) -> Result[Unit
   let config_blob = write_blob(root, session, config_text)?
   let checkpoint = Checkpoint(v: 1, session:, config_digest: config_blob.digest, committed_count: 0, committed_head: "", count: 0, head: "",
     phase: "submit", pending: "none", step: 0, steps: config.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null,
-    cancelled: false, permission_id: null, permission_decision: null, text_digest: null, call_status: "")
+    cancelled: false, inflight: null, permission_id: null, permission_decision: null, text_digest: null, call_status: "")
   let _ = write_checkpoint(root, session, checkpoint)?
   Ok(())
 }
@@ -344,12 +345,13 @@ export proc restore(saved: Saved) -> Result[step.State, Error] {
     let root = root_of(saved.home)?
     text = read_blob(root, saved.checkpoint.session, digest)?
   }
-  let calls = calls_from_messages(saved.messages, checkpoint.call_status)?
-  let pending = if phase == .NeedTool { pending_from_messages(saved.messages, checkpoint.pending_start)? } else { [] }
+  let uncommitted = saved.messages[checkpoint.committed_count..saved.messages.len()]
+  let calls = calls_from_messages(uncommitted, checkpoint.call_status)?
+  let pending = if phase == .NeedTool { pending_from_messages(uncommitted, checkpoint.pending_start)? } else { [] }
   fail "pending phase without calls" when phase == .NeedTool and pending.is_empty()
   Ok(step.State(version: 1, config: saved.config, messages: saved.messages, calls:, seen: checkpoint.seen, pending:,
     step: checkpoint.step, inputs: checkpoint.inputs, outputs: checkpoint.outputs, phase:, stop:, text:,
-    cancelled: checkpoint.cancelled, permission_id: checkpoint.permission_id, permission_decision: checkpoint.permission_decision))
+    cancelled: checkpoint.cancelled, inflight: checkpoint.inflight, permission_id: checkpoint.permission_id, permission_decision: checkpoint.permission_decision))
 }
 
 proc call_flag(record: Any) -> Str {
@@ -397,7 +399,7 @@ export proc save(home: Path, session: Str, state: step.State, pending: Str) -> R
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: checkpoint.committed_count,
     committed_head: checkpoint.committed_head, count: appended.count, head: appended.head, phase: phase_text(state.phase), pending:,
     step: state.step, steps: state.config.steps, inputs: state.inputs, outputs: state.outputs, pending_start: pending_start_of(state),
-    seen: state.seen, stop: stop_value, cancelled: state.cancelled, permission_id: state.permission_id,
+    seen: state.seen, stop: stop_value, cancelled: state.cancelled, inflight: state.inflight, permission_id: state.permission_id,
     permission_decision: state.permission_decision, text_digest:, call_status: statuses)
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: appended.bytes_written + text_blob.bytes_written + written, entries_written: appended.entries_written))
@@ -411,7 +413,7 @@ export proc commit(home: Path, session: Str, state: step.State) -> Result[SaveRe
   let appended = append_messages(root, session, state.messages, checkpoint.count, checkpoint.head, checkpoint.count)?
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: appended.count,
     committed_head: appended.head, count: appended.count, head: appended.head, phase: "submit", pending: "none", step: 0,
-    steps: state.config.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false,
+    steps: state.config.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false, inflight: null,
     permission_id: null, permission_decision: null, text_digest: null, call_status: "")
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: appended.bytes_written + written, entries_written: appended.entries_written))
@@ -424,7 +426,7 @@ export proc abort(home: Path, session: Str) -> Result[SaveResult, Error] {
   return Ok(SaveResult(checkpoint:, bytes_written: 0, entries_written: 0)) when checkpoint.pending == "none"
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: checkpoint.committed_count,
     committed_head: checkpoint.committed_head, count: checkpoint.committed_count, head: checkpoint.committed_head, phase: "submit",
-    pending: "none", step: 0, steps: checkpoint.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false,
+    pending: "none", step: 0, steps: checkpoint.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false, inflight: null,
     permission_id: null, permission_decision: null, text_digest: null, call_status: "")
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: written, entries_written: 0))

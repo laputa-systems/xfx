@@ -48,15 +48,23 @@ messages) and compact per-call status flags. It never embeds messages or
 pending argument payloads; encoding fails closed above 64 KiB (`MAX_CHECKPOINT`).
 
 `save(state, "turn_pending")` is the boundary before a provider submission and
-`save(state, "effect_pending")` the boundary before a tool call. Each save
-writes only the newly appended message entries, then atomically writes the
-checkpoint. `commit` writes the final entries and moves the committed prefix to
+`save(state, "effect_pending")` the boundary before a tool call. The state
+carries an `inflight` effect id while a submission or tool effect is started;
+the checkpoint persists it, and `advance` fails closed on a restored state
+with a non-null `inflight`, so a crashed `Once`/`Keyed` effect cannot be
+blindly replayed: the driver must supply a settlement/reconciliation finding
+or abort. Each save writes only the newly appended message entries, then
+atomically writes the checkpoint. `commit` writes the final entries and moves the committed prefix to
 the transcript head; `abort` restores the checkpoint to the committed prefix
 without rewriting entries. `load(..., allow_pending: false)` mirrors X3
 recovery: a pending or effect checkpoint keeps the session closed until an
 explicit `abort`; `load(..., true)` plus `restore` reconstructs the pending
-state for a durable driver. Loading verifies every entry hash, the hash chain
-and the committed prefix, and fails on a corrupt/torn checkpoint or entry.
+state for a durable driver. Call receipts, pending calls and status flags are
+reconstructed only from the uncommitted turn (`messages[committed_count..]`),
+so a session whose committed history already contains tool results restores a
+later pending turn correctly. Loading verifies every entry hash, the hash
+chain and the committed prefix, and fails on a corrupt/torn checkpoint or
+entry.
 Orphan transcript entries written before a crash are ignored by the
 checkpointed head and cannot corrupt a new turn.
 
@@ -69,10 +77,11 @@ the same snapshots, then compares bytes written (the journal rewrites the
 whole log on every append; bytes written are the sum of log lengths).
 
 Measured on this checkout: compact store wrote **44,366 bytes** total (18
-immutable entries, plus 17 checkpoint writes of ~497 bytes each) while the X3
-journal wrote **1,903,805 bytes** (final log 306,501 bytes). That is **42.9×
-less** write volume for the same conversation, with a checkpoint of **497
-bytes** (well under the 64 KiB limit). The fixture asserts compact writes are
+immutable entries, plus 18 checkpoint writes: 17 boundary saves and one
+commit, each under 1 KiB) while the X3 journal wrote **1,903,805 bytes**
+(final log 306,501 bytes). That is **42.9× less** write volume for the same
+conversation, with a checkpoint of **497 bytes** (well under the 64 KiB
+limit). The fixture asserts compact writes are
 less than half the journal writes, entries written equals messages, loaded
 messages equal the in-memory state and the checkpoint round-trips under the
 limit.
@@ -92,8 +101,13 @@ The checkpoint fixture and the alternate-driver fixture cover:
   returns an error; the driver maps cancellation to `Finish(Cancelled)` and
   aborts the pending checkpoint; an unknown provider outcome (`Doubt`) fails
   closed and is never retried automatically;
-- unknown tool outcome: settling an effect with `Doubt` fails closed; the
-  pending effect is not replayed, and abort resets the session;
+- unknown tool outcome: settling an effect with `Doubt` fails closed; a
+  restored in-flight effect refuses `advance` (replay) until settled or
+  aborted, and abort resets the session;
+- read denial: a denied read dispatches a structured denial without calling
+  `read.perform`, even when the config rules are permissive;
+- malformed JSON arguments return the same `invalid_json` messages as the
+  existing edit and shell tools;
 - pending human approval: a checkpoint persisted while waiting on an `ask`
   rule restores the same `PermissionRequest` id; an explicit allow/deny
   decision resolves it and the turn continues; cancel/stop resolve to

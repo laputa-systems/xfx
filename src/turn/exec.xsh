@@ -94,6 +94,9 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
   let reason = payload.get("reason")?.require(Str) ?? ""
   let parsed = payload_map(payload)
   if kind == "read" {
+    guard decision == "allow" else {
+      return Ok(step.ToolOutcome(arguments: parsed, success: false, text: denied_text(name)))
+    }
     let rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
     let call = read.perform(call_id, name, arguments, rules)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
@@ -116,7 +119,8 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
   }
   if decision == "invalid" {
     let target = if kind == "shell" { "shell" } else { name }
-    let text = failure_text("tool_argument_error", reason, f"{target} arguments must be a JSON object", target)
+    let message = if reason == "invalid_json" { f"{target} arguments must be valid JSON" } else { f"{target} arguments must be a JSON object" }
+    let text = failure_text("tool_argument_error", reason, message, target)
     return Ok(step.ToolOutcome(arguments: parsed, success: false, text:))
   }
   Ok(step.ToolOutcome(arguments: parsed, success: false, text: denied_text(name)))

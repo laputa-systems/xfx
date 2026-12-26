@@ -620,6 +620,14 @@ test continuation_interrupted_provider_and_unknown_tool {
       let pending_saved = checkpoint.load(unknown_home, unknown_session, true)?
       let pending_state = checkpoint.restore(pending_saved)?
       assert pending_state.phase == .NeedTool and pending_state.pending.len() == 1
+      assert pending_state.inflight == tool_effect.id
+      let replay_failed = match step.advance(pending_state) {
+        Ok(_) => false
+        Err(problem) => "effect in flight" in problem.message
+      }
+      assert replay_failed
+      let resolved = step.settle(pending_state, tool_effect.id, .Applied(step.ToolOutcome({path: "note.txt"}, true, "ok")))?
+      assert resolved.phase == .NeedSubmit and resolved.inflight == null and resolved.step == 1
       let doubt_failed = match step.settle(pending_state, tool_effect.id, .Doubt("tool outcome unknown")) {
         Ok(_) => false
         Err(problem) => "unknown effect outcome" in problem.message
@@ -738,6 +746,117 @@ test continuation_pending_approval_and_cancellation {
       let cancel_loaded = checkpoint.load(cancel_home, cancel_session, false)?
       assert cancel_loaded.messages.is_empty() and cancel_loaded.checkpoint.pending == "none"
       let _ = cancel_state
+    }
+  }
+}
+
+
+test continuation_validation_and_denial_regressions {
+  tempdir dir {
+    cd (dir) {
+      let work = dir.resolve()?
+      (work / "note.txt").write("note body")
+      let host = children.prepare([], 8)?
+      defer { children.close(host) }
+      let deny_policy: Map[Any] = {read: "deny", "*": "deny"}
+      let permissive = make_config({read: "allow", "*": "deny"}, ["read_file"], 4, false, 1)?
+      let config = {...permissive, policy: deny_policy}
+      var state = step.begin(config, [], "read note")?
+      let submit_advance = step.advance(state)?
+      state = submit_advance.state
+      let submit_effect = expect_submit(submit_advance.action)?
+      let call = step.ToolCall(id: "call-1", name: "read_file", arguments: "{\"path\":\"note.txt\"}")
+      let reply = step.Reply(text: "", calls: [call], inputs: 1, outputs: 1, accounted: true, limited: false)
+      state = step.settle(state, submit_effect.id, .Applied(reply))?
+      let tool_advance = step.advance(state)?
+      let tool_effect = expect_tool(tool_advance.action)?
+      assert tool_effect.payload.get("decision")?.require(Str)? == "deny"
+      let outcome = exec.run_tool(tool_effect, host)?
+      assert !outcome.success and "tool_permission_denied" in outcome.text
+      assert "note body" not in outcome.text
+
+      let edit_policy: Map[Any] = {edit: "allow", shell: "allow", "*": "deny"}
+      let tools_config = make_config(edit_policy, ["write_file", "shell"], 4, false, 1)?
+      let malformed_calls = [
+        step.ToolCall(id: "bad-edit", name: "write_file", arguments: "not-json"),
+        step.ToolCall(id: "bad-shell", name: "shell", arguments: "not-json"),
+      ]
+      let malformed_reply = step.Reply(text: "", calls: malformed_calls, inputs: 1, outputs: 1, accounted: true, limited: false)
+      var malformed = step.begin(tools_config, [], "bad")?
+      let mal_advance = step.advance(malformed)?
+      malformed = mal_advance.state
+      let mal_submit = expect_submit(mal_advance.action)?
+      malformed = step.settle(malformed, mal_submit.id, .Applied(malformed_reply))?
+      let mal_tool = step.advance(malformed)?
+      let mal_effect = expect_tool(mal_tool.action)?
+      let mal_outcome = exec.run_tool(mal_effect, host)?
+      assert !mal_outcome.success and "write_file arguments must be valid JSON" in mal_outcome.text
+      malformed = step.settle(mal_tool.state, mal_effect.id, .Applied(mal_outcome))?
+      let mal_tool_two = step.advance(malformed)?
+      let mal_effect_two = expect_tool(mal_tool_two.action)?
+      let mal_outcome_two = exec.run_tool(mal_effect_two, host)?
+      assert !mal_outcome_two.success and "shell arguments must be valid JSON" in mal_outcome_two.text
+
+      let history_config = make_config({read: "allow", "*": "deny"}, ["read_file"], 6, false, 1)?
+      let home = dir / "history"
+      home.mkdir()
+      let session = "abababababababababababababababab"
+      checkpoint.create(home, session, history_config)
+      var first = step.begin(history_config, [], "first")?
+      let first_submit_advance = step.advance(first)?
+      first = first_submit_advance.state
+      let first_submit = expect_submit(first_submit_advance.action)?
+      let first_call = step.ToolCall(id: "call-h1", name: "read_file", arguments: "{\"path\":\"note.txt\"}")
+      let first_reply = step.Reply(text: "", calls: [first_call], inputs: 1, outputs: 1, accounted: true, limited: false)
+      first = step.settle(first, first_submit.id, .Applied(first_reply))?
+      let first_tool_advance = step.advance(first)?
+      let first_tool = expect_tool(first_tool_advance.action)?
+      let first_outcome = exec.run_tool(first_tool, host)?
+      first = step.settle(first_tool_advance.state, first_tool.id, .Applied(first_outcome))?
+      let first_final_advance = step.advance(first)?
+      first = first_final_advance.state
+      let first_final_submit = expect_submit(first_final_advance.action)?
+      let first_final_reply = step.Reply(text: "first done", calls: [], inputs: 1, outputs: 1, accounted: true, limited: false)
+      first = step.settle(first, first_final_submit.id, .Applied(first_final_reply))?
+      let first_finish_advance = step.advance(first)?
+      first = first_finish_advance.state
+      let first_outcome_final = expect_finish(first_finish_advance.action)?
+      assert stop_label(first_outcome_final.stop) == "end_turn"
+      let _ = checkpoint.commit(home, session, first)?
+      let committed = checkpoint.load(home, session, false)?
+      assert committed.committed.len() == 4
+      var second = step.begin(history_config, committed.committed, "second")?
+      let second_submit_advance = step.advance(second)?
+      second = second_submit_advance.state
+      let second_submit = expect_submit(second_submit_advance.action)?
+      let _ = checkpoint.save(home, session, second, "turn_pending")?
+      let second_saved = checkpoint.load(home, session, true)?
+      let second_restored = checkpoint.restore(second_saved)?
+      assert second_restored.messages.len() == 5 and second_restored.calls.is_empty()
+      assert second_restored.inflight == second_submit.id
+      let second_replay_failed = match step.advance(second_restored) {
+        Ok(_) => false
+        Err(problem) => "effect in flight" in problem.message
+      }
+      assert second_replay_failed
+      let _ = checkpoint.abort(home, session)?
+      let committed_after = checkpoint.load(home, session, false)?
+      let third = step.begin(history_config, committed_after.committed, "third")?
+      let third_submit_advance = step.advance(third)?
+      let third_submit = expect_submit(third_submit_advance.action)?
+      let third_call = step.ToolCall(id: "call-h2", name: "read_file", arguments: "{\"path\":\"note.txt\"}")
+      let third_reply = step.Reply(text: "", calls: [third_call], inputs: 1, outputs: 1, accounted: true, limited: false)
+      var third_state = step.settle(third_submit_advance.state, third_submit.id, .Applied(third_reply))?
+      let third_tool_advance = step.advance(third_state)?
+      let third_tool = expect_tool(third_tool_advance.action)?
+      let _ = checkpoint.save(home, session, third_tool_advance.state, "effect_pending")?
+      let third_saved = checkpoint.load(home, session, true)?
+      let third_restored = checkpoint.restore(third_saved)?
+      assert third_restored.messages.len() == 6 and third_restored.pending.len() == 1
+      assert third_restored.calls.is_empty()
+      assert third_restored.inflight == third_tool.id
+      let _ = checkpoint.abort(home, session)?
+      let _ = third_state
     }
   }
 }
