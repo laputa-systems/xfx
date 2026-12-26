@@ -78,7 +78,7 @@ export type AcpConfig = {
 
 type Auth = {type: Str}
 type Connection = {protocol: Str, base_url: Str, auth: Auth}
-type Settings = {provider: Str, providers: Map[Connection], models: Map[Str], permission: Map[Any]}
+type Settings = {provider: Str, providers: Map[Connection], models: Map[Str]}
 
 ## A blank operand denotes a switch.
 export type OptionSpec = {operand: Str, description: Str}
