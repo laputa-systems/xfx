@@ -189,3 +189,34 @@ Building the darwin-arm64 archive twice from the same tree and runtime gives
 the same digest. The usr pin proposal uses the archive's SHA-256 and size as
 the per-target pin; native Linux execution of the archives remains open.
 
+
+
+## Artifacts at main `da66e46` (2026-12-26, post-closing-set, launcher fix)
+
+| Target | Bytes | SHA-256 |
+| --- | --- | --- |
+| darwin-arm64 | 8,006,084 | `c613e9c8d21487d82d1fff7a2a98ac92d58faecf1de740bd58bcf4fbdd783317` |
+| linux-arm64 | 8,939,684 | `89d9e14ab792f70f9d0b3f77ffb463bfe8958ad452e18a8f2b5a44c89595258d` |
+| linux-x64 | 10,607,112 | `128cba4a4d025d6e844b3176189bde27eeec2b60dcbfc43c91279ac3e43a9598` |
+
+Tree `da66e46f30e91e9000fe657b854e76d756829362` (common XSH pin `52c07fac`; includes `xfx settings generate`, `prefix_hash` on usage rows, `xfx status`/`doctor`, the entry split and the builtin-only launcher; the previously built `ee02ed7` archives with the `dirname` launcher are superseded and should not be pinned).
+
+The release launcher now resolves its directory with shell builtins only, so the extracted archive runs under a stub-only PATH with `fx`, `pi`, `codex` and coreutils absent. Verified transcript (`env -i PATH=<empty stub dir> HOME=<scratch>` against the darwin-arm64 archive):
+
+```
+--- command -v under stub PATH:
+fx: not found
+pi: not found
+codex: not found
+--- xfx --version:
+0.0.21
+rc=0
+--- xfx status --json:
+{"auth":"none","connection_ok":true,...,"version":"0.0.21"}
+rc=0
+--- xfx observe --json --session aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
+{"entries":[...],"schema":"session.observe/v1","version":1,...}
+rc=0
+```
+
+Release tag `release-da66e46f30e91e9000fe657b854e76d756829362` with assets `xfx-darwin-arm64.tar.xz`, `xfx-linux-arm64.tar.xz`, `xfx-linux-x64.tar.xz` (and `.sha256` files) is the proposed pin target; publication stays owner-gated.
