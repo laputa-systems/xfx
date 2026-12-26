@@ -231,3 +231,13 @@ Release tag `release-da66e46f30e91e9000fe657b854e76d756829362` with assets `xfx-
 | linux-x64 | 10,619,536 | `174adb4c54b2f55188ffc3a82a612bb9f5e5ff9d958421cc20b899b239448f54` |
 
 Built from `22e8b12` (`924c826` adds only `docs/bench-xfx-overhead.md`). The archive `xfx` is now a small compiled dispatcher (`dev/launcher.c` → `aarch64-macos`/`aarch64-linux-musl`/`x86_64-linux-musl` via the pinned zig in `dev/artifact.xsh`, 50,576 B on darwin) that picks the entry script and `execv`s `bin/xsh` directly: no shell, no second xsh process. Verified under `env -i PATH=<empty stub dir>` on darwin-arm64: `xfx --version` → `0.0.21`, `xfx status --json` → profile view, `xfx settings --help` → usage, all rc 0, with `fx`/`pi`/`codex` absent. Savings vs the xsh-router launcher: `--version` 33.3 → 27.1 ms CPU, `ask1` 76.3 → 71.0 ms (alternating A/B, 7 pairs). Layout is otherwise unchanged (`bin/xsh`, `src/`, `modules/`, `xsht-config.ini`, `xfx`). Also fixed here: `xfx settings --help` now prints usage through the router (was empty).
+
+## Artifacts at `f19b5de` (includes the `xfx mcp call` large-reply fix; supersedes `22e8b12`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,009,116 | `0448bfeb19327ec3feef7d23b3a2377551009255d244f9f7e3c8b529714aa8af` |
+| linux-arm64 | 8,955,156 | `e2f6f8493206f9fd716616e532cf23c4bf08ea9b54d0338387ce1bd7e5cd9965` |
+| linux-x64 | 10,619,816 | `963f0d06642340adead79e5068c6567b78fe401b986e109db6d0ca4a0e438d97` |
+
+Built with `dev/artifact.xsh` from `f19b5de` (FX-16 `xfx mcp call` bridge fix; the hook-event change `56c34ce` landed after and is not in these archives). Relocated darwin archive under `env -i PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `xfx status --json` answers (no fx/pi/codex found). Proposed tag `release-f19b5de…`; publication is owner-gated.
