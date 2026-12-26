@@ -1,16 +1,31 @@
 #!/usr/bin/env -S xsh --
-use cli.app
+use applet
 use process
 use unix
 
-let is_acp = (args.len() >= 1 and args[0] == "acp") or (args.len() >= 3 and args[0] == "--profile" and args[2] == "acp")
-let is_tui = (args.len() >= 1 and args[0] == "tui") or (args.len() >= 3 and args[0] == "--profile" and args[2] == "tui")
-if is_acp {
-  unix.signal_setup(["HUP", "INT", "QUIT", "TERM"])
-} else if is_tui {
-  unix.signal_setup(["HUP", "INT", "QUIT", "TERM", "WINCH"])
+let words = args
+let help_words = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
+  or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"], ["status", "--help"], ["status", "-h"], ["doctor", "--help"], ["doctor", "-h"]]
+  or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe", "status", "doctor"] and words[3] in ["-h", "--help"])
+let command = if words.is_empty() { "" } else if words[0] == "--profile" { if words.len() >= 3 { words[2] } else { "" } } else { words[0] }
+let entry = if words == ["--version"] or help_words or command in ["status", "doctor", "trust"] {
+  "entry_info.xsh"
+} else if command == "subscription" {
+  "entry_subscription.xsh"
+} else if command == "acp" {
+  "entry_acp.xsh"
+} else if command == "tui" {
+  "entry_tui.xsh"
 } else {
-  process.set_signal_action("INT", "default")
-  process.set_signal_action("TERM", "default")
+  "entry_ask.xsh"
 }
-app.dispatch(args)
+let script = process.script_path() ?? { |problem| eprint f"xfx: cannot locate entry ({problem.message})"; exit 1 }
+let xsh = applet.current_exe() ?? { |problem| eprint f"xfx: cannot locate xsh ({problem.message})"; exit 1 }
+let plan = process.command_argv(f"{xsh}", [f"{xsh}", f"{script.parent() / entry}", "--", @words]) ?? { |problem| eprint f"xfx: cannot construct exec ({problem.message})"; exit 1 }
+match unix.exec(plan) {
+  Ok(_) => ()
+  Err(problem) => {
+    eprint f"xfx: exec failed ({problem.message})"
+    exit 1
+  }
+}
