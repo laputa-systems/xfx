@@ -86,8 +86,12 @@ stops with `stopReason: "cancelled"`, no descendant survives and a later write
 scheduled by the cancelled command does not happen. `tests/worker.xsh`
 (`worker_acp_cancel_kills_running_shell`) and `tests/tools.xsh`
 (`shell_cancel_kills_the_running_process_tree`) cover it. In-flight MCP child
-calls stay bounded by the XMCP client quiet/longest limits (5 s idle, 60 s
-total); a cancel stops the turn at the next boundary.
+calls: the XMCP client notices a server notification (progress or log) while
+a call waits and the listener ends the call with `notifications/cancelled`
+when the session cancel file exists, so the tool result reports
+`reason: "cancelled"`; a silent server stays bounded by the XMCP client
+quiet/longest limits (5 s idle, 60 s total) and a cancel stops the turn at the
+next boundary.
 
 ## usr-side opt-in change (not yet landed in usr)
 

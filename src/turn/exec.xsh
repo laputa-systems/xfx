@@ -118,7 +118,8 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
     return Ok(step.ToolOutcome(arguments: parsed, ...outcome))
   }
   if kind == "mcp" and decision == "allow" {
-    let result = children.call(host, name, parsed)?
+    let cancel_path: Path? = watch?.cancel
+    let result = children.call(host, name, parsed, cancel_path)?
     let {success: mcp_success, text: mcp_text, ..} = result
     return Ok(step.ToolOutcome(arguments: parsed, success: mcp_success, text: mcp_text))
   }

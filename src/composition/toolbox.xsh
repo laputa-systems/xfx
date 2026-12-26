@@ -199,7 +199,8 @@ proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[A
       if tool.exposed == target {
         let decision = permission.decide(policy, target, null)
         return Ok(denied(target)) when decision != .Allow
-        match children.call(host, target, args_map) {
+        let cancel_path: Path? = watch?.cancel
+        match children.call(host, target, args_map, cancel_path) {
           Ok(result) => { return Ok(Outcome(result.success, truncated(result.text))) }
           Err(problem) => { return Ok(failure("tool_error", "mcp_error", problem.message, target)) }
         }

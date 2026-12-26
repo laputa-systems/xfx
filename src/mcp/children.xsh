@@ -293,25 +293,41 @@ proc text_of(result: Map[Any]) -> Str {
   ""
 }
 
+proc cancel_notice(note: Map[Any]) [fs, net, process, env, time, error, io] -> Result[Bool, Error] {
+  let _ = note
+  let path = e"XFX_MCP_CANCEL_FILE" ?? ""
+  return Ok(true) when path.is_empty()
+  Ok(!(fp"{path}".exists() ?? false))
+}
+
+proc call_one(child: Child, tool: Tool, arguments: Map[Any], cancel: Path?) -> Result[ToolResult, Error] {
+  var outcome: Result[Map[Any], Error] = Ok({})
+  if cancel != null {
+    outcome = env ({XFX_MCP_CANCEL_FILE: f"{cancel}"}) { client.call(child.connection, tool.name, arguments, notice: cancel_notice) } ?? { |problem| Err(problem) }
+  } else {
+    outcome = client.call(child.connection, tool.name, arguments)
+  }
+  match outcome {
+    Ok(result) => {
+      let is_error = if "isError" in result {
+        let raw = result.get("isError") ?? false
+        raw == true
+      } else { false }
+      Ok(ToolResult(!is_error, text_of(result)))
+    }
+    Err(problem) => {
+      let reason = if problem is client.Fault.Canceled { "cancelled" } else { "mcp_error" }
+      let failure = json.encode({error: {type: "tool_error", reason: reason, message: short_message(problem), denied: false, tool_name: tool.exposed}}) ?
+      Ok(ToolResult(false, failure))
+    }
+  }
+}
+
 ## Call one exposed child tool and return a model-visible text result.
-export proc call(host: Host, exposed: Str, arguments: Map[Any]) -> Result[ToolResult, Error] {
+export proc call(host: Host, exposed: Str, arguments: Map[Any], cancel: Path? = null) -> Result[ToolResult, Error] {
   for child in host.children {
     for tool in child.tools {
-      if tool.exposed == exposed {
-        match client.call(child.connection, tool.name, arguments) {
-          Ok(result) => {
-            let is_error = if "isError" in result {
-              let raw = result.get("isError") ?? false
-              raw == true
-            } else { false }
-            return Ok(ToolResult(!is_error, text_of(result)))
-          }
-          Err(problem) => {
-            let failure = json.encode({error: {type: "tool_error", reason: "mcp_error", message: short_message(problem), denied: false, tool_name: exposed}}) ?
-            return Ok(ToolResult(false, failure))
-          }
-        }
-      }
+      return call_one(child, tool, arguments, cancel) when tool.exposed == exposed
     }
   }
   fail "unknown mcp tool"
