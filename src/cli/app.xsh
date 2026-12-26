@@ -1,6 +1,7 @@
 ##! Headless command entry.
 use acp.server
 use bytes
+use cli.diagnostics
 use composition.trust
 use config.identity
 use io
@@ -22,6 +23,8 @@ proc help() {
   print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
   print "       xfx subscription status [--json] | logout | login [--port N] | models [--json] [--refresh] | broker --key-file PATH [--port N]"
   print "       xfx mcp call TOOL [JSON]"
+  print "       xfx [--profile NAME] status [--json]"
+  print "       xfx [--profile NAME] doctor [--json]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -228,6 +231,80 @@ proc run_mcp_call(words: List[Str]) {
   exit 1
 }
 
+type StatusCommand = {profile: Str, action: Str, json: Bool}
+
+proc status_command(words: List[Str]) -> Result[StatusCommand, Error] {
+  var i = 0
+  var profile = ""
+  if !words.is_empty() and words[0] == "--profile" {
+    return Err(error.failure("missing profile")) unless words.len() >= 2 and !words[1].is_empty()
+    profile = words[1]
+    i = 2
+  }
+  return Err(error.failure("expected status or doctor")) unless i < words.len() and words[i] in ["status", "doctor"]
+  let action = words[i]
+  i += 1
+  var json_flag = false
+  while i < words.len() {
+    return Err(error.failure("unknown status option")) unless words[i] == "--json"
+    json_flag = true
+    i += 1
+  }
+  Ok({profile: profile, action: action, json: json_flag})
+}
+
+proc run_status_like(words: List[Str]) {
+  match status_command(words) {
+    Err(problem) => { eprint f"xfx: {problem.message}. Check xfx -h"; exit 2 }
+    Ok(cmd) => {
+      let home = identity.home_of(cmd.profile) ?? { |problem| eprint f"xfx: invalid profile ({diagnostic(problem)})"; exit 2 }
+      let workspace = f"{fs.cwd()?.resolve()?}"
+      if cmd.action == "status" {
+        let view = diagnostics.status(home, workspace)
+        if cmd.json {
+          print (json.encode(view)?)
+        } else {
+          let provider = view.get("provider")?.require(Str) ?? ""
+          let model = if let Ok(models) = view.get("models")?.require(Map[Any]) { models.get(provider)?.require(Str) ?? "" } else { "" }
+          let tools = [item.require(Str) ?? "" for item in view.get("tools")?.require(List[Any])?]
+          let servers = [item.require(Str) ?? "" for item in view.get("mcp_servers")?.require(List[Any])?]
+          let settings_text = if (view.get("valid") ?? false) == true { "valid" } else { "invalid" }
+          let trust_text = if (view.get("trusted") ?? false) == true { "trusted" } else { "untrusted" }
+          let servers_text = if servers.is_empty() { "none" } else { servers.join(", ") }
+          let version = view.get("version")?.require(Str) ?? ""
+          let home_text = view.get("home")?.require(Str) ?? ""
+          print f"xfx {version} profile {home_text}"
+          print f"settings: {settings_text}"
+          if provider.is_empty() { print "provider: none" } else { print f"provider: {provider} model {model}" }
+          print f"tools: {tools.join(", ")}"
+          print f"mcp servers: {servers_text}"
+          print f"workspace: {trust_text}"
+        }
+      } else {
+        let checks = diagnostics.doctor(home, workspace)
+        var ok = true
+        for item in checks {
+          if !item.ok { ok = false }
+        }
+        if cmd.json {
+          let rows: List[Any] = collect {
+            for item in checks {
+              yield {name: item.name, ok: item.ok, detail: item.detail}
+            }
+          }
+          print (json.encode({ok: ok, version: identity.VERSION, home: f"{home}", checks: rows})?)
+        } else {
+          for item in checks {
+            let label = if item.ok { "ok" } else { "FAIL" }
+            print f"{label}   {item.name}: {item.detail}"
+          }
+        }
+        if !ok { exit 1 }
+      }
+    }
+  }
+}
+
 proc run_subscription(opts: subauth.Options) {
   let home = subscription_home()
   if opts.action == "status" {
@@ -301,8 +378,8 @@ export proc dispatch(words: List[Str]) {
     return
   }
   let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
-    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"]]
-    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe"] and words[3] in ["-h", "--help"])
+    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"], ["status", "--help"], ["status", "-h"], ["doctor", "--help"], ["doctor", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe", "status", "doctor"] and words[3] in ["-h", "--help"])
   if wants_help {
     help()
     return
@@ -324,6 +401,10 @@ export proc dispatch(words: List[Str]) {
   }
   if words[0] == "mcp" {
     run_mcp_call(words[1..])
+    return
+  }
+  if words[0] in ["status", "doctor"] or (words[0] == "--profile" and words.len() >= 3 and words[2] in ["status", "doctor"]) {
+    run_status_like(words)
     return
   }
   if words[0] == "observe" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "observe") {
