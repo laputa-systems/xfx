@@ -18,6 +18,10 @@ let entry = if words == ["--version"] or help_words or command in ["status", "do
   "entry_tui.xsh"
 } else if command == "settings" {
   "entry_settings.xsh"
+} else if command == "observe" {
+  "entry_observe.xsh"
+} else if command == "mcp" {
+  "entry_mcp.xsh"
 } else {
   "entry_ask.xsh"
 }
