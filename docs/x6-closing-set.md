@@ -4,6 +4,8 @@ Status: **proposed**, not yet admitted. X6 is a separate new provider profile (t
 
 ## Scope
 
+The runner calls `xsht test --exact-id ... --jobs 4 --events-jsonl ...`.
+
 17 offline cases over the subscription provider surface: sign-in flow offline fixtures (authorize URL, PKCE, ID-token claim and RS256 signature validation), token lifecycle (private credential store, redaction, refresh rotation, logout clearing, account-bound cache), model discovery/entitlements and plan limits, Responses projection and stream decoding, cache telemetry and epochs, the keyless worker/broker boundary, and typed refusals. Each case is bound to an exact native test; a missing or non-passing test is reported as `unsupported` with its reason.
 
 ## How to run

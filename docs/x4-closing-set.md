@@ -7,6 +7,7 @@ Status: **proposed**, not yet admitted. The X4 closing set extends the frozen X3
 The cumulative X4 closing set covers the admitted product surface: FX CLI, usr CLI, ACP protocol, usr ACP, provider connections, sessions/recovery, permissions/scope, TUI, MCP (stdio and Streamable HTTP), composition (AGENTS.md, instructions, skills, hooks, trusted project config, Code Mode, `xfx mcp call` bridge), qwen4 local workflow, and native targets.
 
 - **Prior**: the 100 frozen X1-X3 cases from `dev/units.json`, re-run by `dev/grade.xsh` (each row keeps `outcome: native` only when its projection matched).
+- The runner calls `xsht test --exact-id ... --jobs 4 --events-jsonl ...` so the loopback tests keep their internal deadlines on a busy shared host.
 - **X4 cases**: 77 new rows below. Each is bound to an exact `xsht test --exact-id` test; a missing or non-passing test is reported as `unsupported` with its reason, never counted as native.
 
 ## How to run

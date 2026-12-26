@@ -52,6 +52,8 @@ proc test_plan(xsht: Path, cases: List[Case], events: Path, tree: Path, env_map:
       yield "--exact-id"
       yield item.test
     }
+    yield "--jobs"
+    yield "4"
     yield "--events-jsonl"
     yield f"{events}"
   }
