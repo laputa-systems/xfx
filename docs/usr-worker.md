@@ -167,13 +167,13 @@ pinned runtimes and XMCP closure:
 
 | Target | Bytes | SHA-256 |
 | --- | --- | --- |
-| darwin-arm64 | 7,999,644 | `fec9fc02ca252c095730531ca5c7755586017f73c33ab807a3b308f9e6355718` |
-| linux-arm64 | 8,933,188 | `10f04c58171f4f0f8521d79d70c4f238ab17fa58226fa31a5f7f5bd54ea05b07` |
-| linux-x64 | 10,600,648 | `1e3daf7dce925193d5e8cf523401f6889066318f1e3ab04f5fd2f781399a53e4` |
+| darwin-arm64 | 8,001,164 | `bcbea1688ee99967dc78e54f806f836b62cd86cb9479741ae35ea3b59fd0ee33` |
+| linux-arm64 | 8,934,716 | `fe4bda786cb986c974f7f0331b918a95b374bb5eeb3a716467735747ca932d88` |
+| linux-x64 | 10,602,160 | `b8e4f51c149835538b219ef86ba4a5cf10469e5008fd0f937aef175cb943c1a7` |
 
-The table above is the main at `cca82b1eaf2f59d92459713c1428b3196368acfb` (common XSH pin `52c07fac`; includes session observation, the X6 subscription route with its credential/broker/JWKS/entitlement slices and the ACP hard-kill resume fix plus the independent-review follow-up: broker key scrub from child environments, typed provider stops in CLI/ACP, streaming broker relay, account-bound entitlement cache, fail-closed Responses decoder) built with `dev/artifact.xsh`; the relocated darwin-arm64 archive prints `0.0.21`. The table was rebuilt at `cca82b1` (after X4 hooks, the Code Mode toolbox and shell cancellation) on 2026-12-26.
+The table above is the main at `bee4eb19f7569bf8acac2309245379eaba9d4a68` (common XSH pin `52c07fac`; includes session observation, the X6 subscription route with its credential/broker/JWKS/entitlement slices and the ACP hard-kill resume fix plus the independent-review follow-up: broker key scrub from child environments, typed provider stops in CLI/ACP, streaming broker relay, account-bound entitlement cache, fail-closed Responses decoder) built with `dev/artifact.xsh`; the relocated darwin-arm64 archive prints `0.0.21`. The table was rebuilt at `bee4eb1` (after X4 hooks, the Code Mode toolbox, shell cancellation and the `xfx mcp call` shell bridge) on 2026-12-26.
 Earlier archives: `c56bf126057508af6ba7ef584d0602077ff72c2a` was 7,986,756 B `498fd566…`, 8,920,232 B `64e396cc…`, 10,587,672 B `ff209171…` (usr's current `xfx-worker` pilot pin); `e81fe44` was `85deef8f…` (7,975,660 B), `1cf13311…` (8,909,028 B) and `282b14ca…` (10,576,488 B); the `93f6b993` pin produced `2dd1b7d9…`, `0e8903c7…` and `978a5c5f…`; all are superseded except c56bf12 for the pin until usr bumps. usr's
-`tools/sync/xfx.pin.json` moves from `c56bf12` to `cca82b1` with these digests when its `xfx-worker` lane bumps; release tag publication stays owner-gated. Earlier `2ba4cf6` archives were `9c5666d4…`/`9b6bfa84…`/`3678ac69…`.
+`tools/sync/xfx.pin.json` moves from `c56bf12` to `bee4eb1` with these digests when its `xfx-worker` lane bumps; release tag publication stays owner-gated. Earlier `cca82b1` archives were `fec9fc02…`/`10f04c58…`/`1e3daf7d…`, and `2ba4cf6` archives were `9c5666d4…`/`9b6bfa84…`/`3678ac69…`.
 
 `52c07fac`; includes session observation, the X6 subscription route with its
 credential/broker slice and the ACP hard-kill resume fix) built with
