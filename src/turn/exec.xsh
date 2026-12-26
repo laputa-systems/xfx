@@ -1,5 +1,6 @@
 ##! Effect executors for the serializable turn reducer.
 
+use composition.mcp_call
 use composition.toolbox
 use config.identity
 use mcp.children
@@ -87,7 +88,7 @@ pure payload_map(payload: Map[Any]) -> Map[Any] {
 }
 
 ## Perform one serialized tool effect using the existing tool and MCP implementations.
-export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Cancel? = null) -> Result[step.ToolOutcome, Error] {
+export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[step.ToolOutcome, Error] {
   let payload = effect.payload
   let call_id = payload.get("call_id")?.require(Str)?
   let name = payload.get("name")?.require(Str)?
@@ -113,7 +114,7 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
       }
     }
     let declared_rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
-    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules, watch)?
+    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules, watch, bridge)?
     return Ok(step.ToolOutcome(arguments: parsed, ...outcome))
   }
   if kind == "mcp" and decision == "allow" {
@@ -127,7 +128,7 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }
   if kind == "shell" and decision == "allow" {
-    let call = shell.perform(call_id, name, arguments, watch)?
+    let call = shell.perform(call_id, name, arguments, watch, bridge)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }

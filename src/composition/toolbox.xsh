@@ -1,5 +1,6 @@
 ##! Native structured Code Mode: one toolbox tool to search, open and run MCP and built-in tools.
 
+use composition.mcp_call
 use json
 use mcp.children
 use permission.rules as permission
@@ -179,7 +180,7 @@ proc path_candidate(fields: Map[Any]) -> Str? {
   null
 }
 
-proc run_builtin(call_id: Str, target: Str, arguments: Str, rules: permission.Scope, watch: shell.Cancel?) -> Result[Outcome, Error] {
+proc run_builtin(call_id: Str, target: Str, arguments: Str, rules: permission.Scope, watch: shell.Cancel?, bridge: mcp_call.Bridge?) -> Result[Outcome, Error] {
   if target == "read_file" {
     let call = read.perform(call_id, target, arguments, rules)?
     return Ok(Outcome(call.success, call.result.text))
@@ -188,11 +189,11 @@ proc run_builtin(call_id: Str, target: Str, arguments: Str, rules: permission.Sc
     let call = edit.perform(call_id, target, arguments)?
     return Ok(Outcome(call.success, call.result.text))
   }
-  let call = shell.perform(call_id, target, arguments, watch)?
+  let call = shell.perform(call_id, target, arguments, watch, bridge)?
   Ok(Outcome(call.success, call.result.text))
 }
 
-proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[Any], policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel?) -> Result[Outcome, Error] {
+proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[Any], policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel?, bridge: mcp_call.Bridge?) -> Result[Outcome, Error] {
   for child in host.children {
     for tool in child.tools {
       if tool.exposed == target {
@@ -215,13 +216,13 @@ proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[A
     let decision = permission.decide(policy, key, candidate)
     return Ok(denied(target)) when decision != .Allow
     let encoded = json.encode(args_map) ?? "{}"
-    return run_builtin(call_id, target, encoded, rules, watch)
+    return run_builtin(call_id, target, encoded, rules, watch, bridge)
   }
   Ok(failure("tool_argument_error", "unknown_tool", f"No tool named {target}", target))
 }
 
 ## Evaluate one toolbox call: search or open the menu, or run one tool under the policy.
-export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel? = null) -> Result[Outcome, Error] {
+export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[Outcome, Error] {
   fail "invalid tool call id" if call_id.is_empty()
   guard let decoded = json.decode(arguments) else {
     return Ok(failure("tool_argument_error", "invalid_json", "toolbox arguments must be valid JSON", "toolbox"))
@@ -276,7 +277,7 @@ export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: M
       return Ok(failure("tool_argument_error", "invalid_argument", "toolbox arguments must be a JSON object", "toolbox"))
     }
   }
-  run_outcome(call_id, host, target, args_map, policy, tools, rules, watch)
+  run_outcome(call_id, host, target, args_map, policy, tools, rules, watch, bridge)
 }
 
 ## Whether the toolbox tool is offered under the current policy.

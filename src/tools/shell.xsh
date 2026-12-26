@@ -1,6 +1,7 @@
 ##! Bounded shell command tool with explicit permission metadata.
 
 use composition.environment
+use composition.mcp_call
 use process
 use time
 
@@ -67,10 +68,13 @@ proc cancelled(watch: Cancel?) -> Bool {
   false
 }
 
-proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms: Int, watch: Cancel?) -> Result[Call, Error] {
+proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms: Int, watch: Cancel?, bridge: mcp_call.Bridge?) -> Result[Call, Error] {
   let cwd = fs.cwd()?
   let interpreter = if fs.access(p"/bin/bash", execute: true) ?? false { "/bin/bash" } else { "/bin/sh" }
-  let kept_env = environment.scrubbed_env() ?? { |_| return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell environment could not be prepared") }
+  var kept_env = environment.scrubbed_env() ?? { |_| return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell environment could not be prepared") }
+  if let live = bridge {
+    for {key, value} in mcp_call.env_entries(live) { kept_env[key] = value }
+  }
   if cancelled(watch) {
     return fail_call(call_id, name, fields, "tool_shell_error", "cancelled", "shell command was cancelled")
   }
@@ -95,6 +99,7 @@ proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms
       stop_kind = "timeout"
       break
     }
+    mcp_call.serve_pending(bridge)
     let slice = time.millis(POLL_MS)
     if stdout_open {
       match handle.read_stdout(65536, timeout: slice) {
@@ -153,7 +158,7 @@ proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms
 }
 
 ## Perform one shell action=run call with bounded output and time.
-export proc perform(id: Str, name: Str, arguments: Str, watch: Cancel? = null) -> Result[Call, Error] {
+export proc perform(id: Str, name: Str, arguments: Str, watch: Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[Call, Error] {
   fail "unsupported tool request" unless name == "shell"
   fail "invalid tool call id" if id.is_empty()
   guard let decoded = json.decode(arguments) else {
@@ -182,5 +187,5 @@ export proc perform(id: Str, name: Str, arguments: Str, watch: Cancel? = null) -
     return fail_call(id, name, fields, "tool_argument_error", "invalid_command", "shell command exceeds 16384 bytes")
   }
   let timeout_ms = timeout_of(fields.get("timeout_ms") ?? null)
-  execute(id, name, fields, command, timeout_ms, watch)
+  execute(id, name, fields, command, timeout_ms, watch, bridge)
 }

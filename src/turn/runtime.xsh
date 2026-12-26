@@ -1,6 +1,7 @@
 ##! One submission and effect loop for every presentation.
 
 use composition.hooks as pre_hooks
+use composition.mcp_call
 use composition.toolbox
 use config.identity
 use mcp.children
@@ -155,7 +156,9 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
             if tool_verdict == "ask" { runnable = {...effect, payload: effect.payload.set("decision", "deny").set("reason", "hook_ask")} }
           }
         }
-        let tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:)) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        let bridge = if name == "shell" or name == "toolbox" { mcp_call.open(host, cmd.policy) ?? { |_| null } } else { null }
+        let tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        if let live = bridge { mcp_call.close(live) }
         let status = if tool_outcome.success { "completed" } else { "error" }
         emit(hooks, control, id, cmd.mode, {kind: "tool_end", call_id: call_id, name: name, status: status, text: tool_outcome.text})
         current = step.settle(current, effect.id, .Applied(tool_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }
