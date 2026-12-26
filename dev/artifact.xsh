@@ -1,9 +1,11 @@
 ##! Build a relocatable release artifact for one pinned XSH runtime target.
 
 use archive
+use composition.environment
 use fs
 use hash
 use json
+use process
 use random
 
 type TargetRow = {url: Str, size: Int, sha256: Str}
@@ -77,6 +79,33 @@ proc staged_modules(tree: Path, destination: Path) -> Result[List[Any], Error> {
   Ok([{path: "modules", files: seen, archive_sha256: digest}])
 }
 
+proc launcher_triple(target: Str) -> Result[Str, Error] {
+  return Ok("aarch64-macos") when target == "darwin-arm64"
+  return Ok("aarch64-linux-musl") when target == "linux-arm64"
+  return Ok("x86_64-linux-musl") when target == "linux-x64"
+  Err(error.failure(f"no launcher target for {target}"))
+}
+
+## Compile dev/launcher.c for one target into the artifact root as `xfx`.
+proc build_launcher(tree: Path, root: Path, target: Str) {
+  guard let zig = process.which("zig") else { fail "zig is required to build the xfx launcher" }
+  let triple = launcher_triple(target)?
+  let temp = fp"{e"TMPDIR"?}".resolve()?
+  let scratch = temp / f"xfx-launcher-{target}-{random.secure_bytes(4)?.hex()}"
+  scratch.mkdir()
+  var env_map = environment.scrubbed_env() ?? { |_| return Err(error.failure("environment unavailable")) }
+  env_map["ZIG_LOCAL_CACHE_DIR"] = bytes.from_text(f"{scratch}/local")
+  env_map["ZIG_GLOBAL_CACHE_DIR"] = bytes.from_text(f"{scratch}/global")
+  let output = f"{root / "xfx"}"
+  let argv = [f"{zig}", "cc", "-O2", "-target", triple, "-s", "-fno-sanitize=all", "-o", output, f"{tree / "dev/launcher.c"}"]
+  let plan = process.command_argv(f"{zig}", argv, cwd: temp, env: env_map, timeout: 120s)?
+  let captured = process.capture(plan, max_output: 65536)?
+  let message = (captured.stderr.utf8() ?? "").trim()
+  let _ = run rm -rf -- $scratch
+  guard captured.status.ok else { fail f"launcher build failed: {message}" }
+  Ok(())
+}
+
 proc staging(tree: Path, target: Str, runtime: Path) -> Result[Path, Error> {
   let temp = fp"{e"TMPDIR"?}".resolve()?
   let root = temp / f"xfx-artifact-{target}-{random.secure_bytes(4)?.hex()}"
@@ -86,16 +115,7 @@ proc staging(tree: Path, target: Str, runtime: Path) -> Result[Path, Error> {
   fail "unexpected symlinks in src" unless copied.symlinks == 0
   let module_info = staged_modules(tree, root / "modules")?
   (root / "xsht-config.ini").write("module_path = src\n  modules\n")
-  let launcher = r"""#!/bin/sh
-set -eu
-case "$0" in
-  */*) dir=${0%/*} ;;
-  *) dir=. ;;
-esac
-here=$(CDPATH= cd -- "$dir" && pwd)
-exec "$here/bin/xsh" "$here/src/main.xsh" -- "$@"
-"""
-  (root / "xfx").write(launcher, mode: 0o755)
+  build_launcher(tree, root, target)
   Ok(root)
 }
 

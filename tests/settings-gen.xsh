@@ -155,6 +155,22 @@ test settings_generate_emits_tier_profiles_and_rejects_bad_input {
   }
 }
 
+test settings_help_prints_usage_through_the_router {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir home {
+    let work = home / "work"
+    work.mkdir()
+    let plain = run_cli(xsh, root, modules, home, work, ["settings", "--help"])?
+    assert plain.exit == 0 and "Usage: xfx settings generate" in plain.stdout, plain.stderr
+    let profiled = run_cli(xsh, root, modules, home, work, ["--profile", "scout", "settings", "--help"])?
+    assert profiled.exit == 0 and "Usage: xfx settings generate" in profiled.stdout, profiled.stderr
+    let missing = run_cli(xsh, root, modules, home, work, ["settings"])?
+    assert missing.exit == 0 and "Usage: xfx settings generate" in missing.stdout, missing.stderr
+  }
+}
+
 test settings_effort_is_used_without_an_effort_flag {
   let xsh = applet.current_exe()?.parent() / "xsh"
   let root = fs.cwd()?.resolve()?

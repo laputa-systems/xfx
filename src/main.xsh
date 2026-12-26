@@ -5,7 +5,7 @@ use unix
 
 let words = args
 let help_words = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
-  or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"], ["status", "--help"], ["status", "-h"], ["doctor", "--help"], ["doctor", "-h"], ["settings", "--help"], ["settings", "-h"]]
+  or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"], ["status", "--help"], ["status", "-h"], ["doctor", "--help"], ["doctor", "-h"]]
   or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe", "status", "doctor"] and words[3] in ["-h", "--help"])
 let command = if words.is_empty() { "" } else if words[0] == "--profile" { if words.len() >= 3 { words[2] } else { "" } } else { words[0] }
 let entry = if words == ["--version"] or help_words or command in ["status", "doctor", "trust"] {

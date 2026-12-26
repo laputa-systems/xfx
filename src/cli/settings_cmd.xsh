@@ -145,7 +145,8 @@ proc generate(words: List[Str]) -> Result[Map[Any], Error] {
 
 ## Run one settings command.
 export proc dispatch(words: List[Str]) {
-  let rest = if !words.is_empty() and words[0] == "settings" { words[1..] } else { words }
+  var rest = if !words.is_empty() and words[0] == "settings" { words[1..] } else if words.len() >= 3 and words[0] == "--profile" and words[2] == "settings" { words[2..] } else { words }
+  if !rest.is_empty() and rest[0] == "settings" { rest = rest[1..] }
   if rest.is_empty() or rest[0] in ["-h", "--help"] {
     usage()
     return

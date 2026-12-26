@@ -209,7 +209,9 @@ def worker_env(kind, home, fx_home, tmp, modules, cache_mode):
     return env
 
 
-def xfx_argv(runtime, tree, cli_args):
+def xfx_argv(runtime, tree, cli_args, launcher=None):
+    if launcher:
+        return [launcher] + list(cli_args)
     return [runtime, os.path.join(tree, "src/main.xsh"), "--"] + list(cli_args)
 
 
@@ -217,7 +219,7 @@ def fx_argv(fx, cli_args):
     return [fx] + list(cli_args)
 
 
-def measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root, cache_mode="default"):
+def measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root, cache_mode="default", launcher=None):
     scenario = SCENARIOS[name]
     home = os.path.join(work_root, "%s-%s" % (kind, name))
     fx_home = os.path.join(home, ".fx")
@@ -231,7 +233,7 @@ def measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root, cach
     with open(os.path.join(fx_home, "settings.json"), "w") as handle:
         json.dump(settings_for(fixture.port), handle)
     env = worker_env(kind, home, fx_home, tmp, modules, cache_mode)
-    argv = (xfx_argv(runtime, tree, scenario["args"]) if kind == "xfx" else fx_argv(fx, scenario["args"]))
+    argv = (xfx_argv(runtime, tree, scenario["args"], launcher) if kind == "xfx" else fx_argv(fx, scenario["args"]))
     fixture.arm(scenario["replies"])
     result = run_worker(argv, env, cwd)
     result["kind"] = kind
@@ -265,17 +267,17 @@ def summarize(runs):
     }
 
 
-def bench(tree, fx, runtime, modules, pairs, names):
+def bench(tree, fx, runtime, modules, pairs, names, launcher=None):
     fixture = Fixture()
     work_root = tempfile.mkdtemp(prefix="xfx-bench-")
-    report = {"schema": "xfx-bench/1", "tree": tree, "subject": git_head(tree), "pairs": pairs, "scenarios": {}}
+    report = {"schema": "xfx-bench/1", "tree": tree, "subject": git_head(tree), "pairs": pairs, "launcher": launcher, "scenarios": {}}
     try:
         for name in names:
             if name not in SCENARIOS:
                 raise SystemExit("unknown scenario: " + name)
             # Warm up both workers (first-run prepared-cache store, file caches).
             for kind in ("fx", "xfx"):
-                warm = measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root)
+                warm = measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root, launcher=launcher)
                 if warm["exit"] != 0:
                     raise SystemExit("%s %s warmup failed: %s %s" % (kind, name, warm["stderr"][:400], warm["stdout"][:200]))
             runs = {"fx": [], "xfx": []}
@@ -285,7 +287,7 @@ def bench(tree, fx, runtime, modules, pairs, names):
                 order = ("fx", "xfx") if pair % 2 == 0 else ("xfx", "fx")
                 pair_result = {}
                 for kind in order:
-                    result = measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root)
+                    result = measure_one(kind, tree, fx, runtime, modules, fixture, name, work_root, launcher=launcher)
                     if result["exit"] != 0:
                         raise SystemExit("%s %s failed exit %s: %s" % (kind, name, result["exit"], result["stderr"][:400]))
                     runs[kind].append(result)
@@ -314,7 +316,7 @@ def bench(tree, fx, runtime, modules, pairs, names):
     return report
 
 
-def attribution(tree, fx, runtime, modules, fixture, work_root, tree_root):
+def attribution(tree, fx, runtime, modules, fixture, work_root, tree_root, launcher=None):
     """Decompose the XFX startup and process cost into fixed parts."""
     out = {}
     env_base = {"HOME": os.path.join(work_root, "attr-home"), "TMPDIR": os.path.join(work_root, "attr-tmp"), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
@@ -340,11 +342,11 @@ def attribution(tree, fx, runtime, modules, fixture, work_root, tree_root):
     out["xsh_startup"] = time_it([runtime, "--startup"], env_base, work_root, 5)
     with_off = dict(env_base.copy())
     with_off["XSH_PREPARED_CACHE"] = "off"
-    out["xfx_version_cache_off"] = time_it(xfx_argv(runtime, tree, ["--version"]), with_off, work_root, 3)
-    out["xfx_version_cache_default"] = time_it(xfx_argv(runtime, tree, ["--version"]), env_base, work_root, 5)
+    out["xfx_version_cache_off"] = time_it(xfx_argv(runtime, tree, ["--version"], launcher), with_off, work_root, 3)
+    out["xfx_version_cache_default"] = time_it(xfx_argv(runtime, tree, ["--version"], launcher), env_base, work_root, 5)
     with_dir = dict(env_base.copy())
     with_dir["XSH_PREPARED_CACHE"] = os.path.join(env_base["HOME"], "prepared")
-    out["xfx_version_cache_dir"] = time_it(xfx_argv(runtime, tree, ["--version"]), with_dir, work_root, 5)
+    out["xfx_version_cache_dir"] = time_it(xfx_argv(runtime, tree, ["--version"], launcher), with_dir, work_root, 5)
     out["fx_version"] = time_it([FX, "--version"], env_base, work_root, 5)
 
     # Prepared cache receipt phases for a normal xfx --version run.
@@ -353,7 +355,7 @@ def attribution(tree, fx, runtime, modules, fixture, work_root, tree_root):
         os.remove(receipt)
     env_rcpt = dict(env_base.copy())
     env_rcpt["XSH_PREPARED_CACHE_RECEIPT"] = receipt
-    run_worker(xfx_argv(runtime, tree, ["--version"]), env_rcpt, work_root)
+    run_worker(xfx_argv(runtime, tree, ["--version"], launcher), env_rcpt, work_root)
     try:
         with open(receipt) as handle:
             out["receipt"] = json.loads(handle.readline())
@@ -377,6 +379,7 @@ def main(argv):
     modules = MODULES
     pairs = 5
     json_out = None
+    launcher = None
     names = ["version", "ask1", "ask-tool1", "ask-shell1", "ask-shell3"]
     do_attr = False
     i = 0
@@ -396,6 +399,8 @@ def main(argv):
             names = args[i + 1].split(","); i += 2
         elif key == "--attribution":
             do_attr = True; i += 1
+        elif key == "--xfx-launcher":
+            launcher = args[i + 1]; i += 2
         elif key.startswith("--"):
             raise SystemExit("unknown option: " + key)
         else:
@@ -404,12 +409,12 @@ def main(argv):
         if not os.path.exists(path):
             raise SystemExit("missing path: " + path)
     tree = os.path.abspath(tree)
-    report = bench(tree, fx, runtime, modules, pairs, names)
+    report = bench(tree, fx, runtime, modules, pairs, names, launcher)
     if do_attr:
         fixture = Fixture()
         work_root = tempfile.mkdtemp(prefix="xfx-attr-")
         try:
-            report["attribution"] = attribution(tree, fx, runtime, modules, fixture, work_root, tree)
+            report["attribution"] = attribution(tree, fx, runtime, modules, fixture, work_root, tree, launcher)
         finally:
             fixture.close()
             shutil.rmtree(work_root, ignore_errors=True)
