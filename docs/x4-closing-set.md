@@ -1,6 +1,6 @@
-# X4 closing set (proposal — freeze requires coordinator and owner approval)
+# X4 closing set (frozen)
 
-Status: **proposed**, not yet admitted. The X4 closing set extends the frozen X3 denominator (100 rows in [dev/units.json](../dev/units.json) run by [dev/grade.xsh](../dev/grade.xsh)) with **77 X4 cases** bound to exact native tests in [dev/x4-closing.json](../dev/x4-closing.json) and run by [dev/closing.xsh](../dev/closing.xsh). A passing subset cannot qualify X4; X4 is not complete until this closing set passes natively at the exact candidate and is independently reviewed.
+Status: **frozen** — admitted denominator **177 rows**: the prior frozen X1-X3 denominator (100 rows in [dev/units.json](../dev/units.json) run by [dev/grade.xsh](../dev/grade.xsh)) plus **77 X4 cases** bound to exact native tests in [dev/x4-closing.json](../dev/x4-closing.json) and run by [dev/closing.xsh](../dev/closing.xsh). A passing subset cannot qualify X4; X4 is not complete until these 177 rows pass natively at the exact frozen tree.
 
 ## Scope
 
@@ -112,4 +112,4 @@ These rows are recorded honestly and are not counted as native in the report (`u
 
 ## Freeze and review
 
-Per the roadmap scoring contract, this set changes the admitted denominator (100 -> 100 + 77) and needs a documented coordinator proposal and owner checkpoint; the freeze is only valid after independent review (River DeepSeek reviewer record) approves this manifest, the runner and the report at the exact candidate head. Until then X4 is "implementation landed, closing set proposed, not yet qualified". The run report digests recorded in the roadmap Status entry are for the exact subject SHA named there.
+Frozen 2026-12-26: the coordinator sign-off (delivered through the Chief of Staff thread under the coordinator's standing authority) approved the denominator change (100 -> 100 + 77 = **177**), on the standing independent River DeepSeek review approval record: thread `ba364b78-2059-47ae-b3ad-d4a2602f4873`, reviewed head `64715fa47ca7b8c8ac7150d254f30b30aaf4d829`, controller `ae9fa2aa2ca1d4aa8ccb3a2fa6ce852ef54b8118d816e7ec6612ed910af9ad8b`, receipt `.work/river/ba364b78-2059-47ae-b3ad-d4a2602f4873.json`, evidence `cec1c90393313a3a8472b2f27d93b3ebef01f141eee79bfeccc7b318a320e01a`. `dev/closing.xsh`, `dev/x4-closing.json`, `dev/x6-closing.json`, `dev/grade.xsh` and `dev/units.json` are byte-identical to that reviewed head (`64715fa` is an ancestor of `main`). The walkthrough of the rows and the exact run commands is above; the final qualification run is recorded in `docs/roadmap.md` at the frozen tree. The unmet rows stay unmet/deferred until separately qualified; changing this manifest or the runner needs a new freeze.
