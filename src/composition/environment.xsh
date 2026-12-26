@@ -17,7 +17,10 @@ export proc scrubbed_env() -> Result[Map[Bytes], Error] {
   Ok(kept)
 }
 
-## Wraps a child command so it starts without the broker key in its environment.
+## Wraps a child command so it starts without the broker key when the key is present.
 export proc wrapped_command(words: List[Str]) -> List[Str] {
-  ["/usr/bin/env", "-u", "XFX_BROKER_KEY", @words]
+  if let Ok(value) = e"XFX_BROKER_KEY" {
+    return ["/usr/bin/env", "-u", "XFX_BROKER_KEY", @words] when !value.is_empty()
+  }
+  words
 }
