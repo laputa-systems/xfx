@@ -77,6 +77,18 @@ anything (`turn:unknown-effect-no-replay`, exit 1), so only the ACP/TUI
 interactive resume path recovers. `tests/acp-resume.xsh` exercises this over
 stdio with a session seeded from hard-kill pending records.
 
+Cancelling a running shell tool: `session/cancel` (or SIGHUP/SIGINT/SIGQUIT/SIGTERM)
+writes the session cancel file, and a shell command still running is terminated
+with its whole process group within a few tens of milliseconds: the shell tool
+polls the cancel file and the turn deadline while reading its duplex pipes and
+calls `cancel(signal: "TERM", kill_after: 2s)` on the child group. The turn then
+stops with `stopReason: "cancelled"`, no descendant survives and a later write
+scheduled by the cancelled command does not happen. `tests/worker.xsh`
+(`worker_acp_cancel_kills_running_shell`) and `tests/tools.xsh`
+(`shell_cancel_kills_the_running_process_tree`) cover it. In-flight MCP child
+calls stay bounded by the XMCP client quiet/longest limits (5 s idle, 60 s
+total); a cancel stops the turn at the next boundary.
+
 ## usr-side opt-in change (not yet landed in usr)
 
 The current usr `fx_worker.xsh` always pins the FX binary and digest, launches

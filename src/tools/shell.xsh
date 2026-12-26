@@ -2,12 +2,17 @@
 
 use composition.environment
 use process
+use time
 
 const MAX_COMMAND = 16384
 const MAX_OUTPUT = 24576
 const CAPTURE_LIMIT = 262144
 const DEFAULT_TIMEOUT_MS = 30000
 const MAX_TIMEOUT_MS = 300000
+const POLL_MS = 25
+
+## Caller-supplied cancellation paths and monotonic deadline for one tool run.
+export type Cancel = {cancel: Path?, deadline: Int?, global_cancel: Path?}
 
 ## Tool result text, its UTF-8 byte length, and truncation state.
 export type ResultText = {text: Str, bytes: Int, truncated: Bool}
@@ -51,48 +56,104 @@ proc bounded_text(data: Bytes) -> Str {
   if data.len() > MAX_OUTPUT { data[0..MAX_OUTPUT].decode_lossy() } else { data.decode_lossy() }
 }
 
-proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms: Int) -> Result[Call, Error] {
+proc cancelled(watch: Cancel?) -> Bool {
+  guard let rules = watch else { return false }
+  return true when rules.cancel != null and (rules.cancel.exists() ?? false)
+  return true when rules.global_cancel != null and (rules.global_cancel.exists() ?? false)
+  if rules.deadline != null {
+    let now = time.monotonic() ?? 0
+    return true when now >= rules.deadline
+  }
+  false
+}
+
+proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms: Int, watch: Cancel?) -> Result[Call, Error] {
   let cwd = fs.cwd()?
   let interpreter = if fs.access(p"/bin/bash", execute: true) ?? false { "/bin/bash" } else { "/bin/sh" }
   let kept_env = environment.scrubbed_env() ?? { |_| return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell environment could not be prepared") }
-  let plan = process.command_argv(interpreter, ["bash", "-c", command], cwd:, timeout: timeout_ms * 1ms, env: kept_env, env_clear: true)
-  let captured_result = process.capture(plan, max_output: CAPTURE_LIMIT)
-  if let Err(problem) = captured_result {
-    if problem is Timeout {
-      return fail_call(call_id, name, fields, "tool_shell_error", "timeout", f"shell command exceeded {timeout_ms} ms")
-    }
-    if problem is CaptureLimit {
-      return fail_call(call_id, name, fields, "tool_shell_error", "output_limit", f"shell output exceeded {CAPTURE_LIMIT} bytes")
-    }
-    if problem is Canceled {
-      return fail_call(call_id, name, fields, "tool_shell_error", "cancelled", "shell command was cancelled")
-    }
+  if cancelled(watch) {
+    return fail_call(call_id, name, fields, "tool_shell_error", "cancelled", "shell command was cancelled")
+  }
+  let plan = process.command_argv(interpreter, ["bash", "-c", command], cwd:, env: kept_env, env_clear: true)
+  guard let handle = process.spawn_duplex(plan, lifetime: 24h) else {
     return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell command could not be started")
   }
-  let captured = captured_result?
-  let stdout_truncated = captured.stdout.len() > MAX_OUTPUT
-  let stderr_truncated = captured.stderr.len() > MAX_OUTPUT
+  let started = time.monotonic() ?? 0
+  let limit_ns = timeout_ms * 1000000
+  var stdout = b""
+  var stderr = b""
+  var stdout_open = true
+  var stderr_open = true
+  var stop_kind = ""
+  loop {
+    if cancelled(watch) {
+      stop_kind = "cancelled"
+      break
+    }
+    let now = time.monotonic() ?? 0
+    if now - started >= limit_ns {
+      stop_kind = "timeout"
+      break
+    }
+    let slice = time.millis(POLL_MS)
+    if stdout_open {
+      match handle.read_stdout(65536, timeout: slice) {
+        Ok(chunk) => { if let part = chunk { stdout = bytes.concat([stdout, part]) } else { stdout_open = false } }
+        Err(problem) => { if !(problem is Timeout) { stdout_open = false } }
+      }
+      if stdout.len() > CAPTURE_LIMIT {
+        stop_kind = "output_limit"
+        break
+      }
+    }
+    if stderr_open {
+      match handle.read_stderr(65536, timeout: slice) {
+        Ok(chunk) => { if let part = chunk { stderr = bytes.concat([stderr, part]) } else { stderr_open = false } }
+        Err(problem) => { if !(problem is Timeout) { stderr_open = false } }
+      }
+      if stderr.len() > CAPTURE_LIMIT {
+        stop_kind = "output_limit"
+        break
+      }
+    }
+    break when !stdout_open and !stderr_open
+  }
+  if stop_kind != "" {
+    let _ = handle.cancel(signal: "TERM", kill_after: 2s)
+    if stop_kind == "cancelled" {
+      return fail_call(call_id, name, fields, "tool_shell_error", "cancelled", "shell command was cancelled")
+    }
+    if stop_kind == "timeout" {
+      return fail_call(call_id, name, fields, "tool_shell_error", "timeout", f"shell command exceeded {timeout_ms} ms")
+    }
+    return fail_call(call_id, name, fields, "tool_shell_error", "output_limit", f"shell output exceeded {CAPTURE_LIMIT} bytes")
+  }
+  guard let status = wait handle else {
+    return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell command could not be reaped")
+  }
+  let stdout_truncated = stdout.len() > MAX_OUTPUT
+  let stderr_truncated = stderr.len() > MAX_OUTPUT
   var code: Any = null
-  if captured.status.exited() {
-    code = captured.status.exit_code() ?? null
+  if status.exited() {
+    code = status.exit_code() ?? null
   }
   var signal: Any = null
-  if captured.status.signaled() {
-    signal = captured.status.signal_number() ?? null
+  if status.signaled() {
+    signal = status.signal_number() ?? null
   }
   let body: Map[Any] = {
     exit_code: code,
     signal: signal,
-    stdout: bounded_text(captured.stdout),
-    stderr: bounded_text(captured.stderr),
+    stdout: bounded_text(stdout),
+    stderr: bounded_text(stderr),
     truncated: stdout_truncated or stderr_truncated,
   }
   let text = json.encode(body) ?
-  Ok(tool_result(call_id, name, captured.status.exited() and captured.status.exited_with(0), fields, text))
+  Ok(tool_result(call_id, name, status.exited() and status.exited_with(0), fields, text))
 }
 
 ## Perform one shell action=run call with bounded output and time.
-export proc perform(id: Str, name: Str, arguments: Str) -> Result[Call, Error] {
+export proc perform(id: Str, name: Str, arguments: Str, watch: Cancel? = null) -> Result[Call, Error] {
   fail "unsupported tool request" unless name == "shell"
   fail "invalid tool call id" if id.is_empty()
   guard let decoded = json.decode(arguments) else {
@@ -121,5 +182,5 @@ export proc perform(id: Str, name: Str, arguments: Str) -> Result[Call, Error] {
     return fail_call(id, name, fields, "tool_argument_error", "invalid_command", "shell command exceeds 16384 bytes")
   }
   let timeout_ms = timeout_of(fields.get("timeout_ms") ?? null)
-  execute(id, name, fields, command, timeout_ms)
+  execute(id, name, fields, command, timeout_ms, watch)
 }

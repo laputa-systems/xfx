@@ -1,3 +1,6 @@
+use json
+use process
+use time
 use tools.edit
 use tools.shell
 
@@ -46,6 +49,53 @@ test shell_runs_and_reports_bounded_output {
       let extra = shell.perform("s5", "shell", "{\"action\":\"run\",\"command\":\"true\",\"tty\":true}")?
       assert !extra.success
       assert "\"unexpected_argument\"" in extra.result.text
+    }
+  }
+}
+
+test shell_cancel_kills_the_running_process_tree {
+  tempdir dir {
+    cd (dir) {
+      let cancel = dir / "cancel"
+      let script = f"#!/bin/sh\n/bin/sh -c 'echo $$ > {dir}/grandchild.pid; sleep 300' &\nprintf 'ready' > {dir}/ready\nsleep 300\n"
+      (dir / "tree.sh").write(script, mode: 0o700)
+      let command = f"{{\"action\": \"run\", \"command\": \"{dir}/tree.sh\", \"timeout_ms\": 20000}}"
+      let jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let watch = shell.Cancel(cancel:, deadline: null, global_cancel: null)
+          let job = shell.perform("c1", "shell", command, watch)?
+          json.encode({success: job.success, text: job.result.text})?
+        } else {
+          var tries = 0
+          while tries < 400 {
+            break when (dir / "grandchild.pid").exists() ?? false
+            time.sleep(10ms)
+            tries += 1
+          }
+          cancel.write("now")
+          "cancel-written"
+        }
+      }
+      let _ = cancel
+      let outcome: Map[Any] = json.decode(jobs[0])?.require()?
+      assert outcome.get("success")? == false
+      assert "\"cancelled\"" in (outcome.get("text")?.require(Str) ?? "")
+      assert jobs[1] == "cancel-written"
+      let pid_text = (dir / "grandchild.pid").read_text()?.trim()
+      assert !pid_text.is_empty()
+      let pid = pid_text as Int
+      var left = 0
+      var alive = true
+      while left < 100 {
+        match process.kill(pid, signal: "0") {
+          Ok(_) => { time.sleep(10ms); left += 1 }
+          Err(_) => { alive = false; break }
+        }
+      }
+      if alive {
+        let _ = process.kill(pid, signal: "KILL")
+      }
+      assert !alive
     }
   }
 }

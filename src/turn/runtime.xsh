@@ -7,6 +7,7 @@ use mcp.children
 use permission.rules as permission
 use provider.wire
 use session.store
+use tools.shell
 use turn.exec
 use turn.step
 
@@ -154,7 +155,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
             if tool_verdict == "ask" { runnable = {...effect, payload: effect.payload.set("decision", "deny").set("reason", "hook_ask")} }
           }
         }
-        let tool_outcome = exec.run_tool(runnable, host) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        let tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:)) ?? { |cause| return Err(TurnError.Tool(cause)) }
         let status = if tool_outcome.success { "completed" } else { "error" }
         emit(hooks, control, id, cmd.mode, {kind: "tool_end", call_id: call_id, name: name, status: status, text: tool_outcome.text})
         current = step.settle(current, effect.id, .Applied(tool_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }

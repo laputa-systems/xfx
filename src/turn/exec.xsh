@@ -87,7 +87,7 @@ pure payload_map(payload: Map[Any]) -> Map[Any] {
 }
 
 ## Perform one serialized tool effect using the existing tool and MCP implementations.
-export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.ToolOutcome, Error] {
+export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Cancel? = null) -> Result[step.ToolOutcome, Error] {
   let payload = effect.payload
   let call_id = payload.get("call_id")?.require(Str)?
   let name = payload.get("name")?.require(Str)?
@@ -113,7 +113,7 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
       }
     }
     let declared_rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
-    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules)?
+    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules, watch)?
     return Ok(step.ToolOutcome(arguments: parsed, ...outcome))
   }
   if kind == "mcp" and decision == "allow" {
@@ -127,7 +127,7 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }
   if kind == "shell" and decision == "allow" {
-    let call = shell.perform(call_id, name, arguments)?
+    let call = shell.perform(call_id, name, arguments, watch)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }

@@ -2,6 +2,7 @@ use bytes
 use json
 use net
 use process
+use time
 
 type ToolCall = {id: Str, name: Str, arguments: Str}
 
@@ -246,5 +247,83 @@ test worker_acp_writer_tools_permission_metadata_and_denial {
     }
     assert sessions == 1
     assert "\"kind\":\"turn_committed\"" in log_text
+  }
+}
+
+test worker_acp_cancel_kills_running_shell {
+  let root = fs.cwd()?.resolve()?
+  let runtime = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let work = home / "work"
+    let script = home / "tree.sh"
+    let listener = net.listen("127.0.0.1", 0)?
+    let port = listener.port
+    worker_setup(root, home, work, port, modules)
+    script.write(f"#!/bin/sh\n/bin/sh -c 'echo $$ > {home}/grandchild.pid; sleep 300' &\nsleep 300\n", mode: 0o700)
+    let outcomes = ["server", "client"] |> par-map(jobs: 2) { |job|
+      if job == "server" {
+        let first = listener.accept(timeout: 25s)?
+        let body = read_request(first)?
+        let calls = [ToolCall(id: "call-slow", name: "shell", arguments: f"{{\"action\":\"run\",\"command\":\"{script}\"}}")]
+        answer(first, tool_sse(calls, 3, 2)?)
+        "SERVER:" + body
+      } else {
+        let exec_script = f"cd '{work}' && exec env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{runtime}' '{root}/src/main.xsh' -- acp --provider omlx --model local-model"
+        let child = process.spawn_duplex(process.command_argv("/bin/sh", ["sh", "-c", exec_script]), 60s)?
+        var client = Client(child:, updates: [], permissions: [], responses: {}, next_id: 1)
+        let init = rpc(client, "initialize", {protocolVersion: 1, clientCapabilities: {}}, "allow")?
+        client = init.client
+        let created_call = rpc(client, "session/new", {cwd: f"{work}", mcpServers: []}, "allow")?
+        client = created_call.client
+        let id = created_call.result.get("sessionId")?.require(Str)?
+        let prompt_id = client.next_id
+        write_line(child, {jsonrpc: "2.0", id: prompt_id, method: "session/prompt", params: {sessionId: id, prompt: [{type: "text", text: "run slow"}]}})
+        var client2 = {...client, next_id: prompt_id + 1}
+        loop {
+          let message = read_one(child)?
+          let method = message.get("method") ?? null
+          if method != null {
+            let name = method.require(Str)?
+            if name == "session/request_permission" {
+              let id_value = message.get("id")?.require(Str)?
+              write_line(child, {jsonrpc: "2.0", id: id_value, result: {outcome: {outcome: "selected", optionId: "allow_once"}}})
+              break
+            }
+          }
+        }
+        var tries = 0
+        while tries < 400 {
+          break when (home / "grandchild.pid").exists() ?? false
+          time.sleep(10ms)
+          tries += 1
+        }
+        assert (home / "grandchild.pid").exists() ?? false
+        write_line(child, {jsonrpc: "2.0", method: "session/cancel", params: {sessionId: id}})
+        let done = await_response(client2, prompt_id, "allow")?
+        let response = done.responses.get(prompt_id)?.require(Map[Any])?
+        let result = response.get("result")?.require(Map[Any])?
+        assert result.get("stopReason")? == "cancelled"
+        child.close_stdin()
+        let status = wait child?
+        assert status.exited_with(0)
+        "CLIENT"
+      }
+    } |> collect()
+    assert "CLIENT" in outcomes
+    let pid_text = (home / "grandchild.pid").read_text()?.trim()
+    assert !pid_text.is_empty()
+    let pid = pid_text as Int
+    var left = 0
+    var alive = true
+    while left < 200 {
+      match process.kill(pid, signal: "0") {
+        Ok(_) => { time.sleep(10ms); left += 1 }
+        Err(_) => { alive = false; break }
+      }
+    }
+    if alive { let _ = process.kill(pid, signal: "KILL") }
+    assert !alive
   }
 }
