@@ -42,7 +42,8 @@ test editor_round_trip_writes_private_draft_and_removes_it {
   let draft_root = root / "drafts"
   draft_root.mkdir()
   let check = script(root, "edit.xsh", r"""
-case "$(stat -f %OLp "$1" 2>/dev/null || stat -c %a "$1")" in
+mode=$(stat -c %a "$1" 2>/dev/null) || mode=$(stat -f %OLp "$1")
+case "$mode" in
   600) ;;
   *) exit 1 ;;
 esac
