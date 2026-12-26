@@ -1,11 +1,11 @@
-##! Supervised XMCP stdio child transport with bounded process lifetime.
+##! Supervised XMCP stdio and Streamable HTTP child transport with bounded lifetime.
 
 use composition.trust
 use json
 use mcp.client
 
-## One configured child server command.
-export type Server = {name: Str, command: List[Str]}
+## One configured child server: a stdio command or a Streamable HTTP endpoint.
+export type Server = {name: Str, command: List[Str], url: Str, headers: Map[Str]}
 
 ## One exposed child tool.
 export type Tool = {name: Str, exposed: Str, schema: Map[Any]}
@@ -63,6 +63,34 @@ proc env_empty(raw: Map[Any], acp: Bool) {
   Ok(())
 }
 
+pure http_address(value: Any) -> Result[Str, Error] {
+  guard let address = value.require(Str) else { fail "invalid mcp url" }
+  fail "invalid mcp url" unless rx"^https://[^ ]+$".matches(address) or rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/[^ ]*$".matches(address)
+  Ok(address)
+}
+
+proc header_map(raw: Map[Any]) -> Result[Map[Str], Error] {
+  return Ok({}) when "headers" not in raw
+  let value = raw.get("headers") ?? null
+  return Ok({}) when value == null
+  let entries = value.require(Map[Any])?
+  var out: Map[Str] = {}
+  for {key, value: item} in entries {
+    guard let text = item.require(Str) else { fail "invalid mcp header value" }
+    out[key] = text
+  }
+  Ok(out)
+}
+
+proc server_entry(name: Str, raw: Map[Any]) -> Result[Server, Error] {
+  let has_command = "command" in raw and (raw.get("command") ?? null) != null
+  let has_url = "url" in raw and (raw.get("url") ?? null) != null
+  fail "invalid mcp server configuration" when has_command and has_url
+  fail "invalid mcp server configuration" unless has_command or has_url
+  return Ok(Server(name:, command: [], url: http_address(raw.get("url") ?? null)?, headers: header_map(raw)?)) when has_url
+  Ok(Server(name:, command: command_list(raw)?, url: "", headers: {}))
+}
+
 proc profile_servers(home: Path) -> Result[List[Server], Error] {
   let root = fs.open_root(home)?
   return Ok([]) unless root.exists(p"mcp.json")
@@ -81,7 +109,7 @@ proc profile_servers(home: Path) -> Result[List[Server], Error] {
     seen += [name]
     let raw = value.require(Map[Any])?
     env_empty(raw, false)
-    servers += [Server(name:, command: command_list(raw)?)]
+    servers += [server_entry(name, raw)?]
   }
   Ok(servers)
 }
@@ -105,7 +133,7 @@ proc project_servers(workspace: Str) -> Result[List[Server], Error] {
       let name = server_name(key)?
       let raw = value.require(Map[Any]) ?? { |_| return Err(error.failure(f"invalid .mcp.json server {name}")) }
       env_empty(raw, false)
-      yield Server(name:, command: command_list(raw)?)
+      yield server_entry(name, raw)?
     }
   }
   Ok(servers)
@@ -133,7 +161,7 @@ export proc configured(home: Path, workspace: Str) -> Result[List[Server], Error
   Ok(combined)
 }
 
-## Parse the ACP session mcpServers list, accepting stdio entries only.
+## Parse the ACP session mcpServers list: stdio commands and `type: "http"` entries.
 export proc from_acp(value: Any) -> Result[List[Server], Error] {
   let entries = value.require(List[Any])?
   var servers: List[Server] = []
@@ -143,10 +171,19 @@ export proc from_acp(value: Any) -> Result[List[Server], Error] {
     let name = server_name(raw.get("name") ?? null)?
     fail "duplicate mcp server" if name in seen
     seen += [name]
-    guard let command = raw.get("command") else { fail "invalid mcp command" }
-    fail "invalid mcp command" unless command is Str
     env_empty(raw, true)
-    servers += [Server(name:, command: command_list(raw)?)]
+    let kind = if "type" in raw { raw.get("type")?.require(Str) ?? "stdio" } else { "stdio" }
+    if kind == "http" or kind == "sse" {
+      guard let url_value = raw.get("url") else { fail "invalid mcp url" }
+      fail "invalid mcp url" unless url_value is Str
+      servers += [Server(name:, command: [], url: http_address(url_value)?, headers: header_map(raw)?)]
+    } else if kind == "stdio" {
+      guard let command = raw.get("command") else { fail "invalid mcp command" }
+      fail "invalid mcp command" unless command is Str
+      servers += [Server(name:, command: command_list(raw)?, url: "", headers: {})]
+    } else {
+      fail f"unsupported mcp server type: {kind}"
+    }
   }
   Ok(servers)
 }
@@ -157,9 +194,14 @@ export proc bounded(servers: List[Server], limit: Int) -> Result[Unit, Error] {
   Ok(())
 }
 
+proc open_connection(server: Server) -> Result[client.Connection, Error] {
+  let options = client.options("xfx", "0.0.21", quiet: 5s, longest: 60s, max_message: 1048576, headers: server.headers)
+  return client.connect(server.url, options) when !server.url.is_empty()
+  client.start(server.command, options)
+}
+
 proc start_server(server: Server) -> Result[Child, Error] {
-  let options = client.options("xfx", "0.0.21", quiet: 5s, longest: 60s, max_message: 1048576)
-  let connection = client.start(server.command, options)?
+  let connection = open_connection(server)?
   let listed = match client.tools(connection) {
     Ok(tools) => tools
     Err(problem) => {

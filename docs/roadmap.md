@@ -1,5 +1,7 @@
 # XFX roadmap
 
+2026-12-26 — **X4 composition: configured MCP Streamable HTTP servers.** `src/mcp/children.xsh` accepts `url` (plus optional `headers` map) entries alongside stdio commands in the profile `mcp.json`, the trusted project `.mcp.json` and the ACP `mcpServers` list (`type: "http"`/`"sse"` with `url`; stdio remains the default); a URL must be `https://` or loopback `http://127.0.0.1:<port>/...`, an entry with both `command` and `url` or neither is refused, and configured headers pass to the xmcp client only under its HTTPS-or-loopback rule. HTTP children go through the same `children.prepare`/`schemas`/`call`/`close` path (connection list, tool exposure and bounded child limit), closing via the xmcp session DELETE. Tests (`tests/mcp-http.xsh`): profile/project/ACP parsing and trust gating, ambiguous and insecure entries rejected, and an end-to-end call against a scripted loopback Streamable HTTP MCP fixture verifying the initialize → initialized → tools/list → tools/call → DELETE sequence, schema exposure and the configured header.
+
 ## Status
 
 **Owner scope amendment:** add X6, native Sign in with ChatGPT (subscription-funded direct Responses), and qualify Codex retirement through usr; Claude Code remains native. X6 is a separate new provider profile, not a change to accepted FX-parity denominators. See [X6](#x6--chatgpt-subscription-provider-and-codex-retirement-qualification-owner-direction). No live dispatch or route change authorized by this amendment.
