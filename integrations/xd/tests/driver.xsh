@@ -24,8 +24,15 @@ use xd.runtime as xdrt
 use xd_driver
 
 const SESSION = "11111111111111111111111111111111"
+const PROMPT_MARKER = "PROMPT-MARKER-8f31c2"
+const SYSTEM_MARKER = "SYSTEM-MARKER-5bd7e4"
+const URL_MARKER = "url-marker-91ac"
+const TOOL_MARKER = "TOOL-OUTPUT-MARKER-3e77a1"
+const ASSISTANT_MARKER = "ASSISTANT-MARKER-c4d9b0"
+const MAX_XD_VALUE = 2048
 const SCENARIOS = [
   "parity",
+  "parity_multi",
   "baseline",
   "crash_after_commit_provider",
   "crash_after_commit_tool",
@@ -37,11 +44,16 @@ const SCENARIOS = [
   "crash_after_finish",
   "unknown_before_call_provider",
   "unknown_before_call_tool",
+  "unknown_resolved_applied_provider",
+  "unknown_resolved_applied_tool",
   "repeatable_before_call_read",
   "permission_allow_after_restart",
   "permission_deny_after_restart",
   "permission_expired",
+  "permission_rejected_after_crash",
   "cancellation",
+  "content_absence",
+  "oversized_values",
 ]
 
 proc sse(rows: List[Any]) -> Result[Str, Error] {
@@ -122,6 +134,29 @@ proc shell_call() -> step.ToolCall {
   step.ToolCall(id: "call-2", name: "shell", arguments: "{\"action\":\"run\",\"command\":\"printf x >> count.txt\"}")
 }
 
+proc write_call() -> step.ToolCall {
+  step.ToolCall(id: "call-3", name: "write_file", arguments: json.encode({path: "out.txt", content: "written multi"})?)
+}
+
+proc big_shell_command(letter: Str) -> Str {
+  f"printf '%024000d' 0 | tr '0' '{letter}'; printf '%024000d' 0 | tr '0' '{letter}' >&2"
+}
+
+proc big_shell_call(id: Str, letter: Str) -> step.ToolCall {
+  step.ToolCall(id:, name: "shell", arguments: json.encode({action: "run", command: big_shell_command(letter)})?)
+}
+
+proc responses_parity_multi() -> Result[List[Str], Error] {
+  let tool = tool_sse([read_call(), write_call(), shell_call()])?
+  let final = final_sse("multi done", 20, 5)?
+  Ok([tool, final, tool, final, tool, final])
+}
+
+proc responses_oversized() -> Result[List[Str], Error] {
+  let text = "Z".repeat(70000)?
+  Ok([tool_sse([big_shell_call("call-big-1", "A"), big_shell_call("call-big-2", "B")])?, final_sse(text, 12, 3)?])
+}
+
 proc responses_read_shell() -> Result[List[Str], Error> {
   Ok([tool_sse([read_call(), shell_call()])?, final_sse("read and ran", 12, 3)?])
 }
@@ -138,17 +173,22 @@ proc responses_parity() -> Result[List[Str], Error> {
 
 proc scenario_responses(name: Str) -> Result[List[Str], Error] {
   if name == "parity" { return responses_parity() }
+  if name == "parity_multi" { return responses_parity_multi() }
   if name == "baseline" or name == "crash_after_commit_provider" or name == "crash_after_commit_tool"
     or name == "crash_after_call_provider" or name == "crash_after_call_read" or name == "crash_after_call_tool"
     or name == "crash_after_settle" or name == "crash_reconcile" or name == "crash_after_finish"
     or name == "unknown_before_call_provider" or name == "unknown_before_call_tool"
-    or name == "repeatable_before_call_read" {
+    or name == "unknown_resolved_applied_tool" or name == "repeatable_before_call_read" {
     return responses_read_shell()
   }
+  if name == "unknown_resolved_applied_provider" { return Ok([]) }
   if name == "permission_allow_after_restart" { return responses_permission("approved reply") }
   if name == "permission_deny_after_restart" { return responses_permission("denied reply") }
   if name == "permission_expired" { return responses_permission("expired reply") }
+  if name == "permission_rejected_after_crash" { return Ok([tool_sse([shell_call()])?]) }
   if name == "cancellation" { return Ok([tool_sse([read_call()])?]) }
+  if name == "content_absence" { return Ok([tool_sse([read_call()])?, final_sse(ASSISTANT_MARKER, 12, 3)?]) }
+  if name == "oversized_values" { return responses_oversized() }
   fail f"unknown scenario {name}"
 }
 
@@ -158,7 +198,7 @@ proc read_shell_input(port: Int, work: Path, home: Path) -> Result[xd_driver.Tur
   let host = children.prepare([], 8)?
   let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
   children.close(host)
-  Ok(xd_driver.turn_input(SESSION, "read and run", home, config))
+  Ok(xd_driver.turn_input(SESSION, "read and run", home, config)?)
 }
 
 proc read_ask_input(port: Int, work: Path, home: Path, prompt: Str) -> Result[xd_driver.TurnInput, Error] {
@@ -167,7 +207,68 @@ proc read_ask_input(port: Int, work: Path, home: Path, prompt: Str) -> Result[xd
   let host = children.prepare([], 8)?
   let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
   children.close(host)
-  Ok(xd_driver.turn_input(SESSION, prompt, home, config))
+  Ok(xd_driver.turn_input(SESSION, prompt, home, config)?)
+}
+
+proc shell_ask_input(port: Int, work: Path, home: Path, prompt: Str) -> Result[xd_driver.TurnInput, Error] {
+  let policy: Map[Any] = {shell: "ask", "*": "deny"}
+  let ask = make_ask(port, f"{work}", home, policy, ["shell"], 4, prompt)?
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  Ok(xd_driver.turn_input(SESSION, prompt, home, config)?)
+}
+
+proc marked_input(port: Int, work: Path, home: Path) -> Result[xd_driver.TurnInput, Error] {
+  let policy: Map[Any] = {read: "allow", "*": "deny"}
+  let rules = permission.decode(policy.get("read") ?? "deny")
+  let url = f"http://127.0.0.1:{port}/v1/{URL_MARKER}"
+  let ask = identity.Ask(home:, provider: "omlx", route: identity.Local, url:, model: "local-model", effort: identity.Low,
+    prompt: PROMPT_MARKER, mode: identity.Acp, resume: SESSION, save: false, steps: 4, timeout: 10s, timeout_ms: 10000,
+    rules:, policy:, workspace: f"{work}", mcp_limit: 8, system: SYSTEM_MARKER, tools: ["read_file"])
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  Ok(xd_driver.turn_input(SESSION, PROMPT_MARKER, home, config)?)
+}
+
+proc multi_input(port: Int, work: Path, home: Path) -> Result[xd_driver.TurnInput, Error] {
+  let policy: Map[Any] = {read: "allow", edit: "allow", shell: "deny", "*": "deny"}
+  let ask = make_ask(port, f"{work}", home, policy, ["read_file", "write_file", "shell"], 4, "multi turn")?
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  Ok(xd_driver.turn_input(SESSION, "multi turn", home, config)?)
+}
+
+proc xd_texts(owner: xdrt.Owner, name: Str) -> Result[List[Str], Error] {
+  let row = task_row(owner, name)?
+  var texts: List[Str] = [row.input]
+  if let checkpoint_text = row.checkpoint { texts = [@texts, checkpoint_text] }
+  if let value = row.value { texts = [@texts, value] }
+  for effect in xdrt.effects(owner.db, name) {
+    texts = [@texts, effect.operation, effect.payload]
+    if let result = effect.result { texts = [@texts, result] }
+    if let note = effect.note { texts = [@texts, note] }
+  }
+  texts
+}
+
+proc max_bytes_of(values: List[Str]) -> Int {
+  var largest = 0
+  for value in values {
+    let size = bytes.from_text(value).len()
+    if size > largest { largest = size }
+  }
+  largest
+}
+
+proc assert_absent(values: List[Str], markers: List[Str], label: Str) {
+  for value in values {
+    for marker in markers {
+      assert !(marker in value), f"{label} leaked {marker}"
+    }
+  }
 }
 
 proc crash_options(point: xd_driver.CrashPoint, operation: Str?) -> xd_driver.Options {
@@ -296,7 +397,7 @@ proc scenario_parity(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
   let home_x = dir / "xd"
   home_x.mkdir()
   let owner = xdrt.open(dir / "parity.xd", xd_driver.kinds())?
-  let input = xd_driver.turn_input(SESSION, "read note", home_x, config)
+  let input = xd_driver.turn_input(SESSION, "read note", home_x, config)?
   let child = model.Child(name: "turn", kind: xd_driver.KIND, version: xd_driver.VERSION, input: input)
   assert xdrt.submit(owner.db, child, time.now())? == xdrt.Admitted
   let report = xd_driver.drive(owner, "turn", xd_driver.options())?
@@ -508,8 +609,236 @@ proc scenario_cancellation(port: Int, dir: Path, work: Path) -> Result[Str, Erro
   Ok("")
 }
 
+proc scenario_parity_multi(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home_j = dir / "journal"
+  home_j.mkdir()
+  let policy: Map[Any] = {read: "allow", edit: "allow", shell: "deny", "*": "deny"}
+  let ask = make_ask(port, f"{work}", home_j, policy, ["read_file", "write_file", "shell"], 4, "multi turn")?
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  let control = dir / "control"
+  control.mkdir()
+  let store_j = journal.begin(home_j, f"{work}", SESSION, ask.provider, ask.model, false)?
+  let outcome_j = xfxr.session_turn(ask, xfxr.cli_hooks(), [], control, null)?
+  let history_j = journal.history(store_j)?
+  let home_c = dir / "compact"
+  home_c.mkdir()
+  let outcome_c = drive_compact(home_c, config, "multi turn")?
+  let committed_c = checkpoint.load(home_c, SESSION, false)?
+  let home_x = dir / "xd"
+  home_x.mkdir()
+  let owner = xdrt.open(dir / "multi.xd", xd_driver.kinds())?
+  let input = multi_input(port, work, home_x)?
+  let child = model.Child(name: "turn", kind: xd_driver.KIND, version: xd_driver.VERSION, input: input)
+  assert xdrt.submit(owner.db, child, time.now())? == xdrt.Admitted
+  let report = xd_driver.drive(owner, "turn", xd_driver.options())?
+  xdrt.close(owner)?
+  let committed_x = checkpoint.load(home_x, SESSION, false)?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let map_j = json.encode(outcome_map(outcome_j))?
+  let map_c = json.encode(json.decode(json.encode(outcome_c)?)?)?
+  let map_x = json.encode(report.outcome)?
+  assert map_j == map_c, f"multi runtime and compact outcomes differ:\n{map_j}\n!=\n{map_c}"
+  assert map_j == map_x, f"multi runtime and xd outcomes differ:\n{map_j}\n!=\n{map_x}"
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("text")? == "multi done"
+  let history_text = json.encode(history_j)?
+  assert "tool_permission_denied" in history_text
+  assert "note body" in history_text
+  assert json.encode(history_j)? == json.encode(committed_c.committed)?
+  assert json.encode(history_j)? == json.encode(committed_x.committed)?
+  assert history_j.len() == 6
+  assert (work / "out.txt").read_text()? == "written multi"
+  assert json.encode(committed_c.checkpoint)? == json.encode(committed_x.checkpoint)?
+  let cp_c = (home_c / f"sessions/v2/{SESSION}/checkpoint.json").read_text()?
+  let cp_x = (home_x / f"sessions/v2/{SESSION}/checkpoint.json").read_text()?
+  assert cp_c == cp_x
+  assert transcript_names(home_c)? == transcript_names(home_x)?
+  assert committed_x.checkpoint.pending == "none"
+  Ok("")
+}
+
+proc scenario_content_absence(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  (work / "note.txt").write(f"{TOOL_MARKER}\n")
+  let home = dir / "home"
+  home.mkdir()
+  let input = marked_input(port, work, home)?
+  let owner = fresh_owner(dir / "turn.xd", input)?
+  let report = xd_driver.drive(owner, "turn", xd_driver.options())?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("text")? == ASSISTANT_MARKER
+  let saved = checkpoint.load(home, SESSION, false)?
+  let history = json.encode(saved.committed)?
+  assert PROMPT_MARKER in history and TOOL_MARKER in history and ASSISTANT_MARKER in history
+  let session_dir = home / f"sessions/v2/{SESSION}"
+  let request_text = (session_dir / "request.json").read_text()?
+  assert PROMPT_MARKER in request_text and SYSTEM_MARKER in request_text and URL_MARKER in request_text
+  let outcome_text = (session_dir / "outcome.json").read_text()?
+  assert ASSISTANT_MARKER in outcome_text
+  let texts = xd_texts(owner, "turn")?
+  assert_absent(texts, [PROMPT_MARKER, SYSTEM_MARKER, URL_MARKER, TOOL_MARKER, ASSISTANT_MARKER], "xd store")
+  assert !has_secret(texts.join("\n"))
+  let input_fields = json.decode(task_row(owner, "turn")?.input)?.require(Map[Any])?
+  assert input_fields.get("v")? == 1 and input_fields.get("session")? == SESSION
+  let largest = max_bytes_of(texts)
+  assert largest < MAX_XD_VALUE, f"xd value {largest} bytes"
+  xdrt.close(owner)?
+  Ok("")
+}
+
+proc scenario_oversized(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input = read_shell_input(port, work, home)?
+  let owner = fresh_owner(dir / "turn.xd", input)?
+  let report = xd_driver.drive(owner, "turn", xd_driver.options())?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let outcome = report.outcome.require(Map[Any])?
+  let text = outcome.get("text")?.require(Str)?
+  assert text.byte_len() == 70000
+  let calls = outcome.get("calls")?.require(List[Any])?
+  assert calls.len() == 2
+  var total = 0
+  for entry in calls {
+    let fields = entry.require(Map[Any])?
+    let result = fields.get("result")?.require(Map[Any])?
+    let result_text = result.get("text")?.require(Str)?
+    total += result_text.byte_len()
+  }
+  assert total > 65536, f"tool output total {total}"
+  let saved = checkpoint.load(home, SESSION, false)?
+  assert saved.checkpoint.pending == "none" and saved.committed.len() == 5
+  let committed_text = json.encode(saved.committed)?
+  assert committed_text.byte_len() > 65536
+  let outcome_record = (home / f"sessions/v2/{SESSION}/outcome.json").read_text()?
+  assert outcome_record.byte_len() > 65536
+  let texts = xd_texts(owner, "turn")?
+  let largest = max_bytes_of(texts)
+  assert largest < MAX_XD_VALUE, f"xd value {largest} bytes"
+  let row = task_row(owner, "turn")?
+  let value_text = row.value ?? ""
+  assert "\"kind\":\"outcome\"" in value_text
+  for effect in xdrt.effects(owner.db, "turn") {
+    assert effect.payload.byte_len() < MAX_XD_VALUE
+    if let result = effect.result { assert result.byte_len() < MAX_XD_VALUE }
+  }
+  xdrt.close(owner)?
+  Ok("")
+}
+
+proc scenario_unknown_applied_provider(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input = read_shell_input(port, work, home)?
+  let store_path = dir / "turn.xd"
+  let owner = fresh_owner(store_path, input)?
+  let crashed = xd_driver.drive(owner, "turn", crash_options(.BeforeCall, "provider.submit"))?
+  assert crashed.status == xd_driver.Crashed and crashed.point == xd_driver.BeforeCall
+  let reopened = reopen_owner(store_path)?
+  let idle = xd_driver.drive(reopened, "turn", xd_driver.options())?
+  assert idle.status == xd_driver.Idle
+  let open = xdrt.unresolved(reopened.db)?
+  assert open.len() == 1
+  let reply = step.Reply(text: "applied reply", calls: [], inputs: 10, outputs: 4, accounted: true, limited: false)
+  xdrt.resolve(reopened.db, "turn", open[0].number, model.Applied(reply), time.now())?
+  let report = xd_driver.drive(reopened, "turn", xd_driver.options())?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("stop")? == "end_turn" and outcome.get("text")? == "applied reply"
+  assert outcome.get("inputs")? == 10 and outcome.get("outputs")? == 4
+  assert outcome.get("steps")? == 0 and outcome.get("session")? == SESSION and outcome.get("calls")? == []
+  let saved = checkpoint.load(home, SESSION, false)?
+  assert saved.checkpoint.pending == "none" and saved.committed.len() == 2
+  assert "applied reply" in (json.encode(saved.committed)?)
+  xdrt.close(reopened)?
+  Ok("")
+}
+
+proc scenario_unknown_applied_tool(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input = read_shell_input(port, work, home)?
+  let store_path = dir / "turn.xd"
+  let owner = fresh_owner(store_path, input)?
+  let crashed = xd_driver.drive(owner, "turn", crash_options(.BeforeCall, "tool.shell"))?
+  assert crashed.status == xd_driver.Crashed and crashed.point == xd_driver.BeforeCall
+  let reopened = reopen_owner(store_path)?
+  let idle = xd_driver.drive(reopened, "turn", xd_driver.options())?
+  assert idle.status == xd_driver.Idle
+  let open = xdrt.unresolved(reopened.db)?
+  assert open.len() == 1
+  assert !((work / "count.txt").exists() ?? false)
+  let arguments: Map[Any] = {action: "run", command: "printf x >> count.txt"}
+  let applied = step.ToolOutcome(arguments:, success: true, text: "applied shell output")
+  xdrt.resolve(reopened.db, "turn", open[0].number, model.Applied(applied), time.now())?
+  let report = xd_driver.drive(reopened, "turn", xd_driver.options())?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("stop")? == "end_turn" and outcome.get("text")? == "read and ran"
+  assert outcome.get("inputs")? == 12 and outcome.get("outputs")? == 3
+  assert outcome.get("steps")? == 1 and outcome.get("session")? == SESSION
+  assert !((work / "count.txt").exists() ?? false)
+  let saved = checkpoint.load(home, SESSION, false)?
+  assert saved.checkpoint.pending == "none" and saved.committed.len() == 5
+  assert "applied shell output" in (json.encode(saved.committed)?)
+  xdrt.close(reopened)?
+  Ok("")
+}
+
+proc scenario_rejected_waiting_permission(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input = shell_ask_input(port, work, home, "reject shell")?
+  let store_path = dir / "turn.xd"
+  let owner = fresh_owner(store_path, input)?
+  let crashed = xd_driver.drive(owner, "turn", crash_options(.AwaitCommit, null))?
+  assert crashed.status == xd_driver.Crashed and crashed.point == xd_driver.AwaitCommit
+  let reopened = reopen_owner(store_path)?
+  let idle = xd_driver.drive(reopened, "turn", {...xd_driver.options(), stop_on_idle: true})?
+  assert idle.status == xd_driver.Idle and idle.due != null
+  let key = check_ref_field(reopened, "turn", "permission_key")?
+  let delivered = xdrt.signal(reopened.db, "turn", key, "allow", time.now())?
+  assert delivered == xdrt.Delivered
+  let crashed2 = xd_driver.drive(reopened, "turn", crash_options(.PerformCommit, "tool.shell"))?
+  assert crashed2.status == xd_driver.Crashed and crashed2.point == xd_driver.PerformCommit
+  let starter = reopen_owner(store_path)?
+  match xdrt.next(starter, time.now())? {
+    xdrt.Perform(_) => ()
+    else => fail "expected an xd Perform turn"
+  }
+  xdrt.close(starter)?
+  var current = reopen_owner(store_path)?
+  var probes = 0
+  while probes < xdrt.PROBES {
+    let crashed3 = xd_driver.drive(current, "turn", crash_options(.Reconcile, "tool.shell"))?
+    assert crashed3.status == xd_driver.Crashed and crashed3.point == xd_driver.Reconcile
+    probes += 1
+    current = reopen_owner(store_path)?
+  }
+  let unknown_idle = xd_driver.drive(current, "turn", {...xd_driver.options(), stop_on_idle: true})?
+  assert unknown_idle.status == xd_driver.Idle
+  assert !((work / "count.txt").exists() ?? false)
+  let open = xdrt.unresolved(current.db)?
+  assert open.len() == 1
+  xdrt.resolve(current.db, "turn", open[0].number, model.Rejected("fixture: rejected after crash"), time.now())?
+  let report = xd_driver.drive(current, "turn", xd_driver.options())?
+  assert report.status == xd_driver.Done and report.verdict == model.Failed
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("stop")? == "refused" and outcome.get("text")? == ""
+  assert outcome.get("session")? == SESSION
+  let final_row = task_row(current, "turn")?
+  assert final_row.phase == .Done and final_row.verdict == model.Failed
+  let saved = checkpoint.load(home, SESSION, false)?
+  assert saved.checkpoint.pending == "none" and saved.committed.is_empty()
+  xdrt.close(current)?
+  Ok("")
+}
+
 proc run_scenario(name: Str, port: Int, dir: Path, work: Path, expected_outcome: Str, expected_history: Str) -> Result[Str, Error] {
   if name == "parity" { return scenario_parity(port, dir, work) }
+  if name == "parity_multi" { return scenario_parity_multi(port, dir, work) }
   if name == "baseline" { return scenario_baseline(port, dir, work) }
   if name == "crash_after_commit_provider" { return scenario_crash(port, dir, work, expected_outcome, expected_history, .PerformCommit, "provider.submit") }
   if name == "crash_after_commit_tool" { return scenario_crash(port, dir, work, expected_outcome, expected_history, .PerformCommit, "tool.shell") }
@@ -521,11 +850,16 @@ proc run_scenario(name: Str, port: Int, dir: Path, work: Path, expected_outcome:
   if name == "crash_reconcile" { return scenario_reconcile_crash(port, dir, work, expected_outcome, expected_history) }
   if name == "unknown_before_call_provider" { return scenario_unknown(port, dir, work, expected_outcome, expected_history, "provider.submit") }
   if name == "unknown_before_call_tool" { return scenario_unknown(port, dir, work, expected_outcome, expected_history, "tool.shell") }
+  if name == "unknown_resolved_applied_provider" { return scenario_unknown_applied_provider(port, dir, work) }
+  if name == "unknown_resolved_applied_tool" { return scenario_unknown_applied_tool(port, dir, work) }
   if name == "repeatable_before_call_read" { return scenario_crash(port, dir, work, expected_outcome, expected_history, .BeforeCall, "tool.read_file") }
   if name == "permission_allow_after_restart" { return scenario_permission_allow(port, dir, work) }
   if name == "permission_deny_after_restart" { return scenario_permission_deny(port, dir, work) }
   if name == "permission_expired" { return scenario_permission_expired(port, dir, work) }
+  if name == "permission_rejected_after_crash" { return scenario_rejected_waiting_permission(port, dir, work) }
   if name == "cancellation" { return scenario_cancellation(port, dir, work) }
+  if name == "content_absence" { return scenario_content_absence(port, dir, work) }
+  if name == "oversized_values" { return scenario_oversized(port, dir, work) }
   fail f"unknown scenario {name}"
 }
 
