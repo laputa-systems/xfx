@@ -1,5 +1,6 @@
 ##! Effect executors for the serializable turn reducer.
 
+use composition.toolbox
 use config.identity
 use mcp.children
 use permission.rules as permission
@@ -101,6 +102,19 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
     let call = read.perform(call_id, name, arguments, rules)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
+  }
+  if kind == "toolbox" and decision == "allow" {
+    let policy = (payload.get("policy") ?? null).require(Map[Any]) ?? {}
+    let nested_tools = collect {
+      if let Ok(items) = (payload.get("tools") ?? []).require(List[Any]) {
+        for item in items {
+          if let Ok(found) = item.require(Str) { yield found }
+        }
+      }
+    }
+    let declared_rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
+    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules)?
+    return Ok(step.ToolOutcome(arguments: parsed, ...outcome))
   }
   if kind == "mcp" and decision == "allow" {
     let result = children.call(host, name, parsed)?

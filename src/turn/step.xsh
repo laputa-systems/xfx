@@ -124,11 +124,11 @@ pure read_candidate(fields: Map[Any]) -> Str? {
 }
 
 ## Convert a validated Ask into the serializable config identity.
-export proc config_of(cmd: identity.Ask, session: Str, workspace: Str, schemas: List[Any]) -> Result[Config, Error] {
+export proc config_of(cmd: identity.Ask, session: Str, workspace: Str, schemas: List[Any], system: Str) -> Result[Config, Error] {
   Ok(Config(
     session:, workspace:, provider: cmd.provider, route: identity.route_name(cmd.route), url: cmd.url, model: cmd.model,
     effort: identity.effort_name(cmd.effort), timeout_ms: cmd.timeout_ms, steps: cmd.steps,
-    interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system: cmd.system, tools: cmd.tools, policy: cmd.policy, rules: cmd.rules,
+    interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system:, tools: cmd.tools, policy: cmd.policy, rules: cmd.rules,
     extra_tools: schemas,
   ))
 }
@@ -267,6 +267,7 @@ pure permission_key(kind: Str, name: Str) -> Str {
   return "read" when kind == "read"
   return "edit" when kind == "edit"
   return "shell" when kind == "shell"
+  return "toolbox" when kind == "toolbox"
   name
 }
 
@@ -281,6 +282,7 @@ pure tool_class(config: Config, name: Str) -> Str {
   return "read" when name == "read_file" and name in config.tools
   return "edit" when (name == "write_file" or name == "edit_file") and name in config.tools
   return "shell" when name == "shell" and name in config.tools
+  return "toolbox" when name == "toolbox" and name in config.tools
   return "mcp" when name in mcp_names(config.extra_tools)
   "unknown"
 }
@@ -290,7 +292,7 @@ pure permission_fields(kind: Str, parsed: ParsedArgs) -> Map[Any] {
     if let candidate = read_candidate(parsed.map) { return {path: candidate} }
     return {}
   }
-  if kind == "shell" {
+  if kind == "shell" or kind == "toolbox" {
     return parsed.map when parsed.valid_json and parsed.is_object
     return {}
   }
@@ -353,7 +355,7 @@ pure read_scope(config: Config, decision: Str, candidate: Str?) -> permission.Sc
 
 proc tool_effect(state: State, call: ToolCall, kind: Str, decision: Str, reason: Str, parsed: ParsedArgs, candidate: Str?) -> Result[Effect, Error] {
   let replay: Replay = if decision != "allow" or kind == "read" { Repeatable } else { Once }
-  let payload: Map[Any] = {
+  var payload: Map[Any] = {
     call_id: call.id,
     name: call.name,
     arguments: call.arguments,
@@ -364,6 +366,10 @@ proc tool_effect(state: State, call: ToolCall, kind: Str, decision: Str, reason:
     parsed: parsed.map,
     parsed_valid: parsed.valid_json and parsed.is_object,
     rules: read_scope(state.config, decision, candidate),
+  }
+  if kind == "toolbox" {
+    payload["policy"] = state.config.policy
+    payload["tools"] = state.config.tools
   }
   effect(state.config.session, f"tool:{call.id}", f"tool.{call.name}", replay, payload)
 }

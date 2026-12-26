@@ -1,4 +1,5 @@
 ##! Loopback transports and route-specific request framing.
+use composition.toolbox
 use config.identity
 use json
 use provider.wire
@@ -118,6 +119,8 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
       tools += [edit.edit_schema()]
     } else if name == "shell" {
       tools += [shell.schema()]
+    } else if name == "toolbox" {
+      tools += [toolbox.schema()]
     }
   }
   for extra in extra_tools { tools += [extra] }

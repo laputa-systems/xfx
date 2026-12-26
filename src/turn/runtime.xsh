@@ -1,6 +1,7 @@
 ##! One submission and effect loop for every presentation.
 
 use composition.hooks as pre_hooks
+use composition.toolbox
 use config.identity
 use mcp.children
 use permission.rules as permission
@@ -71,7 +72,9 @@ proc convert_outcome(value: step.Outcome) -> Outcome {
 proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
-  let config = step.config_of(cmd, id, workspace, children.schemas(host)) ?? { |cause| return Err(TurnError.Config(cause)) }
+  let menu = toolbox.system_text(host, cmd.policy, cmd.tools)
+  let system = if menu.is_empty() { cmd.system } else if cmd.system.is_empty() { menu } else { f"{cmd.system}\n{menu}" }
+  let config = step.config_of(cmd, id, workspace, children.schemas(host), system) ?? { |cause| return Err(TurnError.Config(cause)) }
   var history: List[Any] = []
   if state != null {
     history = store.history(state) ?? { |cause| return Err(TurnError.Session(cause)) }

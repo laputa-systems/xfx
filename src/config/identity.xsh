@@ -246,7 +246,7 @@ proc mcp_limit_of(raw: Map[Any]) -> Result[Int, Error] {
 }
 
 proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
-  let known = ["read_file", "write_file", "edit_file", "shell"]
+  let known = ["read_file", "write_file", "edit_file", "shell", "toolbox"]
   return Ok(["read_file"]) when "tools" not in raw
   let value = raw.get("tools") ?? null
   var items: List[Any] = []
