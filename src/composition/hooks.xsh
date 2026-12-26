@@ -1,4 +1,5 @@
-##! PreToolUse command hooks from the FX-compatible hook files, under explicit approval.
+##! Command hooks from the FX-compatible hook files, under explicit approval: PreToolUse decides a tool call; PostToolUse,
+##! UserPromptSubmit, SessionStart and Stop run around a turn.
 
 use bytes
 use composition.environment
@@ -17,15 +18,18 @@ const MAX_TIMEOUT_MS = 600000
 const STDOUT_LIMIT = 1048576
 const GROUP_OR_OTHER_WRITE = 0o022
 const EVENT_NAME = "PreToolUse"
+# Hook events read from hooks.json. PreToolUse can allow, ask or deny a tool call; the others run for their side
+# effects and may block (exit 2 or {"decision": "block", "reason": "..."}).
+const EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop"]
 
 ## The decision one hook batch gives for a tool call.
 export enum Outcome { Proceed, Allow, Ask(Str), Deny(Str) }
 
-type Handler = {id: Str, matcher: Str, kind: Str, command: Str, argv: List[Str], timeout_ms: Int, on_failure: Str, hash: Str}
+type Handler = {event: Str, id: Str, matcher: Str, kind: Str, command: Str, argv: List[Str], timeout_ms: Int, on_failure: Str, hash: Str}
 
 type HookFile = {path: Str, layer: Str, workspace: Str?, hooks: List[Handler]}
 
-type Hook = {id: Str, matcher: Str, kind: Str, command: Str, argv: List[Str], timeout_ms: Int, on_failure: Str}
+type Hook = {event: Str, id: Str, matcher: Str, kind: Str, command: Str, argv: List[Str], timeout_ms: Int, on_failure: Str}
 
 type Approvals = {approved: List[Map[Any]], disabled: List[Map[Any]]}
 
@@ -85,7 +89,7 @@ proc timeout_of(raw: Map[Any], where: Str) -> Result[Int, Error] {
   Ok(if scaled > MAX_TIMEOUT_MS { MAX_TIMEOUT_MS } else { scaled })
 }
 
-proc handler_of(raw: Map[Any], where: Str) -> Result[Handler, Error] {
+proc handler_of(raw: Map[Any], where: Str, event: Str) -> Result[Handler, Error] {
   let kind = text_of(raw.get("type") ?? null) ?? ""
   fail f"{where}: type must be \"command\"" unless kind == "command"
   let command_value = raw.get("command") ?? null
@@ -120,17 +124,14 @@ proc handler_of(raw: Map[Any], where: Str) -> Result[Handler, Error] {
   let matcher = text_of(raw.get("matcher") ?? null) ?? ""
   fail f"{where}: matcher too long" when matcher.byte_len() > MAX_MATCHER
   let payload = if command_kind == "shell" { command_text } else { argv.join("\u{0}") }
-  let digest = hash.sha256(bytes.from_text(f"{EVENT_NAME}\u{0}{matcher}\u{0}{command_kind}\u{0}{payload}\u{0}{timeout_ms}\u{0}{on_failure}")).hex()
+  let digest = hash.sha256(bytes.from_text(f"{event}\u{0}{matcher}\u{0}{command_kind}\u{0}{payload}\u{0}{timeout_ms}\u{0}{on_failure}")).hex()
   var id = text_of(raw.get("id") ?? null) ?? ""
   if id.is_empty() { id = digest[0..12] }
   fail f"{where}: hook id too long" when id.byte_len() > MAX_HOOK_ID
-  Ok(Handler(id:, matcher:, kind: command_kind, command: command_text, argv:, timeout_ms:, on_failure:, hash: digest))
+  Ok(Handler(event:, id:, matcher:, kind: command_kind, command: command_text, argv:, timeout_ms:, on_failure:, hash: digest))
 }
 
-proc parse_events(hooks_value: Any, where: Str) -> List[Handler] {
-  guard let events = hooks_value.require(Map[Any]) ?? null else { return [] }
-  let event_value = events.get(EVENT_NAME) ?? null
-  return [] when event_value == null
+proc parse_event(event: Str, event_value: Any, where: Str) -> List[Handler] {
   guard let groups = event_value.require(List[Any]) ?? null else { return [] }
   let handlers = collect {
     var seen_hooks = 0
@@ -148,13 +149,25 @@ proc parse_events(hooks_value: Any, where: Str) -> List[Handler] {
         if let Ok(handler_fields) = raw_hook.require(Map[Any]) {
           var merged = handler_fields
           if !("matcher" in merged) { merged["matcher"] = matcher }
-          if let Ok(handler) = handler_of(merged, f"{where}.{EVENT_NAME}[{group_index}]") {
+          if let Ok(handler) = handler_of(merged, f"{where}.{event}[{group_index}]", event) {
             seen_hooks += 1
             yield handler
           }
         }
       }
       group_index += 1
+    }
+  }
+  handlers
+}
+
+proc parse_events(hooks_value: Any, where: Str) -> List[Handler] {
+  guard let events = hooks_value.require(Map[Any]) ?? null else { return [] }
+  let handlers = collect {
+    for event in EVENTS {
+      let event_value = events.get(event) ?? null
+      continue when event_value == null
+      for handler in parse_event(event, event_value, where) { yield handler }
     }
   }
   handlers
@@ -276,7 +289,7 @@ proc runnable_hooks(home: Path, workspace: Str) -> List[Hook] {
       continue unless file_approved(file, approvals)
       for handler in file.hooks {
         continue when hook_disabled(handler, approvals, workspace)
-        yield Hook(id: handler.id, matcher: handler.matcher, kind: handler.kind, command: handler.command, argv: handler.argv, timeout_ms: handler.timeout_ms, on_failure: handler.on_failure)
+        yield Hook(event: handler.event, id: handler.id, matcher: handler.matcher, kind: handler.kind, command: handler.command, argv: handler.argv, timeout_ms: handler.timeout_ms, on_failure: handler.on_failure)
       }
     }
   }
@@ -289,21 +302,21 @@ pure surface_of(mode: Str) -> Str {
 }
 
 proc build_input(mode: Str, workspace: Str, session: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Str {
-  surface_of(mode) |> hook_input(_, session, workspace, tool_name, tool_input, tool_use_id)
+  let fields: Map[Any] = {tool_name: tool_name, tool_input: tool_input, tool_use_id: tool_use_id}
+  surface_of(mode) |> event_input(EVENT_NAME, _, session, workspace, fields)
 }
 
-proc hook_input(surface: Str, session: Str, workspace: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Str {
-  let row: Map[Any] = {
+# The JSON one hook process reads on stdin: the common fields, the event name, and the event's own fields.
+proc event_input(event: Str, surface: Str, session: Str, workspace: Str, fields: Map[Any]) -> Str {
+  var row: Map[Any] = {
     session_id: session,
     transcript_path: null,
     cwd: workspace,
     permission_mode: "auto",
-    hook_event_name: EVENT_NAME,
+    hook_event_name: event,
     fx_surface: surface,
-    tool_name: tool_name,
-    tool_input: tool_input,
-    tool_use_id: tool_use_id,
   }
+  for {key, value} in fields { row[key] = value }
   json.encode(row) ?? "{}"
 }
 
@@ -314,7 +327,7 @@ proc first_line(text: Str) -> Str {
   line.trim()
 }
 
-proc output_decision(stdout: Bytes, stderr: Bytes, exit_code: Int, on_failure: Str) -> Outcome {
+proc output_decision(stdout: Bytes, stderr: Bytes, exit_code: Int, on_failure: Str, event: Str) -> Outcome {
   if exit_code == 2 {
     let reason = first_line(stderr.utf8() ?? "")
     return Deny(if reason.is_empty() { "blocked by a hook" } else { reason })
@@ -323,11 +336,17 @@ proc output_decision(stdout: Bytes, stderr: Bytes, exit_code: Int, on_failure: S
     let out = (stdout.utf8() ?? "").trim()
     if out.starts_with("{") and out.ends_with("}") {
       if let Ok(decoded) = json.decode(out) {
-        if let Ok(fields) = decoded.require(Map[Any]) {
-          let specific = fields.get("hookSpecificOutput") ?? null
+        if let Ok(reply) = decoded.require(Map[Any]) {
+          if event != EVENT_NAME {
+            let verdict = text_of(reply.get("decision") ?? null) ?? ""
+            let why = text_of(reply.get("reason") ?? null) ?? ""
+            return Proceed when verdict != "block"
+            return Deny(if why.is_empty() { "blocked by a hook" } else { why })
+          }
+          let specific = reply.get("hookSpecificOutput") ?? null
           if let Ok(inner) = specific.require(Map[Any]) {
-            let event = text_of(inner.get("hookEventName") ?? null) ?? ""
-            if event.is_empty() or event == EVENT_NAME {
+            let inner_event = text_of(inner.get("hookEventName") ?? null) ?? ""
+            if inner_event.is_empty() or inner_event == EVENT_NAME {
               let decision = text_of(inner.get("permissionDecision") ?? null) ?? ""
               let reason = text_of(inner.get("permissionDecisionReason") ?? null) ?? ""
               return Deny(reason) when decision == "deny"
@@ -374,7 +393,7 @@ proc run_hook(handler: Hook, input: Str, workspace: Str) -> Outcome {
   return failure_outcome(handler) when captured.status.signaled()
   let code = if captured.status.exited() { captured.status.exit_code() ?? 1 } else { 1 }
   let stdout = if captured.stdout.len() > STDOUT_LIMIT { captured.stdout.slice(0, STDOUT_LIMIT) } else { captured.stdout }
-  output_decision(stdout, captured.stderr, code, handler.on_failure)
+  output_decision(stdout, captured.stderr, code, handler.on_failure, handler.event)
 }
 
 ## Record approval of one hook file layer (profile, workspace, or project) in hooks-trust.json.
@@ -426,9 +445,24 @@ export proc verdict(home: Path, workspace: Str, mode: Str, session: Str, tool_na
   }
 }
 
+## Run every approved hook of EVENT with FIELDS in its input JSON. Returns the first block reason, or "" when
+## nothing blocked. PreToolUse is decided by `verdict`, not here.
+export proc run_event(home: Path, workspace: Str, mode: Str, session: Str, event: Str, fields: Map[Any]) -> Str {
+  let resolved = trust.workspace_path(workspace) ?? { |_| return "" }
+  let hooks = [handler for handler in runnable_hooks(home, resolved) if handler.event == event]
+  guard !hooks.is_empty() else { return "" }
+  let tool_name = text_of(fields.get("tool_name") ?? null) ?? ""
+  let input = event_input(event, surface_of(mode), session, resolved, fields)
+  for handler in hooks {
+    continue unless matcher_matches(handler.matcher, tool_name)
+    if let Deny(reason) = run_hook(handler, input, resolved) { return reason }
+  }
+  ""
+}
+
 proc evaluate(home: Path, workspace: Str, mode: Str, session: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Outcome {
   let resolved = trust.workspace_path(workspace) ?? { |_| return Proceed }
-  let hooks = runnable_hooks(home, resolved)
+  let hooks = [handler for handler in runnable_hooks(home, resolved) if handler.event == EVENT_NAME]
   return Proceed if hooks.is_empty()
   let input = build_input(mode, resolved, session, tool_name, tool_input, tool_use_id)
   var deny_reason = null

@@ -35,6 +35,10 @@ proc hooks_verdict(cmd: identity.Ask, workspace: Str, session: Str, tool_name: S
   verdict
 }
 
+proc hook_event(cmd: identity.Ask, workspace: Str, id: Str, event: Str, fields: Map[Any]) -> Str {
+  pre_hooks.run_event(cmd.home, workspace, hook_surface(cmd.mode), id, event, fields)
+}
+
 proc hook_surface(mode: identity.Mode) -> Str {
   return "acp" when mode == .Acp
   return "interactive" when mode == .Interactive
@@ -82,7 +86,14 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     history = store.history(state) ?? { |cause| return Err(TurnError.Session(cause)) }
   }
   emit(hooks, control, id, cmd.mode, {kind: "turn_start", session_id: id, model: cmd.model, provider: cmd.provider})
+  # SessionStart hooks run for their side effects; their exit code does not stop the turn.
+  let _ = hook_event(cmd, workspace, id, "SessionStart", {source: "startup"})
   var current = step.begin(config, history, cmd.prompt) ?? { |cause| return Err(TurnError.Config(cause)) }
+  let prompt_block = hook_event(cmd, workspace, id, "UserPromptSubmit", {prompt: cmd.prompt})
+  if prompt_block != "" {
+    return Err(TurnError.Hook(error.failure(f"a UserPromptSubmit hook blocked the prompt: {prompt_block}")))
+  }
+  var stop_blocked = false
   let cancel_file: Path? = if control != null { control / f"cancel-{id}" } else { null }
   let global_cancel: Path? = if control != null { control / "signal" } else { null }
   var announced: List[Str] = []
@@ -160,12 +171,32 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
         let tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge) ?? { |cause| return Err(TurnError.Tool(cause)) }
         if let live = bridge { mcp_call.close(live) }
         let status = if tool_outcome.success { "completed" } else { "error" }
+        let post_reason = hook_event(cmd, workspace, id, "PostToolUse", {
+          tool_name: name, tool_input: arguments, tool_use_id: call_id,
+          tool_response: {text: tool_outcome.text, success: tool_outcome.success},
+        })
+        var settled_outcome = tool_outcome
+        if post_reason != "" {
+          settled_outcome = {...tool_outcome, text: f"{tool_outcome.text}\n[PostToolUse hook: {post_reason}]"}
+        }
         emit(hooks, control, id, cmd.mode, {kind: "tool_end", call_id: call_id, name: name, status: status, text: tool_outcome.text})
-        current = step.settle(current, effect.id, .Applied(tool_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        current = step.settle(current, effect.id, .Applied(settled_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }
       }
       step.Finish(final) => {
         let outcome = convert_outcome(final)
         if outcome.stop == .EndTurn {
+          let stop_reason = hook_event(cmd, workspace, id, "Stop", {
+            stop_hook_active: stop_blocked, last_assistant_message: outcome.text,
+          })
+          if stop_reason != "" {
+            stop_blocked = true
+            current = {
+              ...current,
+              messages: [@current.messages, {role: "user", content: f"[Stop hook: {stop_reason}]"}],
+              stop: null, text: "", phase: .NeedSubmit,
+            }
+            continue
+          }
           if state != null {
             if let Err(cause) = store.finish(state, current.messages, current.usage) { return Err(TurnError.Write(cause)) }
           }

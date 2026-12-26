@@ -5,7 +5,7 @@
 | File | Purpose | Loaded under folder trust? |
 | --- | --- | --- |
 | `settings.json` | provider, models, providers (connections), effort, tools, permission | no |
-| `hooks.json` | FX-compatible `PreToolUse` hooks: profile and workspace layers | no (profile layer needs only an approved hash) |
+| `hooks.json` | FX-compatible hooks (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `Stop`): profile and workspace layers | no (profile layer needs only an approved hash) |
 | `hooks-trust.json` | folder trust list and approved hook file hashes | n/a (must be mode 0600) |
 | `mcp.json` | profile MCP servers | no |
 | `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt | no (labeled trusted) |
@@ -29,7 +29,7 @@ Each entry is either a stdio command (`command`, optional `args`, `env`) or a St
 
 ## `hooks.json`
 
-FX-compatible: the profile layer is `{"hooks": {"PreToolUse": [{"matcher": "...", "hooks": [{"type": "command", "command": "...", "timeout": 5}]}]}}`; the workspace layer lives in the same file under `{"workspaces": {"<absolute workspace>": {"hooks": {"PreToolUse": [...]}}}}`. Only **`PreToolUse`** is read. Other event names (`PostToolUse`, `UserPromptSubmit`, `SessionStart`, ...) are ignored and their handlers never run. See [hooks.md](hooks.md) for matcher, exit code and decision rules.
+FX-compatible: the profile layer is `{"hooks": {"PreToolUse": [{"matcher": "...", "hooks": [{"type": "command", "command": "...", "timeout": 5}]}]}}`; the workspace layer lives in the same file under `{"workspaces": {"<absolute workspace>": {"hooks": {"PreToolUse": [...]}}}}`. The events read are **`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart` and `Stop`**; other event names are ignored and their handlers never run. See [hooks.md](hooks.md) for matcher, exit code, decision rules and each event's input fields.
 
 ## `hooks-trust.json`
 

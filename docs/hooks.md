@@ -1,7 +1,8 @@
 # Hooks under explicit authority
 
-XFX reads the FX-compatible hook files and runs approved `PreToolUse` command
-hooks before a tool call executes. Later layers run after earlier ones:
+XFX reads the FX-compatible hook files and runs approved command hooks. `PreToolUse` hooks decide a tool call;
+`PostToolUse`, `UserPromptSubmit`, `SessionStart` and `Stop` run around a turn for their side effects and may block.
+Other event names are ignored. Later layers run after earlier ones:
 
 - profile: `<FX_HOME>/hooks.json` (`hooks.PreToolUse`).
 - workspace: `<FX_HOME>/hooks.json` under `workspaces["<absolute workspace>"].hooks`.
@@ -15,7 +16,8 @@ the current file hash. Any edit, added or removed hook changes the hash and
 stops the file from running until it is approved again. Entries in `disabled`
 (`{workspace, id}`) skip one hook. Hook files writable by group or others are
 ignored. The hash rule matches FX: per hook
-`sha256("PreToolUse\0<matcher>\0<shell|argv>\0<command>\0<timeout_ms>\0<block|proceed>")`,
+`sha256("<Event>\0<matcher>\0<shell|argv>\0<command>\0<timeout_ms>\0<block|proceed>")`
+(so PreToolUse hooks hash exactly as before and earlier approvals stay valid),
 the hook id is the explicit `id` or the first twelve hex characters of that
 hash, and the file hash chains `u64le(id length) + id + hash` over the hooks of
 the layer in file order. Approval is a trusted-side operation
@@ -41,3 +43,24 @@ decision; empty or other output is no opinion. Other exit codes deny only when
 interactive driver; `allow` converts an otherwise `ask` rule to allow but never
 overrides an explicit deny. A hook approval applies only to the call it was
 written for; hooks cannot approve themselves.
+
+## Events after PreToolUse
+
+`hooks.json` (profile layer `hooks`, workspace layer `workspaces["<abs>"].hooks`, project layer
+`<workspace>/.fx/hooks.json`) may also hold `PostToolUse`, `UserPromptSubmit`, `SessionStart` and `Stop`. They are
+approved and hashed by the same rules as `PreToolUse` (the approval covers every hook of the layer). Other event
+names are ignored. Each runs with the same handler shape, environment scrubbing and timeout, reads the event JSON on
+stdin, and uses the same matcher rule: an empty matcher or `*` matches; for `PostToolUse` the matcher is matched
+against `tool_name` as for `PreToolUse`; the other events have no tool, so only an empty matcher or `*` matches.
+
+| Event | When it runs | Extra input fields | Exit 2 or `{"decision":"block","reason":"..."}` |
+| --- | --- | --- | --- |
+| `SessionStart` | once at the start of a turn (`source: "startup"`) | `source` | ignored (side effects only) |
+| `UserPromptSubmit` | after the prompt is accepted, before the first provider request | `prompt` | stops the turn: its stderr line is the reason |
+| `PostToolUse` | after a tool call returns, before the model sees the result | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (`{text, success}`) | appends `[PostToolUse hook: <reason>]` to the tool result text the model reads |
+| `Stop` | when the model ends the turn (not on refusal, cancellation or limits) | `stop_hook_active`, `last_assistant_message` | blocks stopping: `[Stop hook: <reason>]` is added as a user message and the turn makes another provider request within the step budget; `stop_hook_active` is true on that next Stop |
+
+Common fields on every event: `session_id`, `transcript_path` (null), `cwd`, `permission_mode` (`auto`),
+`hook_event_name` (the event name), `fx_surface` (`ask`/`acp`/`interactive`). Exit 0 with any other JSON or other
+exit codes proceed (unless `on_failure` is `block`). `SessionStart` never blocks a turn; a blocked `UserPromptSubmit`
+fails the turn with `a UserPromptSubmit hook blocked the prompt: <reason>`.

@@ -239,3 +239,43 @@ test hooks_deny_tool_call_end_to_end {
     }
   }
 }
+
+test later_hook_events_parse_run_and_block {
+  tempdir dir {
+    let home = dir / "home"
+    home.mkdir()
+    let workspace = dir / "workspace"
+    workspace.mkdir()
+    let trace = dir / "trace.txt"
+    let script = dir / "record.sh"
+    script.write("#!/bin/sh\nbody=$(cat)\nprintf '%s|%s\\n' \"$EVENT_NAME\" \"$body\" >> \"$TRACE_FILE\"\nif [ \"$EVENT_NAME\" = 'UserPromptSubmit' ] && echo \"$body\" | grep -q BLOCK-PROMPT; then echo 'say please' >&2; exit 2; fi\nif [ \"$EVENT_NAME\" = 'PostToolUse' ] && echo \"$body\" | grep -q 'bad-output'; then echo 'fix the output' >&2; exit 2; fi\nexit 0\n", mode: 0o700)
+    # Each event has its own hook command that names the event in the environment of the handler.
+    let config: Map[Any] = {[event]: [{matcher: "*", hooks: [{type: "command", command: f"TRACE_FILE='{trace}' EVENT_NAME={event} '{script}'", timeout: 5}]}] for event in ["PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop"]}
+    (home / "hooks.json").write(json.encode({hooks: config})?, mode: 0o600)
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    # SessionStart ignores a block.
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "SessionStart", {source: "startup"}) == ""
+    # UserPromptSubmit blocks on exit 2 with the stderr reason.
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "UserPromptSubmit", {prompt: "hello"}) == ""
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "UserPromptSubmit", {prompt: "BLOCK-PROMPT"}) == "say please"
+    # PostToolUse blocks with the reason and does not touch PreToolUse decisions.
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "PostToolUse", {tool_name: "shell", tool_input: {command: "x"}, tool_use_id: "c1", tool_response: {text: "bad-output", success: true}}) == "fix the output"
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "PostToolUse", {tool_name: "shell", tool_input: {command: "x"}, tool_use_id: "c1", tool_response: {text: "good", success: true}}) == ""
+    # Stop runs and its JSON block decision is honored.
+    let stopper = dir / "stop.sh"
+    stopper.write("#!/bin/sh\ncat >/dev/null\nprintf '{\"decision\":\"block\",\"reason\":\"keep going\"}'\nexit 0\n", mode: 0o700)
+    let with_stop: Map[Any] = {Stop: [{hooks: [{type: "command", command: f"'{stopper}'", timeout: 5}]}]}
+    (home / "hooks.json").write(json.encode({hooks: with_stop})?, mode: 0o600)
+    assert hooks.approve(home, "profile", f"{workspace}")?
+    assert hooks.run_event(home, f"{workspace}", "ask", "s1", "Stop", {stop_hook_active: false, last_assistant_message: "done"}) == "keep going"
+    # The trace shows the event names and the fields the hooks received.
+    let lines = (trace.read_text() ?? "").lines()
+    assert lines.len() >= 5
+    let joined = lines.join("\n")
+    assert "SessionStart" in joined and "UserPromptSubmit" in joined and "PostToolUse" in joined
+    assert "\"hook_event_name\":\"UserPromptSubmit\"" in joined and "\"prompt\":\"BLOCK-PROMPT\"" in joined
+    assert "\"tool_response\":" in joined and "\"tool_name\":\"shell\"" in joined, "PostToolUse input missing tool fields"
+    # PreToolUse still decides through verdict, unaffected by the other events.
+    assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", {command: "x"}, "c1") == "proceed"
+  }
+}
