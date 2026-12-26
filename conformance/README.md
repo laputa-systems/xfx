@@ -9,7 +9,7 @@ Each string is a profile and local ID separated by one colon. All 100 are requir
 | X1 | vertical | 8 |
 | X2 | foundation, provider, storage, reducer, permission, tools, cli | 65 |
 | X3 | mcp, acp, consumer | 100 |
-| X4 (proposed) | X3 + 74 X4 cases (`dev/x4-closing.json`) | 174 |
+| X4 (proposed) | X3 + 77 X4 cases (`dev/x4-closing.json`) | 177 |
 | X6 (proposed) | 17 X6 cases (`dev/x6-closing.json`), separate profile | 17 |
 
 The X4 and X6 closing sets are proposed in [docs/x4-closing-set.md](../docs/x4-closing-set.md) and [docs/x6-closing-set.md](../docs/x6-closing-set.md) and require the coordinator/owner freeze checkpoint and independent review before admission; their manifest rows live in `dev/x4-closing.json` and `dev/x6-closing.json` and run via `dev/closing.xsh` (`make x4-closing`, `make x6-closing`).
