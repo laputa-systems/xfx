@@ -143,6 +143,13 @@ proc initialized_result() -> Map[Any] {
   }
 }
 
+proc provider_stop_text(problem: Error) -> Str? {
+  if let runtime.TurnError.Provider {cause} = problem {
+    return cause.message when rx"^(subscription route rejected \([0-9]{3}\)(: [A-Za-z0-9_.-]{1,64})?|provider response failed: [A-Za-z0-9_.-]{1,64}|provider stream error: [A-Za-z0-9_.-]{1,64})$".matches(cause.message)
+  }
+  null
+}
+
 proc truncate_text(message: Str) -> Str {
   return message when message.byte_len() <= 200
   message.byte_slice(0, length: 200)
@@ -420,8 +427,10 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
         Ok(_) => ()
         Err(cause) => { eprint f"xfx acp: cannot reset session {id} ({truncate_text(cause.message)})" }
       }
-      eprint f"xfx acp: turn stopped before a reply ({truncate_text(problem.message)})"
-      let refusal: Map[Any] = {stopReason: "refusal"}
+      let detail = if let typed = provider_stop_text(problem) { typed } else { problem.message }
+      eprint f"xfx acp: turn stopped before a reply ({truncate_text(detail)})"
+      var refusal: Map[Any] = {stopReason: "refusal"}
+      if let typed = provider_stop_text(problem) { refusal["errorCode"] = typed }
       return Ok(refusal)
     }
   }

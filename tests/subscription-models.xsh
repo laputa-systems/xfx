@@ -138,5 +138,43 @@ test subscription_models_command_caches_and_refreshes {
     let status_limits = status.get("limits")?.require(Map[Any])?
     assert status_limits.get("known")? == false and status_limits.get("last_event")? == null
     assert !("access-token-canary" in status_finished.stdout)
+    let credentials_path = state / "subscription/credentials.json"
+    var switched = json.decode(credentials_path.read_text()?)?.require(Map[Any])?
+    let accounts = switched.get("accounts")?.require(List[Any])?
+    let updated_accounts = collect {
+      for row in accounts {
+        let account_fields = row.require(Map[Any])?
+        let renamed = account_fields.set("subject", "subject-2")
+        yield renamed
+      }
+    }
+    switched["accounts"] = updated_accounts
+    credentials_path.write(json.encode(switched)?, mode: 0o600)
+    let status_switched_result = run.capture --text --timeout=60s sh -c $status_command
+    let status_switched = status_switched_result?
+    assert status_switched.status.ok, status_switched.stderr
+    let switched_status: Map[Any] = json.decode(status_switched.stdout.trim())?.require()?
+    assert switched_status.get("entitlement")?.require(Map[Any])?.get("cached")? == false
+    let switched_listener = net.listen("127.0.0.1", 0)?
+    let switched_port = switched_listener.port
+    let switched_body = json.encode({models: [{slug: "gpt-acct2", display_name: "GPT Account Two", visibility: "list"}]})?
+    let switched_jobs = [0, 1] |> par-map(jobs: 2) { |index|
+      if index == 0 {
+        let conn = switched_listener.accept(timeout: 30s)?
+        let captured_switch = read_head(conn)?
+        reply(conn, 200, switched_body)
+        json.encode(captured_switch)?
+      } else {
+        let command = models_command(dir, state, xsh, root, modules, switched_port, "")
+        let result = run.capture --text --timeout=60s sh -c $command
+        let finished = result?
+        assert finished.status.ok, finished.stderr
+        finished.stdout.trim()
+      }
+    }
+    let _ = switched_listener.close()
+    let switched_output: Map[Any] = json.decode(switched_jobs[1])?.require()?
+    let switched_models = switched_output.get("models")?.require(List[Any])?
+    assert switched_models.len() == 1 and switched_models[0].require(Map[Any])?.get("slug")? == "gpt-acct2"
   }
 }

@@ -11,17 +11,27 @@ export enum Stop { Cancelled, TimedOut }
 ## A stream interrupted by the caller's cancellation probe or deadline.
 export error StreamError = Interrupted(why: Stop)
 
+const MAX_BYTES = 1048576
+const MAX_EVENTS = 4096
+const MAX_TOOL_CALLS = 128
+const MAX_NAME_BYTES = 256
+const MAX_ARGUMENT_BYTES = 1048576
+const RESPONSES_BENIGN_EVENTS = ["response.output_item.added", "response.content_part.added", "response.content_part.done", "response.output_text.done", "response.function_call_arguments.delta", "response.function_call_arguments.done", "response.reasoning_summary_part.added", "response.reasoning_summary_part.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done", "response.reasoning_text.delta", "response.reasoning_text.done", "response.queued"]
+
+proc clean_code(raw: Str?) -> Str {
+  if let code = raw {
+    return code when rx"^[A-Za-z0-9_.-]{1,64}$".matches(code)
+  }
+  "unknown_error"
+}
+
+
 ## One completed model reply with optional accounting and provider identity.
 export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null, effort_observed: Str? = null}
 
 type UsageCounts = {inputs: Int, outputs: Int, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
 type UsageTotals = {inputs: Int, outputs: Int, reasoning: Int?, cache_read: Int?, cache_write: Int?}
 
-const MAX_BYTES = 1048576
-const MAX_EVENTS = 4096
-const MAX_TOOL_CALLS = 128
-const MAX_NAME_BYTES = 256
-const MAX_ARGUMENT_BYTES = 1048576
 
 proc as_object(value: Any) -> Result[Map[Any], Error] {
   if let Ok(object) = value.require(Map[Any]) { return Ok(object) }
@@ -736,7 +746,7 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
                 }
                 if status == "failed" {
                   let error = map_of_value(answer.get("error") ?? null)
-                  let code = text_of_value(error.get("code") ?? null) ?? "unknown_error"
+                  let code = clean_code(text_of_value(error.get("code") ?? null))
                   fail f"provider response failed: {code}"
                 }
                 fail "unexpected response status" unless status == "completed" or status == "incomplete"
@@ -751,9 +761,12 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
                 }
                 for item in as_list(answer.get("output") ?? [])? {
                   let fields = map_of_value(item)
-                  if text_of_value(fields.get("type") ?? null) == "function_call" {
+                  let item_type = text_of_value(fields.get("type") ?? null) ?? ""
+                  if item_type == "function_call" {
                     let call_id = text_of_value(fields.get("call_id") ?? null) ?? ""
                     fail "unhandled function call" unless call_id in seen_calls
+                  } else if item_type != "message" and item_type != "reasoning" {
+                    fail f"unsupported response output item: {item_type}"
                   }
                 }
                 finished = true
@@ -762,10 +775,10 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
                 fail "event after finish" if finished
                 let answer = as_object(field(root, "response")?)?
                 let error = map_of_value(answer.get("error") ?? null)
-                let code = text_of_value(error.get("code") ?? null) ?? "unknown_error"
+                let code = clean_code(text_of_value(error.get("code") ?? null))
                 fail f"provider response failed: {code}"
               } else if kind == "error" {
-                let code = text_of_value(root.get("code") ?? null) ?? "stream_error"
+                let code = clean_code(text_of_value(root.get("code") ?? null))
                 fail f"provider stream error: {code}"
               } else if kind == "response.created" or kind == "response.in_progress" {
                 fail "event after finish" if finished
@@ -773,6 +786,8 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
                 let identity = note_response_identity(answer, model, request_id, model_observed)?
                 request_id = identity.request_id
                 model_observed = identity.model_observed
+              } else if kind not in RESPONSES_BENIGN_EVENTS {
+                fail f"unsupported response stream event: {kind}"
               }
             }
           }

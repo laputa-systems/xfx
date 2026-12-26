@@ -214,6 +214,133 @@ test subscription_ask_end_to_end_through_loopback_broker {
   }
 }
 
+test subscription_worker_shell_cannot_read_broker_key {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir dir {
+    cd (dir) {
+      let work = dir / "work"
+      work.mkdir()
+      let home = dir / "home"
+      home.mkdir()
+      let listener = net.listen("127.0.0.1", 0)?
+      let port = listener.port
+      let permission_map: Map[Any] = {"*": "deny", shell: "allow", read: "allow"}
+      let settings = {permission: permission_map, provider: "subscription", providers: {subscription: {protocol: "openai-responses", base_url: f"http://127.0.0.1:{port}/v1", auth: {type: "broker"}}}, models: {subscription: "gpt-x"}, tools: ["shell"]}
+      (home / ".fx").mkdir()
+      (home / ".fx/settings.json").write(json.encode(settings)?)
+      let tool_item: Map[Any] = {type: "function_call", id: "fc_1", call_id: "call_1", name: "shell", arguments: "{\"action\":\"run\",\"command\":\"printenv XFX_BROKER_KEY\"}"}
+      let first_events: List[Any] = [
+        {type: "response.created", response: {id: "resp-s1", model: "gpt-x", status: "in_progress"}},
+        {type: "response.output_item.added", output_index: 0, item: {type: "function_call", id: "fc_1", call_id: "call_1", name: "shell", arguments: ""}},
+        {type: "response.output_item.done", output_index: 0, item: tool_item},
+        {type: "response.completed", response: {id: "resp-s1", model: "gpt-x", status: "completed", output: [tool_item], usage: {input_tokens: 6, output_tokens: 2}}},
+      ]
+      let message_item: Map[Any] = {type: "message", id: "msg_1", role: "assistant", content: [{type: "output_text", text: "done"}]}
+      let second_events: List[Any] = [
+        {type: "response.created", response: {id: "resp-s2", model: "gpt-x", status: "in_progress"}},
+        {type: "response.output_text.delta", item_id: "msg_1", delta: "done"},
+        {type: "response.output_item.done", output_index: 0, item: message_item},
+        {type: "response.completed", response: {id: "resp-s2", model: "gpt-x", status: "completed", output: [message_item], usage: {input_tokens: 9, output_tokens: 1}}},
+      ]
+      let responses = [event_reply(first_events), event_reply(second_events)]
+      let jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          json.encode(serve_events(listener, responses)?)?
+        } else {
+          let command = f"cd '{work}' && env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' XFX_BROKER_KEY='broker-key-canary' '{xsh}' '{root}/src/main.xsh' ask --provider subscription --model gpt-x --effort low --config max_agent_steps=4 --json -- 'run env'"
+          let result = run.capture --text --timeout=90s sh -c $command
+          let finished = result?
+          assert finished.status.ok, finished.stderr
+          finished.stdout
+        }
+      }
+      let captured: List[Any] = json.decode(jobs[0])?.require()?
+      assert captured.len() == 2
+      let first_auth = captured[0].require(Map[Any])?.get("authorization")?.require(List[Any])?
+      assert first_auth.len() == 1 and first_auth[0].require(Str)? == "Bearer broker-key-canary"
+      let second_body = captured[1].require(Map[Any])?.get("body")?.require(Str)?
+      assert !("broker-key-canary" in second_body)
+      let receipt_text = jobs[1]
+      assert !("broker-key-canary" in receipt_text)
+      let receipt = json.decode(receipt_text)?.require(Map[Any])?
+      assert receipt.get("exit_code")? == 0 and receipt.get("output")? == "done"
+      let tool_calls = receipt.get("tool_calls")?.require(List[Any])?
+      assert tool_calls.len() == 1
+      let session = receipt.get("session_id")?.require(Str)?
+      let log_text = (home / f".fx/sessions/v2/{session}/log.jsonl").read_text()?
+      assert !("broker-key-canary" in log_text) and !("Authorization" in log_text)
+      let observe_command = f"env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{xsh}' '{root}/src/main.xsh' observe --json --session '{session}'"
+      let observed_result = run.capture --text --timeout=60s sh -c $observe_command
+      let observed = observed_result?
+      assert observed.status.ok, observed.stderr
+      assert !("broker-key-canary" in observed.stdout)
+    }
+  }
+}
+
+test subscription_cli_reports_typed_provider_stops {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir dir {
+    cd (dir) {
+      let home = dir / "home"
+      home.mkdir()
+      let limit_listener = net.listen("127.0.0.1", 0)?
+      let limit_port = limit_listener.port
+      write_settings(home, f"http://127.0.0.1:{limit_port}/v1", "openai-responses", "broker", ["read_file"])
+      let limit_reply = json_reply(429, {error: {code: "subscription_sharing_usage_limit_exceeded", message: "plan limit reached"}})
+      let limit_jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let _ = serve_events(limit_listener, [limit_reply])?
+          "served"
+        } else {
+          let command = f"env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' XFX_BROKER_KEY='broker-key-canary' '{xsh}' '{root}/src/main.xsh' ask --provider subscription --model gpt-x --effort low --no-save --json -- 'hello'"
+          let result = run.capture --text --timeout=90s sh -c $command
+          let finished = result?
+          json.encode({ok: finished.status.ok, stdout: finished.stdout, stderr: finished.stderr})?
+        }
+      }
+      let _ = limit_listener.close()
+      let limit_result: Map[Any] = json.decode(limit_jobs[1])?.require()?
+      assert limit_result.get("ok")? == false
+      let limit_stderr = limit_result.get("stderr")?.require(Str)?
+      assert "subscription route rejected (429): subscription_sharing_usage_limit_exceeded" in limit_stderr
+      let limit_stdout = limit_result.get("stdout")?.require(Str)?
+      let limit_receipt = json.decode(limit_stdout)?.require(Map[Any])?
+      assert limit_receipt.get("exit_code")? == 1 and limit_receipt.get("error")? == "TurnFailed"
+      assert limit_receipt.get("stop_code")? == "subscription route rejected (429): subscription_sharing_usage_limit_exceeded"
+      assert !("broker-key-canary" in limit_result.get("stderr")?.require(Str)?)
+      let failed_listener = net.listen("127.0.0.1", 0)?
+      let failed_port = failed_listener.port
+      let home_two = dir / "home-two"
+      home_two.mkdir()
+      write_settings(home_two, f"http://127.0.0.1:{failed_port}/v1", "openai-responses", "broker", ["read_file"])
+      let failed_events = event_reply([{type: "response.failed", response: {id: "resp-f", model: "gpt-x", status: "failed", error: {code: "subscription_sharing_user_not_eligible", message: "not eligible"}}}])
+      let failed_jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let _ = serve_events(failed_listener, [failed_events])?
+          "served"
+        } else {
+          let command = f"env -i HOME='{home_two}' FX_HOME='{home_two}/.fx' TMPDIR='{home_two}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' XFX_BROKER_KEY='broker-key-canary' '{xsh}' '{root}/src/main.xsh' ask --provider subscription --model gpt-x --effort low --no-save --json -- 'hello'"
+          let result = run.capture --text --timeout=90s sh -c $command
+          let finished = result?
+          json.encode({ok: finished.status.ok, stdout: finished.stdout, stderr: finished.stderr})?
+        }
+      }
+      let _ = failed_listener.close()
+      let failed_result: Map[Any] = json.decode(failed_jobs[1])?.require()?
+      assert failed_result.get("ok")? == false
+      assert "provider response failed: subscription_sharing_user_not_eligible" in failed_result.get("stderr")?.require(Str)?
+      let failed_stdout = failed_result.get("stdout")?.require(Str)?
+      let failed_receipt = json.decode(failed_stdout)?.require(Map[Any])?
+      assert failed_receipt.get("stop_code")? == "provider response failed: subscription_sharing_user_not_eligible"
+    }
+  }
+}
+
 test subscription_rejects_bad_configuration {
   let xsh = applet.current_exe()?.parent() / "xsh"
   let root = fs.cwd()?.resolve()?

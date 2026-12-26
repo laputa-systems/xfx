@@ -14,13 +14,6 @@ type Plain = {role: Str, content: Str}
 type ResponsesInput = {instructions: Str, input: List[Any]}
 
 
-proc text_field(fields: Map[Any], key: Str) -> Str? {
-  if let Ok(value) = fields.get(key) {
-    if let Ok(found) = value.require(Str) { return found }
-  }
-  null
-}
-
 proc responses_tool(schema: Any) -> Result[Map[Any], Error] {
   let fields = schema.require(Map[Any])?
   let function = fields.get("function")?.require(Map[Any])?
@@ -41,7 +34,14 @@ proc responses_input(messages: List[Any]) -> Result[ResponsesInput, Error] {
   for message in messages {
     let fields = message.require(Map[Any])?
     let role = fields.get("role")?.require(Str)?
-    let content = text_field(fields, "content") ?? ""
+    let raw_content = fields.get("content") ?? null
+    let content = if raw_content == null {
+      ""
+    } else if let Ok(found) = raw_content.require(Str) {
+      found
+    } else {
+      fail "message content must be a string on the subscription route"
+    }
     if role == "system" {
       instructions += [content]
     } else if role == "user" {
@@ -49,7 +49,8 @@ proc responses_input(messages: List[Any]) -> Result[ResponsesInput, Error] {
     } else if role == "assistant" {
       if !content.is_empty() { items += [{role: "assistant", content: content}] }
       if let Ok(value) = fields.get("tool_calls") {
-        if let Ok(calls) = value.require(List[Any]) {
+        if value != null {
+          let calls = value.require(List[Any])?
           for entry in calls {
             let call = entry.require(Map[Any])?
             let function = call.get("function")?.require(Map[Any])?
@@ -89,11 +90,16 @@ proc failure_code(text: Str) -> Str {
     if let Ok(fields) = decoded.require(Map[Any]) {
       if let Ok(error) = fields.get("error") {
         if let Ok(error_fields) = error.require(Map[Any]) {
-          if let Ok(code) = error_fields.get("code")?.require(Str) { return code }
+          if let Ok(code) = error_fields.get("code")?.require(Str) {
+            return code when rx"^[A-Za-z0-9_.-]{1,64}$".matches(code)
+            return ""
+          }
         }
       }
-      if let Ok(code) = fields.get("code")?.require(Str) { return code }
-      if let Ok(detail) = fields.get("detail")?.require(Str) { return detail }
+      if let Ok(code) = fields.get("code")?.require(Str) {
+        return code when rx"^[A-Za-z0-9_.-]{1,64}$".matches(code)
+        return ""
+      }
     }
   }
   ""

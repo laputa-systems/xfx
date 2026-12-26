@@ -248,14 +248,20 @@ export proc status(home: Path) -> Result[Map[Any], Error] {
   })
 }
 
-type CatalogEntry = {fetched_at: Int, expires_at: Int, models: List[Any]}
+type CatalogEntry = {subject: Str, client_id: Str, fetched_at: Int, expires_at: Int, models: List[Any]}
 
-proc cache_of(fields: Map[Any]) -> CatalogEntry? {
+proc cache_of(fields: Map[Any], account: Map[Any]) -> CatalogEntry? {
   if let Ok(cache) = (fields.get("entitlement") ?? null).require(Map[Any]) {
+    let subject = text_of(cache.get("subject") ?? null) ?? ""
+    let client_id = text_of(cache.get("client_id") ?? null) ?? ""
+    return null when subject.is_empty() or client_id.is_empty()
+    if subject != (text_of(account.get("subject") ?? null) ?? "") or client_id != (text_of(account.get("client_id") ?? null) ?? "") {
+      return null
+    }
     if let fetched = int_of(cache.get("fetched_at") ?? null) {
       if let expires = int_of(cache.get("expires_at") ?? null) {
         if let Ok(raw) = (cache.get("models") ?? null).require(List[Any]) {
-          return CatalogEntry(fetched_at: fetched, expires_at: expires, models: raw)
+          return CatalogEntry(subject:, client_id:, fetched_at: fetched, expires_at: expires, models: raw)
         }
       }
     }
@@ -265,7 +271,8 @@ proc cache_of(fields: Map[Any]) -> CatalogEntry? {
 
 proc entitlement_summary(fields: Map[Any]?, now_ms: Int) -> Map[Any] {
   guard let found = fields else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
-  guard let entry = cache_of(found) else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
+  guard let account = active_account(found) else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
+  guard let entry = cache_of(found, account) else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
   {cached: true, fetched_at: entry.fetched_at, expires_at: entry.expires_at, expired: entry.expires_at <= now_ms, model_count: entry.models.len()}
 }
 
@@ -297,6 +304,10 @@ export proc stop_kind(code: Str) -> Str {
 export proc record_stop_event(home: Path, code: Str, status: Int) {
   let kind = stop_kind(code)
   return when kind.is_empty()
+  let dir = state_dir(home)
+  return when !(dir.exists() ?? { |_| false })
+  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
+  let _held = lock
   let fields = read(home)?
   guard let existing = fields else { return }
   var next = existing
@@ -348,7 +359,7 @@ export proc catalog(home: Path, auth_base: Str, api_base: Str, timeout_ms: Int, 
   guard let account = active_account(found) else { fail "no subscription sign-in" }
   fail "ChatGPT plan usage is not enabled for this sign-in" unless PLAN_SCOPE in scopes_of(account.get("scopes") ?? null)
   let now = time.now()
-  if let entry = cache_of(found) {
+  if let entry = cache_of(found, account) {
     return Ok(catalog_view(entry, found, now)) when !refresh and entry.expires_at > now
   }
   let token = access_token(home, auth_base)?
@@ -364,11 +375,16 @@ export proc catalog(home: Path, auth_base: Str, api_base: Str, timeout_ms: Int, 
   let decoded = json.decode(body_text) ?? { |_| fail "model catalog is not JSON" }
   let parsed = entitlement.parse_catalog(decoded)?
   let models: List[Any] = [{slug: m.slug, display_name: m.display_name} for m in parsed]
-  let entry = CatalogEntry(fetched_at: now, expires_at: now + CATALOG_TTL_MS, models:)
+  let entry = CatalogEntry(subject: text_of(account.get("subject") ?? null) ?? "", client_id: text_of(account.get("client_id") ?? null) ?? "", fetched_at: now, expires_at: now + CATALOG_TTL_MS, models:)
+  let dir = state_dir(home)
+  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
+  let _held = lock
   let latest = read(home)?
   guard let current = latest else { fail "no subscription sign-in" }
+  guard let latest_account = active_account(current) else { fail "no subscription sign-in" }
+  fail "subscription account changed during discovery" unless text_of(latest_account.get("subject") ?? null) == entry.subject and text_of(latest_account.get("client_id") ?? null) == entry.client_id
   var next = current
-  next["entitlement"] = {fetched_at: entry.fetched_at, expires_at: entry.expires_at, models: entry.models}
+  next["entitlement"] = {subject: entry.subject, client_id: entry.client_id, fetched_at: entry.fetched_at, expires_at: entry.expires_at, models: entry.models}
   write_fields(home, next)
   Ok(catalog_view(entry, next, now))
 }
@@ -399,9 +415,16 @@ export proc logout(home: Path) -> Result[Bool, Error] {
   let fields = read(home)?
   guard let found = fields else { return Ok(false) }
   guard active_account(found) != null else { return Ok(false) }
-  var next = found
+  let dir = state_dir(home)
+  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
+  let _held = lock
+  var latest = read(home)?
+  guard let current = latest else { return Ok(false) }
+  var next = current
   next["accounts"] = []
   next["active"] = 0
+  next["entitlement"] = null
+  next["last_stop"] = null
   write_fields(home, next)
   Ok(true)
 }
@@ -577,14 +600,19 @@ export proc fetch_jwks(auth_base: Str, timeout_ms: Int) -> Result[rs256.KeySet, 
 }
 
 ## Validate ID token claims (issuer, audience, expiry, nonce, subject) on verified payload bytes.
-export proc validate_id_token_claims(payload_bytes: Bytes, expected_audience: Str, expected_nonce: Str?, now_ms: Int) -> Result[Identity, Error] {
+export proc validate_id_token_claims(payload_bytes: Bytes, expected_audience: Str, expected_nonce: Str?, now_ms: Int, expected_issuer: Str? = null) -> Result[Identity, Error] {
   let payload_text = payload_bytes.utf8() ?? { |_| fail "ID token payload is not UTF-8" }
   let decoded = json.decode(payload_text) ?? { |_| fail "ID token payload is not JSON" }
   let claims = decoded.require(Map[Any]) ?? { |_| fail "ID token payload is not an object" }
+  fail "ID token audience required" if expected_audience.is_empty()
   let issuer = text_of(claims.get("iss") ?? null) ?? ""
-  fail "ID token issuer invalid" unless issuer == DEFAULT_AUTH_BASE or rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}$".matches(issuer)
+  if let wanted_issuer = expected_issuer {
+    fail "ID token issuer mismatch" unless issuer == wanted_issuer
+  } else {
+    fail "ID token issuer invalid" unless issuer == DEFAULT_AUTH_BASE or rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}$".matches(issuer)
+  }
   let audience = text_of(claims.get("aud") ?? null) ?? ""
-  fail "ID token audience mismatch" unless audience == expected_audience or expected_audience.is_empty()
+  fail "ID token audience mismatch" unless audience == expected_audience
   let subject = text_of(claims.get("sub") ?? null) ?? ""
   fail "ID token subject missing" if subject.is_empty()
   guard let exp = int_of(claims.get("exp") ?? null) else { fail "ID token expiry missing" }
@@ -597,9 +625,9 @@ export proc validate_id_token_claims(payload_bytes: Bytes, expected_audience: St
 }
 
 ## Verify the ID token RS256 signature against JWKS and validate its claims.
-export proc validate_id_token(id_token: Str, jwks: rs256.KeySet, expected_audience: Str, expected_nonce: Str?, now_ms: Int) -> Result[Identity, Error] {
+export proc validate_id_token(id_token: Str, jwks: rs256.KeySet, expected_audience: Str, expected_nonce: Str?, now_ms: Int, expected_issuer: Str? = null) -> Result[Identity, Error] {
   let payload_bytes = rs256.verify(id_token, jwks)?
-  validate_id_token_claims(payload_bytes, expected_audience, expected_nonce, now_ms)
+  validate_id_token_claims(payload_bytes, expected_audience, expected_nonce, now_ms, expected_issuer:)
 }
 
 ## Build the authorize URL for initial dynamic registration or a saved client.
@@ -694,10 +722,16 @@ export proc clear_tokens(home: Path) -> Result[Unit, Error] {
 }
 
 proc store_account(home: Path, identity: Identity, client_id: Str, host: Str, scopes: List[Str], reply: TokenReply) {
+  let dir = state_dir(home)
+  if !(dir.exists() ?? { |_| false }) { home.mkdir() ?? { |problem| return Err(problem) } }
+  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
+  let _held = lock
   let fields = read(home)?
   let base: Map[Any] = if let found = fields { found } else { {v: 1, accounts: [], active: 0} }
   var next = base
   next["host_id"] = host
+  next["entitlement"] = null
+  next["last_stop"] = null
   let existing = accounts(base)
   var kept: List[Any] = []
   var active_index = 0
@@ -736,6 +770,7 @@ proc read_callback(conn: TcpConnection, timeout_ms: Int) -> Result[Callback, Err
     let part = conn.recv(8192, timeout: time.millis(remaining))?
     fail "callback closed before a request arrived" if part.is_empty()
     raw = bytes.concat([raw, part])
+    fail "callback request too large" if raw.len() > 16384
   }
   guard let head = net.parse_request_head(raw)? else { fail "missing callback request" }
   let target = head.target
@@ -753,14 +788,11 @@ export proc begin_login(home: Path, auth_base: Str, port: Int) -> Result[LoginSt
   guard let host_value = host else { fail "host identity unavailable" }
   let fields = read(home)?
   var client = REGISTRATION_CLIENT
-  var id_hint = null
   var login_hint = null
   if let found = fields {
     if let existing = active_account(found) {
       let saved = text_of(existing.get("client_id") ?? null) ?? ""
       if !saved.is_empty() { client = saved }
-      let tokens = tokens_of(existing)
-      id_hint = text_of(tokens.get("id_token") ?? null)
       login_hint = text_of(existing.get("email") ?? null)
     }
   }
@@ -770,7 +802,7 @@ export proc begin_login(home: Path, auth_base: Str, port: Int) -> Result[LoginSt
   let listener = net.listen("127.0.0.1", port)?
   let callback_port = listener.port
   let redirect_uri = f"http://127.0.0.1:{callback_port}/auth/callback"
-  let url = authorize_url(auth_base, client, host_value, redirect_uri, state_value, nonce, pkce.challenge, id_hint, login_hint)?
+  let url = authorize_url(auth_base, client, host_value, redirect_uri, state_value, nonce, pkce.challenge, null, login_hint)?
   Ok(LoginStart(url:, state: state_value, nonce:, verifier: pkce.verifier, redirect_uri:, auth_base:, client:, listener:, port: callback_port))
 }
 
@@ -801,12 +833,19 @@ export proc finish_login(home: Path, start: LoginStart, timeout_ms: Int) -> Resu
   }
   fail "registration incomplete: no issued client id" when issued_client == REGISTRATION_CLIENT
   let reply = exchange_code(start.auth_base, issued_client, code, start.verifier, start.redirect_uri, 30000, time.now())?
-  let html = "<html><body><p>Signed in. You can close this window.</p></body></html>"
-  let _ = conn.send(bytes.from_text(f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {html.byte_len()}\r\nConnection: close\r\n\r\n"))
-  let _ = conn.send(bytes.from_text(html))
-  let _ = conn.close()
-  let jwks = fetch_jwks(start.auth_base, 15000)?
-  let identity = validate_id_token(reply.id_token, jwks, issued_client, start.nonce, time.now())?
+  let issuer_check: Str? = if start.auth_base == DEFAULT_AUTH_BASE { DEFAULT_AUTH_BASE } else { null }
+  let verified = match fetch_jwks(start.auth_base, 15000) {
+    Ok(jwks) => validate_id_token(reply.id_token, jwks, issued_client, start.nonce, time.now(), expected_issuer: issuer_check)
+    Err(problem) => Err(problem)
+  }
+  if let Err(problem) = verified {
+    let html = "<html><body><p>Sign-in failed. You can close this window.</p></body></html>"
+    let _ = conn.send(bytes.from_text(f"HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\nContent-Length: {html.byte_len()}\r\nConnection: close\r\n\r\n"))
+    let _ = conn.send(bytes.from_text(html))
+    let _ = conn.close()
+    return Err(problem)
+  }
+  let identity = verified?
   let scopes = collect {
     for piece in reply.scope.split(separator: " ") {
       yield piece when !piece.is_empty()
@@ -814,6 +853,10 @@ export proc finish_login(home: Path, start: LoginStart, timeout_ms: Int) -> Resu
   }
   let host = host_id(home, false)? ?? ""
   store_account(home, identity, issued_client, host, scopes, reply)
+  let html = "<html><body><p>Signed in. You can close this window.</p></body></html>"
+  let _ = conn.send(bytes.from_text(f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {html.byte_len()}\r\nConnection: close\r\n\r\n"))
+  let _ = conn.send(bytes.from_text(html))
+  let _ = conn.close()
   Ok({subject: identity.subject, email: identity.email, client_id: issued_client, plan_usage: PLAN_SCOPE in scopes})
 }
 

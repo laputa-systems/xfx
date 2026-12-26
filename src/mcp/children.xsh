@@ -1,5 +1,6 @@
 ##! Supervised XMCP stdio and Streamable HTTP child transport with bounded lifetime.
 
+use composition.environment
 use composition.trust
 use json
 use mcp.client
@@ -197,7 +198,7 @@ export proc bounded(servers: List[Server], limit: Int) -> Result[Unit, Error] {
 proc open_connection(server: Server) -> Result[client.Connection, Error] {
   let options = client.options("xfx", "0.0.21", quiet: 5s, longest: 60s, max_message: 1048576, headers: server.headers)
   return client.connect(server.url, options) when !server.url.is_empty()
-  client.start(server.command, options)
+  client.start(environment.wrapped_command(server.command), options)
 }
 
 proc start_server(server: Server) -> Result[Child, Error] {

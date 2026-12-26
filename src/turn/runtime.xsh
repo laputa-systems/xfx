@@ -97,6 +97,10 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
           Err(cause) => {
             if interactive {
               let stop: Stop = if cause is wire.StreamError.Interrupted or cause is Timeout { Cancelled } else { Refused }
+              if cmd.mode == .Acp and rx"^(subscription route rejected \([0-9]{3}\)(: [A-Za-z0-9_.-]{1,64})?|provider response failed: [A-Za-z0-9_.-]{1,64}|provider stream error: [A-Za-z0-9_.-]{1,64})$".matches(cause.message) {
+                eprint f"xfx acp: provider stop: {cause.message}"
+                io.flush_stderr()
+              }
               return stop_outcome(stop, state, current.inputs, current.outputs, current.calls, current.step, id, "")
             }
             return Err(TurnError.Provider(cause))

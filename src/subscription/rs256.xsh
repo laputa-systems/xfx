@@ -335,10 +335,10 @@ proc split_jws(token: Str) -> Result[ParsedJws, Error] {
 
 proc select_key(set: KeySet, kid: Str?) -> Result[RsaKey, Error] {
   if let wanted = kid {
-    for key in set.keys {
-      return Ok(key) when key.kid != null and key.kid == wanted
-    }
-    fail f"no JWKS key for kid {wanted}"
+    let matches = [key for key in set.keys if key.kid != null and key.kid == wanted]
+    fail f"no JWKS key for kid {wanted}" if matches.is_empty()
+    fail f"ambiguous JWKS key id {wanted}" when matches.len() > 1
+    return Ok(matches[0])
   }
   fail "JWT key id missing for multi-key JWKS" when set.keys.len() != 1
   fail "JWKS has no RSA signing key" when set.keys.is_empty()

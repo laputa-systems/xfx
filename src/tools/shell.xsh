@@ -1,5 +1,6 @@
 ##! Bounded shell command tool with explicit permission metadata.
 
+use composition.environment
 use process
 
 const MAX_COMMAND = 16384
@@ -53,7 +54,8 @@ proc bounded_text(data: Bytes) -> Str {
 proc execute(call_id: Str, name: Str, fields: Map[Any], command: Str, timeout_ms: Int) -> Result[Call, Error] {
   let cwd = fs.cwd()?
   let interpreter = if fs.access(p"/bin/bash", execute: true) ?? false { "/bin/bash" } else { "/bin/sh" }
-  let plan = process.command_argv(interpreter, ["bash", "-c", command], cwd:, timeout: timeout_ms * 1ms)
+  let kept_env = environment.scrubbed_env() ?? { |_| return fail_call(call_id, name, fields, "tool_shell_error", "spawn_failed", "shell environment could not be prepared") }
+  let plan = process.command_argv(interpreter, ["bash", "-c", command], cwd:, timeout: timeout_ms * 1ms, env: kept_env, env_clear: true)
   let captured_result = process.capture(plan, max_output: CAPTURE_LIMIT)
   if let Err(problem) = captured_result {
     if problem is Timeout {

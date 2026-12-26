@@ -1,5 +1,6 @@
 ##! External editor handoff for the terminal composer draft.
 
+use composition.environment
 use env
 use fs
 use process
@@ -79,7 +80,8 @@ export proc edit_with(seed: Str, visual: Str, editor: Str, tmpdir: Str) -> Outco
     let _ = root.remove(rel, dir: true)
   }
   let draft = base / name
-  let plan = process.command_argv(words[0], [@words, f"{draft}"], same_group: true) ?? { |_| return Failed(.InvalidCommand) }
+  let kept_env = environment.scrubbed_env() ?? { |_| return Failed(.EditorFailed) }
+  let plan = process.command_argv(words[0], [@words, f"{draft}"], same_group: true, env: kept_env, env_clear: true) ?? { |_| return Failed(.InvalidCommand) }
   let child = spawn plan ?? { |_| return Failed(.EditorFailed) }
   let status = wait child ?? { |_| return Failed(.EditorFailed) }
   return Canceled when !status.ok and status.exited()

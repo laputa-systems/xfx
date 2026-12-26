@@ -44,6 +44,13 @@ proc help() {
   print "Example: xfx acp --provider omlx --model local-model --effort low --log-file acp.log"
 }
 
+proc provider_stop(problem: Error) -> Str? {
+  if let runtime.TurnError.Provider {cause} = problem {
+    return cause.message when rx"^(subscription route rejected \([0-9]{3}\)(: [A-Za-z0-9_.-]{1,64})?|provider response failed: [A-Za-z0-9_.-]{1,64}|provider stream error: [A-Za-z0-9_.-]{1,64})$".matches(cause.message)
+  }
+  null
+}
+
 proc diagnostic(problem: Error) -> Str {
   return problem.message when problem is identity.InputError.Invalid
   if let runtime.TurnError.Write {cause} = problem {
@@ -61,6 +68,7 @@ proc diagnostic(problem: Error) -> Str {
   return "turn hook failed" when problem is runtime.TurnError.Hook
   if let runtime.TurnError.Provider {cause} = problem {
     return "provider deadline exceeded" when cause is Timeout
+    if let typed = provider_stop(problem) { return typed }
     return "provider exchange failed"
   }
   return "deadline exceeded" when problem is Timeout
@@ -302,8 +310,13 @@ export proc dispatch(words: List[Str]) {
     }
     Ok(cmd) => {
       if let Err(problem) = runtime.run_turn(cmd) {
-        if "--json" in words { print r"""{"exit_code":1,"error":"TurnFailed","final_output":"","session_id":"","tool_calls":[]}""" }
-        eprint f"xfx: turn failed ({diagnostic(problem)}). Check session state and the loopback provider before retrying"
+        let reason = diagnostic(problem)
+        if "--json" in words {
+          var receipt: Map[Any] = {exit_code: 1, error: "TurnFailed", final_output: "", session_id: "", tool_calls: []}
+          if let typed = provider_stop(problem) { receipt["stop_code"] = typed }
+          print (json.encode(receipt)?)
+        }
+        eprint f"xfx: turn failed ({reason}). Check session state and the loopback provider before retrying"
         exit 1
       }
     }

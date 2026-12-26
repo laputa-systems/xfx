@@ -171,10 +171,20 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   unknown = optional_unknown(unknown, "cache_write_tokens", reply.cache_write)
   unknown = optional_unknown(unknown, "model_observed", reply.model_observed)
   unknown = optional_unknown(unknown, "effort_observed", reply.effort_observed)
-  var uncached = reply.inputs
-  if let reads = reply.cache_read {
-    fail "cache reads exceed prompt tokens" when reads > reply.inputs
-    uncached = reply.inputs - reads
+  var input_tokens: Any = null
+  var prompt_tokens: Any = null
+  var output_tokens: Any = null
+  if reply.accounted {
+    var uncached = reply.inputs
+    if let reads = reply.cache_read {
+      fail "cache reads exceed prompt tokens" when reads > reply.inputs
+      uncached = reply.inputs - reads
+    }
+    input_tokens = uncached
+    prompt_tokens = reply.inputs
+    output_tokens = reply.outputs
+  } else {
+    unknown = [@unknown, "input_tokens", "prompt_tokens", "output_tokens"]
   }
   Ok({
     request_id: reply.request_id,
@@ -185,9 +195,9 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
     purpose: "primary",
     turn_id: null,
     timestamp: null,
-    input_tokens: uncached,
-    prompt_tokens: reply.inputs,
-    output_tokens: reply.outputs,
+    input_tokens: input_tokens,
+    prompt_tokens: prompt_tokens,
+    output_tokens: output_tokens,
     reasoning_tokens: reply.reasoning,
     cache_read_tokens: reply.cache_read,
     cache_write_tokens: reply.cache_write,

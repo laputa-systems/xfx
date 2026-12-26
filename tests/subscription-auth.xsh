@@ -99,13 +99,22 @@ test subscription_authorize_url_and_token_validation {
   let identity = auth.validate_id_token(GOOD_TOKEN, jwks, "oaiapp_test", "nonce-1", now)?
   assert identity.subject == "subject-1" and identity.email == "fixture@example.invalid" and identity.audience == "oaiapp_test"
   assert identity.issuer == "https://auth.openai.com" and identity.exp == 4102444800
-  assert auth.validate_id_token(BAD_AUD_TOKEN, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
   assert auth.validate_id_token(WRONG_KID_TOKEN, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
   assert auth.validate_id_token(GOOD_TOKEN, wrong_jwks, "oaiapp_test", "nonce-1", now) is Err(_)
-  let cut = GOOD_TOKEN.count_chars() - 1
-  var tampered = GOOD_TOKEN[0..cut]
-  tampered += if GOOD_TOKEN.ends_with("w") { "x" } else { "w" }
-  assert auth.validate_id_token(tampered, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let token_parts = GOOD_TOKEN.split(separator: ".")
+  let signature = token_parts[2]
+  let flipped = if signature.starts_with("a") { "b" } else { "a" }
+  let tampered = token_parts[0] + "." + token_parts[1] + "." + flipped + signature[1..]
+  assert tampered != GOOD_TOKEN
+  let range_bytes = bytes.from_ints([255 for _ in range(256)])?
+  let out_of_range = token_parts[0] + "." + token_parts[1] + "." + b64url(range_bytes.decode_lossy())
+  assert auth.validate_id_token(out_of_range, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let bad_padding = token_parts[0] + "." + token_parts[1] + "." + signature[0..signature.count_chars() - 2] + "A"
+  assert auth.validate_id_token(bad_padding, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let duplicate_jwks = rs256.parse_jwks({keys: [{kty: "RSA", kid: "test-key-1", use: "sig", alg: "RS256", n: "mBRMVIv7l_fPLPIldVDl82i-dYCv3xn2l4TDbztBiMWwbJAwH4XnYxOhqDCCSr0DPFcYrPw1qRp0_IMGBENTVqHGTYZSF0OA1mRvN0aORxDAnlKsKt-4-XOgWy_RBFv1eJgc_XSlIOH8YNfQmtY0bsegF5d03AA0ID_Kn7RIVXL1rbqYw1AYBjiYqi7HUsorAsd8F9iR5riJdMwXsmDhBOSDC-Zfh7yR7oduXp-zcLTgmuvsWqT8jY2CZ4OOqyOZ71TcisdC1vnVRrh7cRlMDEntjOFfc-0rz_Y8BsKuz-DnH0zWx3Age2H7Mk9B8dw1rzJToRiHtJOTY99-Y-H8uQ", e: "AQAB"}, {kty: "RSA", kid: "test-key-1", use: "sig", alg: "RS256", n: "mBRMVIv7l_fPLPIldVDl82i-dYCv3xn2l4TDbztBiMWwbJAwH4XnYxOhqDCCSr0DPFcYrPw1qRp0_IMGBENTVqHGTYZSF0OA1mRvN0aORxDAnlKsKt-4-XOgWy_RBFv1eJgc_XSlIOH8YNfQmtY0bsegF5d03AA0ID_Kn7RIVXL1rbqYw1AYBjiYqi7HUsorAsd8F9iR5riJdMwXsmDhBOSDC-Zfh7yR7oduXp-zcLTgmuvsWqT8jY2CZ4OOqyOZ71TcisdC1vnVRrh7cRlMDEntjOFfc-0rz_Y8BsKuz-DnH0zWx3Age2H7Mk9B8dw1rzJToRiHtJOTY99-Y-H8uQ", e: "AQAB"}]})?
+  assert auth.validate_id_token(GOOD_TOKEN, duplicate_jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token_claims(payload_of(GOOD_TOKEN), "oaiapp_test", "nonce-1", now, expected_issuer: "https://other.example") is Err(_)
+  assert auth.validate_id_token(GOOD_TOKEN, jwks, "", "nonce-1", now) is Err(_)
   let alg_none = jwt({iss: "https://auth.openai.com", aud: "oaiapp_test", sub: "subject-1", exp: 4102444800, nonce: "nonce-1"})
   assert auth.validate_id_token(alg_none, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
   let hs_header = b64url("{\"alg\":\"HS256\",\"kid\":\"test-key-1\"}") + "." + b64url("{}") + ".sig"
@@ -208,6 +217,73 @@ test subscription_login_stores_private_credentials_and_status_redacts_tokens {
   }
 }
 
+test subscription_login_failure_stores_nothing_and_reports_failure {
+  tempdir dir {
+    let state = dir / "state"
+    let listener = net.listen("127.0.0.1", 0)?
+    let token_port = listener.port
+    let auth_base = f"http://127.0.0.1:{token_port}"
+    let start = auth.begin_login(state, auth_base, 0)?
+    let login = auth.LoginStart(url: start.url, state: start.state, nonce: "nonce-1", verifier: start.verifier, redirect_uri: start.redirect_uri, auth_base: start.auth_base, client: start.client, listener: start.listener, port: start.port)
+    let bad_token = jwt({iss: auth_base, aud: "oaiapp_test", sub: "subject-1", exp: time.now() / 1000 + 3600, nonce: "nonce-1"})
+    let token_body = json.encode({access_token: "access-token-canary", refresh_token: "refresh-token-canary", id_token: bad_token, token_type: "Bearer", expires_in: 3600, scope: "openid chatgpt.tokens.use.direct"})?
+    let discovery_body = json.encode({issuer: "https://auth.openai.com", jwks_uri: auth_base + "/jwks.json"})?
+    let callback_target = f"/auth/callback?code=code-1&state={start.state}&client_id=oaiapp_test"
+    let jobs = [0, 1, 2] |> par-map(jobs: 3) { |index|
+      if index == 0 {
+        var served = 0
+        while served < 3 {
+          let conn = listener.accept(timeout: 25s)?
+          let captured = read_request(conn)?
+          if captured.target == "/.well-known/openid-configuration" {
+            reply(conn, 200, "application/json", discovery_body)
+          } else if captured.target == "/jwks.json" {
+            reply(conn, 200, "application/json", TEST_JWKS)
+          } else {
+            reply(conn, 200, "application/json", token_body)
+          }
+          served += 1
+        }
+        "served"
+      } else if index == 1 {
+        var connected = null
+        var tries = 0
+        while tries < 100 {
+          if let Ok(found) = net.connect("127.0.0.1", start.port, 2s) {
+            connected = found
+            break
+          } else {
+            time.sleep(50ms)
+            tries += 1
+          }
+        }
+        guard let conn = connected else { fail "callback listener never came up" }
+        let _ = conn.send(bytes.from_text(f"GET {callback_target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"))
+        var raw = b""
+        loop {
+          let part = conn.recv(4096)?
+          break when part.is_empty()
+          raw = bytes.concat([raw, part])
+          break when raw.len() > 8192
+        }
+        raw.utf8() ?? ""
+      } else {
+        match auth.finish_login(state, login, 30000) {
+          Ok(_) => "unexpected:ok"
+          Err(problem) => "error:" + problem.message
+        }
+      }
+    }
+    assert "Sign-in failed" in jobs[1]
+    assert jobs[2].starts_with("error:") and "unsupported JWT algorithm" in jobs[2]
+    let status = auth.status(state)?
+    assert status.get("configured")? == false
+    let credentials_text = (state / "subscription/credentials.json").read_text()?
+    assert !("access-token-canary" in credentials_text) and !("refresh-token-canary" in credentials_text)
+    assert !("gpt-x" in jobs[1])
+  }
+}
+
 test subscription_broker_forwards_responses_and_rotates_refresh_token {
   let xsh = applet.current_exe()?.parent() / "xsh"
   let root = fs.cwd()?.resolve()?
@@ -267,10 +343,14 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
         let second = api_listener.accept(timeout: 25s)?
         let captured_two = read_request(second)?
         reply(second, 200, "application/json", catalog_reply)
+        let stream_failed = api_listener.accept(timeout: 25s)?
+        let captured_failed = read_request(stream_failed)?
+        let failed_events = "data: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp-f\",\"model\":\"gpt-x\",\"status\":\"failed\",\"error\":{\"code\":\"subscription_sharing_user_not_eligible\",\"message\":\"not eligible\"}}}\n\n"
+        reply(stream_failed, 200, "text/event-stream", failed_events)
         let third = api_listener.accept(timeout: 25s)?
         let captured_three = read_request(third)?
         reply(third, 429, "application/json", "{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\",\"message\":\"plan limit reached\"}}")
-        json.encode({catalog_auth: captured_catalog.authorization, catalog_target: captured_catalog.target, one_auth: captured_one.authorization, one_target: captured_one.target, one_body: captured_one.body, two_auth: captured_two.authorization, two_target: captured_two.target, three_auth: captured_three.authorization, three_target: captured_three.target})?
+        json.encode({catalog_auth: captured_catalog.authorization, catalog_target: captured_catalog.target, one_auth: captured_one.authorization, one_target: captured_one.target, one_body: captured_one.body, two_auth: captured_two.authorization, two_target: captured_two.target, three_auth: captured_three.authorization, three_target: captured_three.target, failed_auth: captured_failed.authorization, failed_target: captured_failed.target})?
       } else {
         let base = f"http://127.0.0.1:{broker_port}"
         let headers = [{name: "Authorization", value: "Bearer " + key}, {name: "Content-Type", value: "application/json"}]
@@ -280,8 +360,10 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
         let unauthorized = net.request({method: "POST", url: base + "/v1/responses", headers: wrong_headers, body: bytes.from_text("{}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
         let other = net.request({method: "POST", url: base + "/v1/chat/completions", headers: headers, body: bytes.from_text("{}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
         let unlisted = net.request({method: "POST", url: base + "/v1/responses", headers: headers, body: bytes.from_text("{\"model\":\"gpt-unlisted\"}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
+        let stream_failed = net.request({method: "POST", url: base + "/v1/responses", headers: headers, body: bytes.from_text("{\"model\":\"gpt-x\"}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
+        let mid_credentials = (state / "subscription/credentials.json").read_text()?
         let limited = net.request({method: "POST", url: base + "/v1/responses", headers: headers, body: bytes.from_text("{\"model\":\"gpt-limited\"}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
-        json.encode({responses_status: responses.status, responses_body: responses.body.utf8() ?? "", models_status: models.status, models_body: models.body.utf8() ?? "", unauthorized_status: unauthorized.status, other_status: other.status, unlisted_status: unlisted.status, unlisted_body: unlisted.body.utf8() ?? "", limited_status: limited.status, limited_body: limited.body.utf8() ?? ""})?
+        json.encode({responses_status: responses.status, responses_body: responses.body.utf8() ?? "", models_status: models.status, models_body: models.body.utf8() ?? "", unauthorized_status: unauthorized.status, other_status: other.status, unlisted_status: unlisted.status, unlisted_body: unlisted.body.utf8() ?? "", failed_status: stream_failed.status, failed_body: stream_failed.body.utf8() ?? "", mid_stop: mid_credentials, limited_status: limited.status, limited_body: limited.body.utf8() ?? ""})?
       }
     }
     let pid_text = pid_file.read_text()?
@@ -295,7 +377,7 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     let one_auth = upstream.get("one_auth")?.require(List[Any])?
     assert one_auth[0].require(Str)? == "Bearer fresh-access"
     let one_auth_text = json.encode(one_auth)?
-    assert !("provider-access" in one_auth_text)
+    assert !("stale-access" in one_auth_text)
     assert "fresh-access" in one_auth_text
     assert upstream.get("catalog_target")? == "/v1/models"
     let catalog_auth = upstream.get("catalog_auth")?.require(List[Any])?
@@ -313,6 +395,11 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     assert "gpt-x" in models_body
     assert client_result.get("unauthorized_status")? == 401
     assert client_result.get("other_status")? == 404
+    assert client_result.get("failed_status")? == 200
+    let failed_body = client_result.get("failed_body")?.require(Str)?
+    assert "subscription_sharing_user_not_eligible" in failed_body
+    let mid_stop = client_result.get("mid_stop")?.require(Str)?
+    assert "subscription_sharing_user_not_eligible" in mid_stop and "\"kind\":\"ineligible\"" in mid_stop
     assert client_result.get("unlisted_status")? == 403
     let unlisted_body = client_result.get("unlisted_body")?.require(Str)?
     assert "model_not_entitled" in unlisted_body
@@ -326,12 +413,21 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     assert tokens.get("access_token")? == "fresh-access"
     assert tokens.get("refresh_token")? == "refresh-2"
     let saved_text = (state / "subscription/credentials.json").read_text()?
-    assert !("provider-access" in saved_text)
+    assert !("stale-access" in saved_text)
     let status = auth.status(state)?
     let limits = status.get("limits")?.require(Map[Any])?
     assert limits.get("known")? == false
     let event = limits.get("last_event")?.require(Map[Any])?
     assert event.get("code")? == "subscription_sharing_usage_limit_exceeded"
     assert event.get("kind")? == "plan_limit" and event.get("status")? == 429
+    assert auth.logout(state)? == true
+    let signed_out = auth.status(state)?
+    assert signed_out.get("configured")? == false
+    let signed_out_entitlement = signed_out.get("entitlement")?.require(Map[Any])?
+    assert signed_out_entitlement.get("cached")? == false
+    let signed_out_limits = signed_out.get("limits")?.require(Map[Any])?
+    assert signed_out_limits.get("last_event")? == null
+    let after_text = (state / "subscription/credentials.json").read_text()?
+    assert !("subscription_sharing_usage_limit_exceeded" in after_text) and !("gpt-x" in after_text) and !("fresh-access" in after_text)
   }
 }
