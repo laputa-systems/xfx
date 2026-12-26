@@ -265,3 +265,23 @@ test expert_routes_admit_max_effort {
     }
   }
 }
+
+test gateway_without_a_credential_file_keeps_the_frozen_fixture_admission {
+  tempdir home {
+    let fx_home = home / ".fx"
+    fx_home.mkdir()
+    write_route(home, "gateway", "vercel-ai-gateway", "http://127.0.0.1:9/v1", {type: "none"}, "fixture-model")
+    let cmd = env ({FX_HOME: f"{fx_home}"}) {
+      identity.parse(["ask", "--no-save", "--provider", "gateway", "--", "hi"])
+    } ?? { |_| fail "gateway with auth none and a loopback fixture model was refused" }
+    assert cmd.model == "fixture-model"
+    write_route(home, "openrouter", "openai-chat-completions", "http://127.0.0.1:9/v1", {type: "none"}, "fixture-model")
+    let refused = env ({FX_HOME: f"{fx_home}"}) {
+      identity.parse(["ask", "--no-save", "--provider", "openrouter", "--", "hi"])
+    }?
+    match refused {
+      Ok(_) => fail "openrouter admitted a model other than the pinned one"
+      Err(_) => ()
+    }
+  }
+}

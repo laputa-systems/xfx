@@ -329,8 +329,9 @@ proc model_of(raw: Map[Any], provider: Str, requested: Str?) -> Result[Str, Erro
   Ok(model)
 }
 
-proc approval(model: Str, effort: Effort, route: Route) -> Result[Unit, Error] {
-  return Err(InputError.Invalid("unapproved --model or --effort")) when route in [Router, Gateway] and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
+proc approval(model: Str, effort: Effort, route: Route, credential_file: Bool) -> Result[Unit, Error] {
+  let pinned = route == Router or (route == Gateway and credential_file)
+  return Err(InputError.Invalid("unapproved --model or --effort")) when pinned and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
   Ok(())
 }
 
@@ -391,7 +392,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let model = model_of(raw, provider, requested)?
   let explicit_effort: Str? = if "--effort" in options { options["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
-  approval(model, effort, route)?
+  approval(model, effort, route, target.auth_path != null)?
   let mode = if "--stream-events" in options { Events } else if "--json" in options { Json } else { Text }
   var limit_text = "2000"
   if let Ok(value) = e"FX_MAX_AGENT_STEPS" { limit_text = value }
@@ -458,7 +459,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   let model = model_of(raw, provider, requested_model)?
   let explicit_effort: Str? = if "--effort" in values { values["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
-  approval(model, effort, route)?
+  approval(model, effort, route, target.auth_path != null)?
   var limit = 2000
   if "max_agent_steps" in raw {
     let configured = raw.get("max_agent_steps") ?? null

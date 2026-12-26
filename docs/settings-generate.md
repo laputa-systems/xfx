@@ -56,6 +56,6 @@ Provider routes: `omlx`, `opencode-go`, `openrouter` (protocol `openai-chat-comp
 
 ## Profile files
 
-The generated object is the content of `<FX_HOME>/settings.json` (or `<FX_HOME>/profiles/<name>/settings.json` with `--profile NAME`). Sibling profile files are separate and are not generated here: `hooks.json`, `hooks-trust.json` (written by `xfx trust`), `mcp.json`, and `.agents/instructions`. See [hooks.md](hooks.md) and [usr-worker.md](usr-worker.md).
+The generated object is the content of `<FX_HOME>/settings.json` (or `<FX_HOME>/profiles/<name>/settings.json` with `--profile NAME`). Sibling profile files are separate and are not generated here: `hooks.json`, `hooks-trust.json` (written by `xfx trust`), `mcp.json` (profile key `"mcp"`), and `.agents/instructions/AGENTS.md`. Their exact schemas are in [profile-files.md](profile-files.md); hook semantics in [hooks.md](hooks.md).
 
 `effort` in `settings.json` is the default when `--effort` is not passed to `ask`, `acp` or `tui`; the flag still overrides it. `settings` is checked by `tests/settings-gen.xsh` (tier rendering, refusals and the effort default).

@@ -25,7 +25,7 @@ XFX keeps provider credentials out of worker configuration. Two routes may take 
 
 - The endpoint must be the pinned origin above, or a loopback `http://127.0.0.1:<port>/v1` proxy (fixtures). Any other host, protocol or route with `auth.type: "file"` is refused at admission with `loopback proxy required`.
 - `gateway` must be selected explicitly with `--provider gateway` (or `FX_PROVIDER`), as before.
-- Both routes admit only the pinned model `deepseek/deepseek-v4.1-flash-1214` at effort `low`, `high` or `max`; anything else fails with `unapproved --model or --effort`.
+- `openrouter` admits only the pinned model `deepseek/deepseek-v4.1-flash-1214` at effort `low`, `high` or `max`. `gateway` with a credential file (`auth.type: "file"`, the Token Pass route) is held to the same pin; `gateway` with `auth.type: "none"` on a loopback proxy keeps the frozen fixture admission (any configured model), whose wire shape is checked by the X2 grade.
 
 ## Credential file rules (fail closed)
 

@@ -1,0 +1,51 @@
+# Profile files
+
+`<FX_HOME>/settings.json` (or `<FX_HOME>/profiles/<name>/settings.json` with `--profile NAME`) is the only file `xfx ask`, `acp` and `tui` need. Sibling files in the same profile home are read when present; all are optional.
+
+| File | Purpose | Loaded under folder trust? |
+| --- | --- | --- |
+| `settings.json` | provider, models, providers (connections), effort, tools, permission | no |
+| `hooks.json` | FX-compatible `PreToolUse` hooks: profile and workspace layers | no (profile layer needs only an approved hash) |
+| `hooks-trust.json` | folder trust list and approved hook file hashes | n/a (must be mode 0600) |
+| `mcp.json` | profile MCP servers | no |
+| `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt | no (labeled trusted) |
+
+`xfx status --json` reports the loaded servers (`mcp_servers`), `mcp_awaits_trust`, `hooks_approved` and `trusted` without making a model call or network request (see [status-doctor.md](status-doctor.md)).
+
+## `mcp.json`
+
+The profile key is **`"mcp"`** (not `mcpServers`):
+
+```json
+{
+  "mcp": {
+    "agent-mail": {"command": "/path/to/agent-mail", "args": ["--stdio"]},
+    "docs": {"url": "http://127.0.0.1:7331/mcp", "headers": {"x-token": "..."}}
+  }
+}
+```
+
+Each entry is either a stdio command (`command`, optional `args`, `env`) or a Streamable HTTP endpoint (`url`, optional `headers`). A `url` must be `https://` or loopback `http://127.0.0.1:<port>/...`; an entry with both `command` and `url`, or neither, is refused. Tools are exposed to the model as `mcp_<server>_<tool>`. An unknown or absent key yields no profile servers. The project file uses a different key: `<workspace>/.mcp.json` is `{"mcpServers": {...}}` and its servers load only when the workspace is trusted. The ACP `session/new` `mcpServers` array is a list of `{name, command, args}` / `{name, url, headers}` entries.
+
+## `hooks.json`
+
+FX-compatible: the profile layer is `{"hooks": {"PreToolUse": [{"matcher": "...", "hooks": [{"type": "command", "command": "...", "timeout": 5}]}]}}`; the workspace layer lives in the same file under `{"workspaces": {"<absolute workspace>": {"hooks": {"PreToolUse": [...]}}}}`. Only **`PreToolUse`** is read. Other event names (`PostToolUse`, `UserPromptSubmit`, `SessionStart`, ...) are ignored and their handlers never run. See [hooks.md](hooks.md) for matcher, exit code and decision rules.
+
+## `hooks-trust.json`
+
+Mode 0600 (group- or other-writable, linked or malformed files are refused). It holds the folder trust list `folders` and the hook approvals:
+
+```json
+{
+  "version": 1,
+  "folders": ["/abs/workspace"],
+  "approved": [{"path": "/abs/profile/hooks.json", "hooks_sha256": "..."}],
+  "disabled": [{"workspace": "/abs/workspace", "id": "ws-hook"}]
+}
+```
+
+`approved` entries may carry `workspace` for the workspace layer root (absent for profile and project layers). `xfx trust [--forget|--status]` records or reports a workspace in `folders`; approval itself is written by the trusted side (there is no automatic approval). Profile-layer hooks need an approved hash entry only; the project layer (`<workspace>/.fx/hooks.json`, `<workspace>/.mcp.json`) needs the workspace in `folders`.
+
+## `.agents/instructions`
+
+XFX reads `AGENTS.md` in each trusted home root: `<FX_HOME>/.agents/instructions/AGENTS.md` and `<FX_HOME>/.fx/AGENTS.md` (bounded to 64 KiB each). Other file names in those directories are not read. `AGENTS.md` files from the workspace ancestors are added as untrusted guidance. Nothing in these files is persisted into the session log.
