@@ -241,3 +241,13 @@ Built from `22e8b12` (`924c826` adds only `docs/bench-xfx-overhead.md`). The arc
 | linux-x64 | 10,619,816 | `963f0d06642340adead79e5068c6567b78fe401b986e109db6d0ca4a0e438d97` |
 
 Built with `dev/artifact.xsh` from `f19b5de` (FX-16 `xfx mcp call` bridge fix; the hook-event change `56c34ce` landed after and is not in these archives). Relocated darwin archive under `env -i PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `xfx status --json` answers (no fx/pi/codex found). Proposed tag `release-f19b5de…`; publication is owner-gated.
+
+## Artifacts at `d88a92e` (combined head for the usr pin: `xfx mcp call` large-reply fix + hook events + `additionalContext`; supersedes `f19b5de` and `22e8b12`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,010,236 | `61e2aa9e5d1eb5ee91668ad73fcd60cecdbe0c393d473229b9869f0f1bca9dfd` |
+| linux-arm64 | 8,956,296 | `3bcce0523369af63d2749c1b04e3334c8c879f0f185f1d35c365b0d999a404f9` |
+| linux-x64 | 10,620,960 | `ae1055e916c35ea1db2989692d2bbc09fb8a2e0b09a58d4d9ba082618228384a` |
+
+Built with `dev/artifact.xsh` from main `d88a92e` (`f19b5de` bridge fix, `56c34ce` hook events, `d88a92e` `additionalContext`). Relocated darwin archive under `env -i PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `fx`/`pi`/`codex` are not found. Proposed tag `release-d88a92e…`; publication is owner-gated.
