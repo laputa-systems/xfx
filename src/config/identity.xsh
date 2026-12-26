@@ -9,6 +9,9 @@ export enum Effort { Low, Medium, High, ExtraHigh, Maximum }
 ## Safe descriptions for rejected command arguments.
 export error InputError = Invalid(message: Str)
 
+## Harness version reported by `--version`, `agentInfo.version` and observation records.
+export const VERSION = "0.0.21"
+
 ## Render the effort at the provider boundary.
 export pure effort_name(effort: Effort) -> Str {
   match effort {
@@ -253,7 +256,8 @@ proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
   Ok(tools)
 }
 
-proc home_of(profile: Str) -> Result[Path, Error] {
+## The profile settings and legacy session home for an optional profile name.
+export proc home_of(profile: Str) -> Result[Path, Error] {
   let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
   var home = fp"{base}"
   if !profile.is_empty() {
@@ -445,6 +449,39 @@ export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
 ## Parse the terminal command from trusted profile settings and explicit flags.
 export proc parse_tui(words: List[Str]) -> Result[AcpConfig, Error] {
   parse_service(words, "tui")
+}
+
+## One observation request over the session stores.
+export type ObserveCommand = {profile: Str, store: Str?, session: Str?, xd_store: Str?}
+
+## Parse the read-only observe command and its optional store selectors.
+export proc parse_observe(words: List[Str]) -> Result[ObserveCommand, Error] {
+  return Err(InputError.Invalid("missing observe command")) if words.is_empty()
+  var i = 0
+  var profile = ""
+  if words[0] == "--profile" {
+    return Err(InputError.Invalid("missing profile")) unless words.len() >= 3
+    return Err(InputError.Invalid("empty profile")) if words[1].is_empty()
+    profile = words[1]
+    i = 2
+  }
+  return Err(InputError.Invalid("expected observe")) unless i < words.len() and words[i] == "observe"
+  i += 1
+  var store: Str? = null
+  var session: Str? = null
+  var xd_store: Str? = null
+  while i < words.len() {
+    let flag = words[i]
+    i += 1
+    continue when flag == "--json"
+    return Err(InputError.Invalid("unknown observe option")) unless flag in ["--store", "--session", "--xd-store"]
+    return Err(InputError.Invalid("expected a value for the observe option")) unless i < words.len()
+    let value = words[i]
+    i += 1
+    return Err(InputError.Invalid("empty observe option value")) when value.is_empty()
+    if flag == "--store" { store = value } else if flag == "--session" { session = value } else { xd_store = value }
+  }
+  Ok(ObserveCommand(profile:, store:, session:, xd_store:))
 }
 
 ## What `xfx trust` does with the current workspace.

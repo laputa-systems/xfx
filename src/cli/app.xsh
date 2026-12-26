@@ -4,10 +4,9 @@ use composition.trust
 use config.identity
 use io
 use process
+use session.observe
 use tui.app as tui_app
 use turn.runtime
-
-const VERSION = "0.0.21"
 
 proc help() {
   print "xfx — headless coding agent"
@@ -15,6 +14,7 @@ proc help() {
   print "       xfx [--profile NAME] acp [options]"
   print "       xfx [--profile NAME] tui [options]"
   print "       xfx [--profile NAME] trust [--forget | --status]"
+  print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -30,6 +30,7 @@ proc help() {
   print "tui options:"
   for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
   print "trust records the current folder in the profile trust file so its .mcp.json servers load."
+  print "observe prints the read-only session.observe/v1 JSON document for one session."
   print "Use FX_HOME (default ~/.fx) for settings.json and sessions."
   print "Flags override FX_PROVIDER and FX_MODEL, then settings apply."
   print "Exit 0 on success, 1 on failure or unsupported command, 2 on invalid ask or acp."
@@ -90,17 +91,52 @@ proc run_trust(cmd: identity.TrustCommand) {
   }
 }
 
+proc observe_homes(cmd: identity.ObserveCommand) -> List[Path] {
+  var homes = []
+  if let dir = cmd.store { return [fp"{dir}"] }
+  let state = e"XFX_STATE_HOME" ?? f"{e"HOME"?}/.local/state/xfx"
+  homes += [fp"{state}"]
+  let legacy = identity.home_of(cmd.profile) ?? { |_| fp"{e"HOME"?}/.fx" }
+  if f"{legacy}" != f"{fp"{state}"}" { homes += [legacy] }
+  homes
+}
+
+proc run_observe(cmd: identity.ObserveCommand) {
+  for home in observe_homes(cmd) {
+    match observe.render(home, cmd.session, cmd.xd_store) {
+      Ok(text) => { print $text; return }
+      Err(problem) => {
+        if "session not found" in problem.message or "no session to observe" in problem.message { continue }
+        eprint f"xfx: observe failed ({problem.message})"
+        exit 1
+      }
+    }
+  }
+  eprint "xfx: session not found"
+  exit 1
+}
+
 ## Run one command, restricting failure output to public protocol data.
 export proc dispatch(words: List[Str]) {
   if words == ["--version"] {
-    print $VERSION
+    print $identity.VERSION
     return
   }
   let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
-    or words in [["trust", "--help"], ["trust", "-h"]]
-    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust"] and words[3] in ["-h", "--help"])
+    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe"] and words[3] in ["-h", "--help"])
   if wants_help {
     help()
+    return
+  }
+  if words[0] == "observe" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "observe") {
+    match identity.parse_observe(words) {
+      Err(problem) => {
+        eprint f"xfx: invalid observe options ({diagnostic(problem)}). Check xfx -h"
+        exit 2
+      }
+      Ok(cmd) => run_observe(cmd)
+    }
     return
   }
   if words[0] == "trust" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "trust") {

@@ -135,3 +135,7 @@ Each element is read from an xd store (`--xd-store PATH`, or the canonical `~/.l
 
 - `xfx observe --json` writes one document for one session (default: the most recently updated session under the state home, or `--session ID`).
 - `xfx observe --json` emits no other text on stdout; diagnostics go to stderr and exit non-zero on an unreadable store.
+- Without `--store`, the command looks under `$XFX_STATE_HOME` (default `~/.local/state/xfx`) first and then the legacy profile home (`$FX_HOME`, default `~/.fx`, with `profiles/NAME` for `--profile NAME`); `store_root` and `provenance` name where the records came from.
+- `--xd-store PATH` asks xd for its task view through `$XFX_XD_DIR/xd.xsh observe PATH --jsonl` using the same runtime and module path. The xd elements land unchanged in `xd`; when `XFX_XD_DIR` is unset or the xd observer fails, `xd` is empty and `xd_error` names the reason instead of failing the whole document.
+- `tool_calls` also carries `committed` (`false` for an uncommitted or pending call) and exposes a pending call with `result_status` and `result_text` null until its result is settled.
+- The current emitters report the recorded per-turn totals in `usage` (from the compact checkpoint or `outcome.json`, or the last committed turn's counters), never inventing per-request rows that the store does not hold; `request_id`, reasoning and cache fields are null and listed in `unknown`.
