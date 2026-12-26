@@ -203,8 +203,8 @@ proc cli_print(cmd: identity.Ask, id: Str, outcome: Outcome) {
   }
 }
 
-proc p_configured(cmd: identity.Ask) -> Result[List[children.Server], Error] {
-  let servers = children.configured(cmd.home) ?? { |cause| return Err(TurnError.Config(cause)) }
+proc p_configured(cmd: identity.Ask, workspace: Str) -> Result[List[children.Server], Error] {
+  let servers = children.configured(cmd.home, workspace) ?? { |cause| return Err(TurnError.Config(cause)) }
   children.bounded(servers, cmd.mcp_limit) ?? { |cause| return Err(TurnError.Config(cause)) }
   Ok(servers)
 }
@@ -219,11 +219,11 @@ proc p_execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, se
 export proc run_turn(cmd: identity.Ask) {
   let id = cmd.resume ?? random.secure_bytes(16)?.hex()
   fail "invalid session identity" unless rx"^[0-9a-f]{32}$".matches(id)
-  let servers = p_configured(cmd)?
+  let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
+  let servers = p_configured(cmd, workspace)?
   let hooks = cli_hooks()
   if cmd.save {
     let _writer = fs.lock(cmd.home / f"writer-{id}.lock", nonblocking: true, mode: 0o600) ?? { |cause| return Err(TurnError.Session(cause)) }
-    let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
     let state = store.begin(cmd.home, workspace, id, cmd.provider, cmd.model, cmd.resume != null) ?? { |cause| return Err(TurnError.Session(cause)) }
     let outer = within cmd.timeout { p_execute(cmd, id, state, hooks, servers, null, null) } ?? { |cause| return Err(cause) }
     let settled = outer ?? { |cause| return Err(cause) }

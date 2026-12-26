@@ -446,3 +446,35 @@ export proc parse_acp(words: List[Str]) -> Result[AcpConfig, Error] {
 export proc parse_tui(words: List[Str]) -> Result[AcpConfig, Error] {
   parse_service(words, "tui")
 }
+
+## What `xfx trust` does with the current workspace.
+export enum TrustAction: Str { Trust = "trust", Forget = "forget", Check = "status" }
+
+## One trust command: the profile home and folder it concerns.
+export type TrustCommand = {home: Path, workspace: Str, action: TrustAction}
+
+## Parse the trust command from the optional profile and one verb.
+export proc parse_trust(words: List[Str]) -> Result[TrustCommand, Error] {
+  return Err(InputError.Invalid("missing trust command")) if words.is_empty()
+  var i = 0
+  var profile = ""
+  if words[0] == "--profile" {
+    return Err(InputError.Invalid("missing profile")) unless words.len() >= 3
+    return Err(InputError.Invalid("empty profile")) if words[1].is_empty()
+    profile = words[1]
+    i = 2
+  }
+  return Err(InputError.Invalid("expected trust")) unless i < words.len() and words[i] == "trust"
+  i += 1
+  var action = Trust
+  var seen = false
+  while i < words.len() {
+    let flag = words[i]
+    i += 1
+    return Err(InputError.Invalid("unknown trust option")) unless flag in ["--forget", "--status"]
+    return Err(InputError.Invalid("duplicate trust option")) if seen
+    seen = true
+    action = if flag == "--forget" { Forget } else { Check }
+  }
+  Ok(TrustCommand(home: home_of(profile)?, workspace: f"{fs.cwd()?.resolve()?}", action:))
+}

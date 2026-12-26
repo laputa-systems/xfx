@@ -1,5 +1,6 @@
 ##! Headless command entry.
 use acp.server
+use composition.trust
 use config.identity
 use io
 use process
@@ -13,6 +14,7 @@ proc help() {
   print "Usage: xfx [--profile NAME] ask [options] -- PROMPT"
   print "       xfx [--profile NAME] acp [options]"
   print "       xfx [--profile NAME] tui [options]"
+  print "       xfx [--profile NAME] trust [--forget | --status]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -27,6 +29,7 @@ proc help() {
   print "tui runs the interactive terminal session for one configured loopback provider."
   print "tui options:"
   for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  print "trust records the current folder in the profile trust file so its .mcp.json servers load."
   print "Use FX_HOME (default ~/.fx) for settings.json and sessions."
   print "Flags override FX_PROVIDER and FX_MODEL, then settings apply."
   print "Exit 0 on success, 1 on failure or unsupported command, 2 on invalid ask or acp."
@@ -71,6 +74,22 @@ proc finish_interrupted(name: Str) {
   Ok(())
 }
 
+proc run_trust(cmd: identity.TrustCommand) {
+  match cmd.action {
+    identity.Trust => {
+      let changed = trust.trust(cmd.home, cmd.workspace) ?? { eprint f"xfx: trust failed ({.message})"; exit 1 }
+      if changed { print f"xfx: trusted {cmd.workspace}" } else { print f"xfx: already trusted {cmd.workspace}" }
+    }
+    identity.Forget => {
+      let changed = trust.forget(cmd.home, cmd.workspace) ?? { eprint f"xfx: trust failed ({.message})"; exit 1 }
+      if changed { print f"xfx: untrusted {cmd.workspace}" } else { print f"xfx: not trusted {cmd.workspace}" }
+    }
+    identity.Check => {
+      if trust.trusted(cmd.home, cmd.workspace) { print "trusted" } else { print "untrusted" }
+    }
+  }
+}
+
 ## Run one command, restricting failure output to public protocol data.
 export proc dispatch(words: List[Str]) {
   if words == ["--version"] {
@@ -78,9 +97,20 @@ export proc dispatch(words: List[Str]) {
     return
   }
   let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
-    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui"] and words[3] in ["-h", "--help"])
+    or words in [["trust", "--help"], ["trust", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust"] and words[3] in ["-h", "--help"])
   if wants_help {
     help()
+    return
+  }
+  if words[0] == "trust" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "trust") {
+    match identity.parse_trust(words) {
+      Err(problem) => {
+        eprint f"xfx: invalid trust options ({diagnostic(problem)}). Check xfx -h"
+        exit 2
+      }
+      Ok(cmd) => run_trust(cmd)
+    }
     return
   }
   if words[0] == "acp" or (words[0] == "--profile" and words.len() >= 3 and words[2] == "acp") {

@@ -172,7 +172,7 @@ proc turn_cancelled(control: Path?, session: Str) [fs, net, process, env, time, 
 }
 
 proc turn_worker(ask: identity.Ask, turn_dir: Path) -> Result[runtime.Outcome, Error] {
-  let servers = children.configured(ask.home) ?? { |cause| return Err(cause) }
+  let servers = children.configured(ask.home, ask.workspace) ?? { |cause| return Err(cause) }
   let hooks = runtime.Hooks(emit: turn_emit, decide: turn_decide, cancelled: turn_cancelled)
   runtime.session_turn(ask, hooks, servers, turn_dir, null)
 }
@@ -260,6 +260,11 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
       term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |problem| return Err(problem) }
     }
+  }
+
+  if children.awaits_trust(cfg.home, workspace) {
+    current = screen.apply(current, .Notice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
+    term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |problem| return Err(problem) }
   }
 
   let initial: List[Work] = [Poll("")]

@@ -1,5 +1,6 @@
 ##! Supervised XMCP stdio child transport with bounded process lifetime.
 
+use composition.trust
 use json
 use mcp.client
 
@@ -62,8 +63,7 @@ proc env_empty(raw: Map[Any], acp: Bool) {
   Ok(())
 }
 
-## Read configured stdio servers from a private home's mcp.json.
-export proc configured(home: Path) -> Result[List[Server], Error] {
+proc profile_servers(home: Path) -> Result[List[Server], Error] {
   let root = fs.open_root(home)?
   return Ok([]) unless root.exists(p"mcp.json")
   let file = root.read_regular(p"mcp.json", max_bytes: 65536) ?? { |problem|
@@ -84,6 +84,53 @@ export proc configured(home: Path) -> Result[List[Server], Error] {
     servers += [Server(name:, command: command_list(raw)?)]
   }
   Ok(servers)
+}
+
+proc project_servers(workspace: Str) -> Result[List[Server], Error] {
+  return Ok([]) when workspace.is_empty()
+  let base = fp"{workspace}"
+  return Ok([]) unless base.exists() ?? { |_| false }
+  let root = fs.open_root(base)?
+  let present = root.exists(p".mcp.json", follow_symlinks: false) ?? { return Err(error.failure(f"invalid .mcp.json: {.message}")) }
+  return Ok([]) unless present
+  let file = root.read_regular(p".mcp.json", max_bytes: 1048576) ?? { return Err(error.failure(f"invalid .mcp.json: {.message}")) }
+  let decoded = json.decode(file.data as Str) ?? { |_| return Err(error.failure("invalid .mcp.json: not JSON")) }
+  let fields = decoded.require(Map[Any]) ?? { |_| return Err(error.failure("invalid .mcp.json: not an object")) }
+  return Ok([]) unless "mcpServers" in fields
+  let section = fields.get("mcpServers") ?? null
+  return Ok([]) when section == null
+  let entries = section.require(Map[Any]) ?? { |_| return Err(error.failure("invalid .mcp.json: mcpServers is not an object")) }
+  let servers = collect {
+    for {key, value} in entries {
+      let name = server_name(key)?
+      let raw = value.require(Map[Any]) ?? { |_| return Err(error.failure(f"invalid .mcp.json server {name}")) }
+      env_empty(raw, false)
+      yield Server(name:, command: command_list(raw)?)
+    }
+  }
+  Ok(servers)
+}
+
+## Whether an untrusted workspace has a .mcp.json whose servers are being ignored.
+export proc awaits_trust(home: Path, workspace: Str) -> Bool {
+  let base = fp"{workspace}"
+  return false when workspace.is_empty() or trust.trusted(home, workspace)
+  (base / ".mcp.json").exists() ?? { |_| false }
+}
+
+## Read the profile servers and, when the folder is trusted, its project servers.
+export proc configured(home: Path, workspace: Str) -> Result[List[Server], Error] {
+  let servers = profile_servers(home)?
+  return Ok(servers) unless trust.trusted(home, workspace)
+  let extra = project_servers(workspace)?
+  var seen = [server.name for server in servers]
+  var combined = servers
+  for server in extra {
+    fail f"mcp server {server.name} is defined in both profile and project configuration" when server.name in seen
+    seen += [server.name]
+    combined += [server]
+  }
+  Ok(combined)
 }
 
 ## Parse the ACP session mcpServers list, accepting stdio entries only.
