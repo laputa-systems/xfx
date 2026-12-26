@@ -1,7 +1,7 @@
 ##! ACP server command entry.
 
 use acp.server
-use cli.common as common
+use cli.common
 use cli.text
 use config.identity
 use io
