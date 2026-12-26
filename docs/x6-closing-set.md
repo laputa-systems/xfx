@@ -15,7 +15,7 @@ make x6-closing
 # or: X1_ROOT=$PWD TMPDIR=$PWD/.work/tmp .work/tmp/xsh/target/debug/xsh dev/closing.xsh -- x6 "$PWD" "$(git rev-parse HEAD)" "" tests-only
 ```
 
-The runner writes one JSON report with `version: 1`, `milestone: "x6"`, `subject`, `evaluator` and `corpus` digests over the runner, manifest and all `tests/*.xsh`, the 17 X6 rows, `unmet`, and `closing: {cases, native, test_status}`.
+The runner writes one JSON report with `version: 1`, `milestone: "x6"`, `subject`, `evaluator` (SHA-256 over `dev/closing.xsh` and the manifest) and `corpus` (SHA-256 over all `tests/*.xsh`, the manifest, `dev/closing.xsh`, `dev/grade.xsh` and `dev/units.json`), the 17 X6 rows, `unmet`, and `closing: {cases, native, test_status}`.
 
 ## X6 cases
 

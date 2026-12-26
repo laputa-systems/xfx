@@ -324,7 +324,7 @@
       "id": "x4:observe-compact-statuses",
       "profile": "sessions",
       "test": "tests/observe.xsh::observe_compact_store_reports_usage_pending_and_restored_statuses",
-      "note": "Compact store reports usage, pending and restored statuses"
+      "note": "Compact store session reports provenance and updated_at, one completed summary usage row from checkpoint totals (cache fields null), committed entries and an empty lifecycle"
     },
     {
       "id": "x4:observe-compact-pending",

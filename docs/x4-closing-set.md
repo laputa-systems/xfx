@@ -17,7 +17,7 @@ make x4-closing
 # or: X1_ROOT=$PWD TMPDIR=$PWD/.work/tmp .work/tmp/xsh/target/debug/xsh dev/closing.xsh -- x4 "$PWD" "$(git rev-parse HEAD)" "" full
 ```
 
-The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject` (the exact Git head), `evaluator` and `corpus` digests over the runner, manifest, prior grade and all `tests/*.xsh`, the prior grade rows, the 77 X4 rows, `unmet` rows and `closing: {cases, native, test_status}`.
+The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject` (the exact Git head), `evaluator` (SHA-256 over `dev/closing.xsh` and the manifest), `corpus` (SHA-256 over all `tests/*.xsh`, the manifest, `dev/closing.xsh`, `dev/grade.xsh` and `dev/units.json`), the prior grade rows, the 77 X4 rows, `unmet` rows and `closing: {cases, native, test_status}`.
 
 ## X4 cases
 
@@ -75,7 +75,7 @@ The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject
 | `x4:qwen4-stock-denies` | qwen4 | `tests/qwen4.xsh::qwen4_stock_settings_denies_tools_without_an_xfx_permission_map` | Stock qwen4 settings without xfx permission load and deny tools |
 | `x4:observe-legacy-log` | sessions | `tests/observe.xsh::observe_legacy_log_projects_entries_calls_and_provenance` | Legacy FX log projects entries, calls and provenance |
 | `x4:observe-legacy-pending` | sessions | `tests/observe.xsh::observe_legacy_pending_turn_is_uncommitted_and_interrupted` | Legacy pending turn observed uncommitted/interrupted |
-| `x4:observe-compact-statuses` | sessions | `tests/observe.xsh::observe_compact_store_reports_usage_pending_and_restored_statuses` | Compact store reports usage, pending and restored statuses |
+| `x4:observe-compact-statuses` | sessions | `tests/observe.xsh::observe_compact_store_reports_usage_pending_and_restored_statuses` | Compact store session reports provenance and updated_at, one completed summary usage row from checkpoint totals (cache fields null), committed entries and an empty lifecycle |
 | `x4:observe-compact-pending` | sessions | `tests/observe.xsh::observe_compact_pending_effect_is_interrupted_with_call_status` | Compact pending effect interrupted with call status |
 | `x4:observe-bounds` | sessions | `tests/observe.xsh::observe_bounds_large_text_and_keeps_digest` | Large text bounded with digest |
 | `x4:observe-latest` | sessions | `tests/observe.xsh::observe_latest_and_unknown_session` | Latest and unknown session selection |
