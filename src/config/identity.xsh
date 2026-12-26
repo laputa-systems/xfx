@@ -274,6 +274,13 @@ export proc home_of(profile: Str) -> Result[Path, Error] {
   Ok(home)
 }
 
+proc effort_text_of(raw: Map[Any], explicit: Str?) -> Result[Str, Error] {
+  if let requested = explicit { return Ok(requested) }
+  return Ok("low") when "effort" not in raw
+  guard let configured = (raw.get("effort") ?? null).require(Str) else { return Err(InputError.Invalid("invalid effort")) }
+  Ok(configured)
+}
+
 proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Str, Error] {
   let providers = raw_map(raw, "providers")?
   guard let connection = providers.get(provider) else { return Err(InputError.Invalid("invalid proxy")) }
@@ -353,8 +360,8 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
     if let Ok(value) = e"FX_MODEL" { requested = value }
   }
   let model = model_of(raw, provider, requested)?
-  let effort_text = if "--effort" in options { options["--effort"] } else { "low" }
-  let effort = effort_of(effort_text)?
+  let explicit_effort: Str? = if "--effort" in options { options["--effort"] } else { null }
+  let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
   approval(model, effort, route)
   let mode = if "--stream-events" in options { Events } else if "--json" in options { Json } else { Text }
   var limit_text = "2000"
@@ -420,8 +427,8 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
     if let Ok(value) = e"FX_MODEL" { requested_model = value }
   }
   let model = model_of(raw, provider, requested_model)?
-  let effort_text = if "--effort" in values { values["--effort"] } else { "low" }
-  let effort = effort_of(effort_text)?
+  let explicit_effort: Str? = if "--effort" in values { values["--effort"] } else { null }
+  let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
   approval(model, effort, route)
   var limit = 2000
   if "max_agent_steps" in raw {
