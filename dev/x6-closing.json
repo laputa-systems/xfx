@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "milestone": "x6",
+  "prior": null,
+  "cases": [
+    {
+      "id": "x6:sign-in-authorize-url",
+      "profile": "auth",
+      "test": "tests/subscription-auth.xsh::subscription_authorize_url_and_token_validation",
+      "note": "Authorize URL parameters, PKCE pair, ID-token claim and signature validation, bad alg/kid/nonce/audience/issuer rejected"
+    },
+    {
+      "id": "x6:sign-in-store-redact",
+      "profile": "auth",
+      "test": "tests/subscription-auth.xsh::subscription_login_stores_private_credentials_and_status_redacts_tokens",
+      "note": "Login stores private 0600 credentials; status redacts tokens and clears on logout"
+    },
+    {
+      "id": "x6:sign-in-failure",
+      "profile": "auth",
+      "test": "tests/subscription-auth.xsh::subscription_login_failure_stores_nothing_and_reports_failure",
+      "note": "Failed verification stores nothing and reports failure"
+    },
+    {
+      "id": "x6:token-lifecycle-broker",
+      "profile": "auth",
+      "test": "tests/subscription-auth.xsh::subscription_broker_forwards_responses_and_rotates_refresh_token",
+      "note": "Broker forwards Responses and rotates the refresh token; refresh lock/serialization"
+    },
+    {
+      "id": "x6:entitlement-catalog",
+      "profile": "entitlement",
+      "test": "tests/subscription-models.xsh::subscription_catalog_parse_filters_and_preserves_order",
+      "note": "Catalog parser filters visibility=list, preserves order, rejects malformed rows"
+    },
+    {
+      "id": "x6:entitlement-models-cache",
+      "profile": "entitlement",
+      "test": "tests/subscription-models.xsh::subscription_models_command_caches_and_refreshes",
+      "note": "models CLI fetches once, reuses cache, refreshes, account-bound cache cleared on account switch"
+    },
+    {
+      "id": "x6:responses-projection",
+      "profile": "responses",
+      "test": "tests/subscription.xsh::subscription_projection_builds_responses_request",
+      "note": "Responses request projection shape and forbidden fields omitted"
+    },
+    {
+      "id": "x6:responses-ask-e2e",
+      "profile": "responses",
+      "test": "tests/subscription.xsh::subscription_ask_end_to_end_through_loopback_broker",
+      "note": "End-to-end CLI turn over loopback broker with tool round trip and observed usage rows"
+    },
+    {
+      "id": "x6:responses-config",
+      "profile": "responses",
+      "test": "tests/subscription.xsh::subscription_rejects_bad_configuration",
+      "note": "Non-loopback/protocol/auth/missing-key bad configuration rejected"
+    },
+    {
+      "id": "x6:keyless-boundary",
+      "profile": "boundary",
+      "test": "tests/subscription.xsh::subscription_worker_shell_cannot_read_broker_key",
+      "note": "Worker shell cannot read XFX_BROKER_KEY; key absent from results, logs, observe"
+    },
+    {
+      "id": "x6:typed-refusals",
+      "profile": "refusal",
+      "test": "tests/subscription.xsh::subscription_cli_reports_typed_provider_stops",
+      "note": "Typed provider stops reach CLI JSON stop_code/stderr and ACP refusal errorCode"
+    },
+    {
+      "id": "x6:provider-failures-limits",
+      "profile": "refusal",
+      "test": "tests/subscription.xsh::subscription_surfaces_provider_failures_and_limits",
+      "note": "Provider failures and plan-limit stops surface with typed codes"
+    },
+    {
+      "id": "x6:cache-epoch",
+      "profile": "cache",
+      "test": "tests/telemetry.xsh::cache_epoch_tracks_prefix_identity",
+      "note": "Cache epoch derived from request prefix identity"
+    },
+    {
+      "id": "x6:cache-telemetry-flow",
+      "profile": "cache",
+      "test": "tests/telemetry.xsh::provider_identity_and_cache_telemetry_flow_through_checkpoint_and_observation",
+      "note": "Identity and cache telemetry flow through checkpoint and observation"
+    },
+    {
+      "id": "x6:cache-pending-aborted",
+      "profile": "cache",
+      "test": "tests/telemetry.xsh::pending_usage_is_marked_interrupted_and_abort_keeps_it_aborted",
+      "note": "Pending rows interrupted; aborted rows stay aborted"
+    },
+    {
+      "id": "x6:cache-conflicting-usage",
+      "profile": "cache",
+      "test": "tests/telemetry.xsh::conflicting_response_identity_and_cache_usage_are_rejected",
+      "note": "Conflicting response identity and cache usage rejected"
+    },
+    {
+      "id": "x6:cache-legacy-log",
+      "profile": "cache",
+      "test": "tests/telemetry.xsh::legacy_session_log_records_per_request_usage",
+      "note": "Legacy session log records per-request usage"
+    }
+  ],
+  "unmet": [
+    {
+      "id": "x6:live-sign-in-consent",
+      "reason": "G2 live sign-in and live subscription inference require owner consent; parked by principal (D7 live turn skipped)"
+    },
+    {
+      "id": "x6:cache-hillclimb",
+      "reason": "owner-budgeted cache hillclimb versus the incumbent Codex subscription harness runs only after full functional correctness and owner budget"
+    },
+    {
+      "id": "x6:multi-host-cache",
+      "reason": "separately approved multi-host cache cases are not offline-testable"
+    },
+    {
+      "id": "x6:native-linux",
+      "reason": "native Linux target qualification is X5 scope; Darwin arm64 run only"
+    }
+  ]
+}

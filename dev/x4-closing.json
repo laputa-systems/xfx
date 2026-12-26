@@ -1,0 +1,478 @@
+{
+  "version": 1,
+  "milestone": "x4",
+  "prior": {
+    "manifest": "dev/units.json",
+    "grade": "dev/grade.xsh",
+    "cases": 100,
+    "note": "the frozen X1-X3 closing set (100 native cases) is re-run by dev/grade.xsh and included first"
+  },
+  "cases": [
+    {
+      "id": "x4:tools-edit-roundtrip",
+      "profile": "tools",
+      "test": "tests/tools.xsh::edit_write_file_and_edit_file_round_trip",
+      "note": "write_file/edit_file round trip plus ambiguity, missing and invalid-path refusals"
+    },
+    {
+      "id": "x4:tools-shell-bounded",
+      "profile": "tools",
+      "test": "tests/tools.xsh::shell_runs_and_reports_bounded_output",
+      "note": "shell action=run bounded output, exit status and argument refusals"
+    },
+    {
+      "id": "x4:hooks-require-approval",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_require_approval_and_match_tool_names",
+      "note": "Unapproved, changed or writable hook files do not run; matcher resolves tool names and aliases"
+    },
+    {
+      "id": "x4:hooks-allow-ask-exit-codes",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_honor_allow_ask_exit_codes_and_on_failure",
+      "note": "allow/deny/ask decisions, exit code 2 deny and on_failure block behave as documented"
+    },
+    {
+      "id": "x4:hooks-project-trust",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_project_layer_needs_folder_trust_and_fix_ignores_changed_or_writable_files",
+      "note": "Project hooks load only in a trusted folder; changed or writable files are ignored"
+    },
+    {
+      "id": "x4:hooks-workspace-disabled",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_workspace_layer_and_disabled_entries",
+      "note": "Workspace hook layer runs and disabled entries are skipped"
+    },
+    {
+      "id": "x4:hooks-env-scrub",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_scrub_broker_key_from_hook_environment",
+      "note": "Hook handlers never see XFX_BROKER_KEY"
+    },
+    {
+      "id": "x4:hooks-deny-e2e",
+      "profile": "composition",
+      "test": "tests/hooks.xsh::hooks_deny_tool_call_end_to_end",
+      "note": "A PreToolUse hook denies a shell call in a loopback turn; the blocked command never runs"
+    },
+    {
+      "id": "x4:code-mode-menu-actions",
+      "profile": "composition",
+      "test": "tests/code-mode.xsh::code_mode_toolbox_menu_actions_and_policy",
+      "note": "Toolbox menu, search/open/run, schema, policy denial before MCP call, hidden and malformed names"
+    },
+    {
+      "id": "x4:code-mode-loopback-turn",
+      "profile": "composition",
+      "test": "tests/code-mode.xsh::code_mode_toolbox_loopback_turn_end_to_end",
+      "note": "Loopback turn offers toolbox, injects menu, runs allowed MCP tool, denies denied tool without server call"
+    },
+    {
+      "id": "x4:mcp-http-config",
+      "profile": "mcp",
+      "test": "tests/mcp-http.xsh::mcp_http_config_parses_urls_headers_and_trust",
+      "note": "Configured HTTP MCP servers parse from profile/project/ACP with trust gating and headers"
+    },
+    {
+      "id": "x4:mcp-http-reject",
+      "profile": "mcp",
+      "test": "tests/mcp-http.xsh::mcp_http_config_rejects_ambiguous_and_insecure_entries",
+      "note": "Ambiguous, missing and non-loopback HTTP entries are refused"
+    },
+    {
+      "id": "x4:mcp-http-call",
+      "profile": "mcp",
+      "test": "tests/mcp-http.xsh::mcp_http_child_lists_and_calls_tools",
+      "note": "Streamable HTTP child lists and calls tools with configured headers"
+    },
+    {
+      "id": "x4:mcp-http-cancel",
+      "profile": "mcp",
+      "test": "tests/mcp-http.xsh::mcp_http_cancel_notification_ends_call",
+      "note": "A server notification during a waiting call ends it with reason cancelled when the session cancel file exists"
+    },
+    {
+      "id": "x4:mcp-call-outside-turn",
+      "profile": "mcp",
+      "test": "tests/mcp-call.xsh::mcp_call_outside_a_turn_is_refused",
+      "note": "xfx mcp call outside a shell-started command exits 1; --help exits 0"
+    },
+    {
+      "id": "x4:mcp-call-bridge",
+      "profile": "mcp",
+      "test": "tests/mcp-call.xsh::mcp_call_bridge_reaches_allowed_tool_and_refuses_denied_one",
+      "note": "Shell command reaches allowed MCP tool through the private socket; denied tool is refused before the server sees it"
+    },
+    {
+      "id": "x4:shell-cancel-tree",
+      "profile": "tools",
+      "test": "tests/tools.xsh::shell_cancel_kills_the_running_process_tree",
+      "note": "Cancel file kills the shell's whole process group within bounds"
+    },
+    {
+      "id": "x4:acp-cancel-shell",
+      "profile": "acp",
+      "test": "tests/worker.xsh::worker_acp_cancel_kills_running_shell",
+      "note": "session/cancel over ACP stops a running shell prompt with stopReason cancelled and no surviving grandchild"
+    },
+    {
+      "id": "x4:worker-acp-writer-tools",
+      "profile": "acp",
+      "test": "tests/worker.xsh::worker_acp_writer_tools_permission_metadata_and_denial",
+      "note": "Opt-in worker tools, permission metadata/round trip and denial over ACP"
+    },
+    {
+      "id": "x4:trust-records",
+      "profile": "composition",
+      "test": "tests/trust.xsh::trust_records_folder_and_preserves_other_fields",
+      "note": "trust file records folders preserving other fields"
+    },
+    {
+      "id": "x4:trust-private-file",
+      "profile": "composition",
+      "test": "tests/trust.xsh::trust_creates_a_private_file_when_absent",
+      "note": "trust file is created mode 0600"
+    },
+    {
+      "id": "x4:trust-refuse-writable",
+      "profile": "composition",
+      "test": "tests/trust.xsh::trust_refuses_writable_invalid_and_linked_files",
+      "note": "Refuses group/other-writable, invalid and symlinked trust files"
+    },
+    {
+      "id": "x4:trust-project-servers",
+      "profile": "composition",
+      "test": "tests/trust.xsh::children_project_servers_wait_for_folder_trust",
+      "note": "Project MCP servers load only after the folder is trusted"
+    },
+    {
+      "id": "x4:trust-project-reject",
+      "profile": "composition",
+      "test": "tests/trust.xsh::children_project_rejects_clashing_invalid_and_linked_config",
+      "note": "Clashing, invalid and linked project MCP config is rejected"
+    },
+    {
+      "id": "x4:trust-cli",
+      "profile": "composition",
+      "test": "tests/trust.xsh::trust_cli_records_reports_and_forgets",
+      "note": "xfx trust records, reports and forgets the workspace"
+    },
+    {
+      "id": "x4:composition-skills",
+      "profile": "composition",
+      "test": "tests/composition.xsh::composition_skill_discovery_and_explicit_gate",
+      "note": "Skills discovery and explicit-invocation gate"
+    },
+    {
+      "id": "x4:composition-instructions",
+      "profile": "composition",
+      "test": "tests/composition.xsh::composition_instructions_trust_and_compose",
+      "note": "AGENTS.md discovery and trusted composition"
+    },
+    {
+      "id": "x4:composition-bounds",
+      "profile": "composition",
+      "test": "tests/composition.xsh::composition_bounds_skip_oversized_inputs",
+      "note": "Oversized context inputs are skipped within bounds"
+    },
+    {
+      "id": "x4:tui-viewport-clip",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_viewport_clips_and_scrolls_transcript",
+      "note": "Bounded transcript viewport clips and scrolls"
+    },
+    {
+      "id": "x4:tui-viewport-sanitize",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_viewport_sanitizes_untrusted_text",
+      "note": "Untrusted text is sanitized for the terminal"
+    },
+    {
+      "id": "x4:tui-viewport-empty",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_viewport_handles_empty_transcript",
+      "note": "Empty transcript viewport"
+    },
+    {
+      "id": "x4:tui-input-text",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_input_decodes_text_and_controls",
+      "note": "Typed text and control keys decode"
+    },
+    {
+      "id": "x4:tui-input-escapes",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_input_decodes_escape_sequences",
+      "note": "Escape sequences decode"
+    },
+    {
+      "id": "x4:tui-input-paste",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_input_decodes_bracketed_paste",
+      "note": "Bracketed paste decodes"
+    },
+    {
+      "id": "x4:tui-input-edit-history",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_input_edits_and_recalls_history",
+      "note": "Line editing and history recall"
+    },
+    {
+      "id": "x4:tui-term-pty",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_term_round_trip_on_a_pty",
+      "note": "Terminal attrs saved/restored on a PTY"
+    },
+    {
+      "id": "x4:tui-screen-fold",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_screen_folds_prompt_tools_and_usage",
+      "note": "Screen renders prompt, folded tools and usage footer"
+    },
+    {
+      "id": "x4:tui-screen-permission",
+      "profile": "tui",
+      "test": "tests/tui.xsh::tui_screen_tracks_permission_failure_and_scroll",
+      "note": "Screen tracks permission prompt, failure and scroll"
+    },
+    {
+      "id": "x4:tui-editor-select",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_selects_visual_then_editor_and_ignores_blank",
+      "note": "VISUAL then EDITOR selection, blank ignored"
+    },
+    {
+      "id": "x4:tui-editor-newline",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_normalizes_one_trailing_newline",
+      "note": "Editor output normalizes one trailing newline"
+    },
+    {
+      "id": "x4:tui-editor-temp-root",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_temp_root_accepts_only_absolute_directories",
+      "note": "Editor temp root requires an absolute directory"
+    },
+    {
+      "id": "x4:tui-editor-missing",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_missing_and_invalid_commands_fail_before_spawning",
+      "note": "Missing/invalid editor commands fail before spawning"
+    },
+    {
+      "id": "x4:tui-editor-reject",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_rejects_invalid_opaque_and_oversized_output",
+      "note": "Opaque, invalid UTF-8 and oversized editor outputs are rejected"
+    },
+    {
+      "id": "x4:tui-editor-notice",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_notice_text_names_the_fix",
+      "note": "Editor notice names the fix"
+    },
+    {
+      "id": "x4:tui-editor-replace",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_replace_resets_history_browsing_and_moves_cursor_to_end",
+      "note": "Replace resets history browsing and moves cursor to end"
+    },
+    {
+      "id": "x4:tui-editor-round-trip",
+      "profile": "tui",
+      "test": "tests/tui-editor.xsh::editor_round_trip_writes_private_draft_and_removes_it",
+      "note": "Round trip writes private draft file and removes it"
+    },
+    {
+      "id": "x4:tui-session-permission",
+      "profile": "tui",
+      "test": "tests/tui-session.xsh::tui_session_prompt_permission_and_restore",
+      "note": "TUI session: prompt, permission ask, restore, AGENTS/skills not persisted in log"
+    },
+    {
+      "id": "x4:tui-session-editor",
+      "profile": "tui",
+      "test": "tests/tui-session.xsh::tui_session_external_editor_round_trip",
+      "note": "TUI session: Ctrl-G external editor round trip"
+    },
+    {
+      "id": "x4:qwen4-loopback",
+      "profile": "qwen4",
+      "test": "tests/qwen4.xsh::qwen4_loopback_profile_runs_a_read_only_turn",
+      "note": "qwen4 fx home layout drives an omlx loopback turn with low effort and read_file"
+    },
+    {
+      "id": "x4:qwen4-stock-denies",
+      "profile": "qwen4",
+      "test": "tests/qwen4.xsh::qwen4_stock_settings_denies_tools_without_an_xfx_permission_map",
+      "note": "Stock qwen4 settings without xfx permission load and deny tools"
+    },
+    {
+      "id": "x4:observe-legacy-log",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_legacy_log_projects_entries_calls_and_provenance",
+      "note": "Legacy FX log projects entries, calls and provenance"
+    },
+    {
+      "id": "x4:observe-legacy-pending",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_legacy_pending_turn_is_uncommitted_and_interrupted",
+      "note": "Legacy pending turn observed uncommitted/interrupted"
+    },
+    {
+      "id": "x4:observe-compact-statuses",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_compact_store_reports_usage_pending_and_restored_statuses",
+      "note": "Compact store reports usage, pending and restored statuses"
+    },
+    {
+      "id": "x4:observe-compact-pending",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_compact_pending_effect_is_interrupted_with_call_status",
+      "note": "Compact pending effect interrupted with call status"
+    },
+    {
+      "id": "x4:observe-bounds",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_bounds_large_text_and_keeps_digest",
+      "note": "Large text bounded with digest"
+    },
+    {
+      "id": "x4:observe-latest",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_latest_and_unknown_session",
+      "note": "Latest and unknown session selection"
+    },
+    {
+      "id": "x4:observe-cli",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_cli_renders_document_and_rejects_unknown_session",
+      "note": "CLI renders observe document and rejects unknown session"
+    },
+    {
+      "id": "x4:observe-cli-xd",
+      "profile": "sessions",
+      "test": "tests/observe.xsh::observe_cli_embeds_xd_elements_from_xd_dir",
+      "note": "CLI embeds XD elements from XD store"
+    },
+    {
+      "id": "x4:continuation-round-trip",
+      "profile": "sessions",
+      "test": "tests/continuation.xsh::continuation_round_trip_at_committed_boundary",
+      "note": "Committed-boundary continuation round trip"
+    },
+    {
+      "id": "x4:continuation-pending-submit",
+      "profile": "sessions",
+      "test": "tests/continuation.xsh::continuation_resume_interrupts_pending_submission_at_ready_boundary",
+      "note": "Resume interrupts pending submission at ready boundary"
+    },
+    {
+      "id": "x4:continuation-pending-effect",
+      "profile": "sessions",
+      "test": "tests/continuation.xsh::continuation_resume_interrupts_pending_effect_at_committed_boundary",
+      "note": "Resume interrupts pending effect at committed boundary"
+    },
+    {
+      "id": "x4:continuation-driver-reducer",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_reducer_covers_inputs",
+      "note": "Reducer covers all inputs"
+    },
+    {
+      "id": "x4:continuation-driver-alt",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_alternate_driver_matches_uninterrupted",
+      "note": "Alternate driver matches uninterrupted run"
+    },
+    {
+      "id": "x4:continuation-driver-compact",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_compact_checkpoint_write_amplification",
+      "note": "Compact checkpoint write amplification within bound"
+    },
+    {
+      "id": "x4:continuation-driver-crash",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_checkpoint_crash_consistency",
+      "note": "Checkpoint crash consistency"
+    },
+    {
+      "id": "x4:continuation-driver-interrupt",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_interrupted_provider_and_unknown_tool",
+      "note": "Interrupted provider and unknown tool settlement"
+    },
+    {
+      "id": "x4:continuation-driver-approval",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_pending_approval_and_cancellation",
+      "note": "Pending approval and cancellation"
+    },
+    {
+      "id": "x4:continuation-driver-regressions",
+      "profile": "sessions",
+      "test": "tests/continuation-driver.xsh::continuation_validation_and_denial_regressions",
+      "note": "Validation and denial regressions"
+    },
+    {
+      "id": "x4:acp-resume-hard-kill",
+      "profile": "sessions",
+      "test": "tests/acp-resume.xsh::acp_resume_recovers_hard_killed_pending_turn",
+      "note": "ACP session/resume recovers a hard-killed pending turn"
+    },
+    {
+      "id": "x4:substrate-streamed-event",
+      "profile": "sessions",
+      "test": "tests/substrate.xsh::streamed_event_checkpoint",
+      "note": "Streamed event checkpoint substrate"
+    },
+    {
+      "id": "x4:review-river-valid",
+      "profile": "process",
+      "test": "tests/review.xsh::review_verifier_accepts_valid_river_record",
+      "note": "Review verifier accepts a valid River record"
+    },
+    {
+      "id": "x4:review-river-invalid",
+      "profile": "process",
+      "test": "tests/review.xsh::review_verifier_rejects_invalid_river_records",
+      "note": "Review verifier rejects invalid River records"
+    },
+    {
+      "id": "x4:review-muse-valid",
+      "profile": "process",
+      "test": "tests/review.xsh::review_verifier_accepts_valid_muse_transcript",
+      "note": "Review verifier accepts a valid Muse transcript"
+    },
+    {
+      "id": "x4:review-muse-invalid",
+      "profile": "process",
+      "test": "tests/review.xsh::review_verifier_rejects_invalid_muse_transcripts",
+      "note": "Review verifier rejects invalid Muse transcripts"
+    }
+  ],
+  "unmet": [
+    {
+      "id": "x4:live-interactive-session",
+      "reason": "FX-07 live check requires owner/live session; not automatable offline"
+    },
+    {
+      "id": "x4:native-linux",
+      "reason": "native Linux amd64/arm64 qualification is X5 scope; Darwin arm64 run only"
+    },
+    {
+      "id": "x4:usr-settings-gen",
+      "reason": "FX-06 usr producer request: XFX settings and agent profiles generated from shared typed policy; not implemented yet"
+    },
+    {
+      "id": "x4:usr-agent-mail-hooks",
+      "reason": "FX-17 usr producer request: shared agent-mail MCP, usr-hook hooks and .agents/instructions exposure; not implemented as an XFX producer row yet"
+    },
+    {
+      "id": "x4:usr-status-doctor",
+      "reason": "FX-22 usr producer request: read-only xfx status/doctor equivalents; not implemented yet"
+    }
+  ]
+}

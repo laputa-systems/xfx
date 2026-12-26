@@ -57,3 +57,10 @@ $(OPERATIONS): tools
 .PHONY: controls
 controls: tools
 	"$(TOOLS)/xsh" dev/controls.xsh
+
+.PHONY: x4-closing x6-closing
+x4-closing: tools modules
+	"$(TOOLS)/xsh" dev/closing.xsh -- x4 "$(CURDIR)" "$(shell git rev-parse HEAD)" "$(FOCUS)" full
+
+x6-closing: tools modules
+	"$(TOOLS)/xsh" dev/closing.xsh -- x6 "$(CURDIR)" "$(shell git rev-parse HEAD)" "$(FOCUS)" tests-only
