@@ -96,3 +96,19 @@ Attribution on the same run: `xsh --startup` 7.8 ms; `xfx --version` warm 33.6 m
 The latest XSH release (`release-c53d49221da8aebf6f6aba9d6b8740e2d5e40295`) gives the same numbers within noise (`version` 30 ms, `ask1` 68 ms, 3 pairs), so the landed substrate PRs do not move startup or preparation.
 
 Where the 1.5x target stands: a 1.5x target against FX `ask1` (9.0 ms, 7,648 KiB) allows XFX ~13.5 ms CPU and ~11.5 MiB RSS. The XSH interpreter alone takes ~7.8 ms to start and a 15-module program image (info entry) reaches ~22 MiB RSS; the ask entry closure is ~31 modules / ~4,950 lines and adds ~40 ms. Reaching 1.5x needs the XSH-side reductions still open: macOS prepared-proof binding (every warm hit currently runs the full verifier) and smaller prepared images / lower interpreter RSS (XSH #1636). No XFX-side setting, durability, permission, isolation or qualification was weakened to get here.
+
+
+## Launcher dispatch and A/B against the xsh router (`22e8b12`)
+
+The release launcher is now a small compiled dispatcher (`dev/launcher.c`, built by `dev/artifact.xsh` with the pinned zig for each target: `aarch64-macos`, `aarch64-linux-musl`, `x86_64-linux-musl`). It selects the entry script from the arguments and `execv`s `bin/xsh` directly, so an installed `xfx` no longer starts a shell or a second xsh process. (`src/main.xsh` stays as the equivalent router for source-tree invocations such as the test suite.)
+
+Alternating A/B, 7 pairs each, same loopback fixture and warm caches, darwin arm64, pinned `52c07fac`, busy host:
+
+| Scenario | `xsh src/main.xsh` router CPU median | compiled launcher CPU median | delta |
+| --- | ---: | ---: | ---: |
+| `--version` | 33.3 ms | 27.1 ms | −6.2 ms |
+| `ask1` | 76.3 ms | 71.0 ms | −5.3 ms |
+
+The macOS `/bin/sh` baseline is 5.6 ms CPU for a script that only exits, so a shell launcher cannot recover this; `/usr/bin/true` costs 2.75 ms, which is the process-spawn floor the compiled launcher pays.
+
+Paired 5-pair bench through the compiled launcher at `22e8b12` (load ~25): `version` 28 ms / 23,216 KiB, `ask1` 74 ms / 46,608 KiB (the host was noisier than the earlier run; the alternating A/B above is the like-for-like comparison).
