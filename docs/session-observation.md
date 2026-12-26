@@ -1,0 +1,137 @@
+# Session observation interface v1
+
+XFX is the producer of a typed, versioned, read-only view of a session for consumer tooling (usr `session-inspect`, `audit-jstack`, `resume-session`, `session-handoff`, `cleanup-sessions`, `usage`). The view is a JSON document emitted by one read-only command:
+
+```
+xfx [--profile NAME] observe [--json] [--store DIR] [--xd-store PATH] [--session ID]
+```
+
+In v1 this is a contract document and the command surface; consumers may still read the documented files directly because the emitted document is a pure projection of them.
+
+## Compatibility rules
+
+- Top-level `schema` is `"session.observe/v1"` and `version` is `1`. A consumer refuses an unknown major version and ignores fields it does not know.
+- Every record is additive within v1: no field is removed or changes type without a new major.
+- A value that is unknown, absent, or not recorded is explicitly `null` (or the string `"unknown"` where a field is a required label); it is never reported as `0`.
+- The view never contains credentials, API keys, authorization headers, or raw provider payloads. Text is bounded to the recorded extent or reduced to a digest; bodies missing from the store stay missing.
+- Reading is read-only: no file is created, locked for writing, or repaired.
+
+## Sources and provenance
+
+- `xfx`: the compact checkpoint store `sessions/v2/<id>/` in `$XFX_STATE_HOME` (`~/.local/state/xfx`), with `checkpoint.json`, `transcript/` entries, `blobs/`, `request.json`, `outcome.json` and `effect-<turn>-<key>.json`.
+- `legacy`: the FX-compatible `sessions/v2/<id>/log.jsonl` under `$FX_HOME` (`~/.fx`), read when no compact store exists for the session.
+- `xd`: an xd task/effect store inspected beside the XFX store; it contributes only the `xd` array and never changes conversation records.
+
+`store_root` names the directory the records came from, and each top-level section carries `provenance` so a consumer can tell migrated FX-compatible files from XFX-native checkpoints.
+
+## Document shape
+
+```json
+{
+  "schema": "session.observe/v1",
+  "version": 1,
+  "session": {
+    "id": "32-hex",
+    "store_root": "/abs/path",
+    "provenance": "xfx",
+    "workspace": {"cwd": "/abs/resolved", "worktree": null},
+    "lineage": {"parent_id": null, "relation": null, "resumed_from": null},
+    "producer": {"harness": "xfx", "version": "0.0.21"},
+    "created_at": null,
+    "updated_at": null
+  },
+  "entries": [],
+  "usage": [],
+  "tool_calls": [],
+  "skills": [],
+  "lifecycle": [],
+  "xd": []
+}
+```
+
+### `session`
+
+- `id`: stable 32-hex session id, identical across migration and resume.
+- `workspace.cwd`: resolved absolute workspace path. `workspace.worktree`: worktree root or `null`.
+- `lineage.parent_id`: parent session id for subagents or `null`; `lineage.relation`: `"subagent"`, `"compaction"`, or `null`; `lineage.resumed_from`: prior session id or `null`.
+- `producer`: `{"harness": "xfx" | "xd", "version": "<harness version>"}`.
+
+### `entries` — ordered conversation records
+
+```json
+{"turn_id": 1, "index": 0, "role": "user", "kind": "message", "text": "...", "text_digest": "sha256", "truncated": false, "timestamp": null, "committed": true, "origin": "model"}
+```
+
+- `role`: `"user"`, `"assistant"`, `"tool"`, `"system"`, or `null`.
+- `kind`: `"message"`, `"tool_call"`, `"tool_result"`, `"summary"`, `"system"`, or `"compaction"`.
+- `text`: bounded text, or `null` when only the digest or extent is stored. `text_digest`: SHA-256 hex or `null`. `truncated`: `true` when `text` is an extent of a larger stored value.
+- `tool`, `call_id`, `status`: present on tool call/result records, otherwise `null`.
+- `origin`: `"model"`, `"script"` (Code Mode), `"system"`, or `null`.
+- `committed`: `true` for the committed conversation prefix; `false` for an uncommitted, abandoned, or interrupted turn.
+
+### `usage` — model requests
+
+```json
+{"request_id": "...", "model": "...", "effort": "low", "purpose": "primary", "turn_id": 1, "timestamp": null, "input_tokens": 12, "output_tokens": 3, "reasoning_tokens": null, "cache_read_tokens": null, "cache_write_tokens": null, "cache_epoch": null, "status": "completed", "unknown": ["cache_read_tokens", "reasoning_tokens"]}
+```
+
+- `purpose`: `"primary"`, `"auxiliary"`, `"compaction"`, `"aborted"`, or `"interrupted"`. Requests whose response was never folded into the conversation still appear, so audit totals include aborted work.
+- Token fields are `null` and listed in `unknown` when the provider did not report them; they are never `0` in place of unknown.
+- `cache_epoch`: opaque epoch label for the request when recorded; `null` otherwise.
+- `status`: `"completed"`, `"aborted"`, `"interrupted"`, or `"failed"`.
+
+### `tool_calls` — tool calls and permission decisions
+
+```json
+{"call_id": "...", "tool": "shell", "turn_id": 1, "arguments_digest": "sha256", "arguments_text": null, "result_digest": null, "result_text": null, "result_status": "success", "duration_ms": null, "permission": {"decision": "ask", "resolution": "allow", "outcome": "allowed", "guard": "shell", "timeout": false}}
+```
+
+- `permission.decision`: `"allow"`, `"deny"`, `"ask"`, `"stop"`, or `"guard_reject"`.
+- `permission.resolution`: for `ask`, `"allow"`, `"deny"`, `"timeout"`, `"cancelled"`, or `null` when still pending.
+- `permission.outcome`: `"allowed"`, `"denied"`, `"pending"`, `"timeout"`, or `"stopped"`.
+- `permission.guard`: the guard name (`"shell"`, `"git"`, `"read"`, `"edit"`) or `null`.
+- `arguments_text`/`result_text` are bounded extents; the digest is always present when the value was recorded.
+
+### `skills` — skill and Code Mode records
+
+```json
+{"kind": "skill", "skill_id": "manual", "action": "load", "digest": "sha256", "turn_id": 1, "timestamp": null}
+{"kind": "code_mode", "cell_id": "...", "origin": "script", "status": "completed", "waits": 0, "turn_id": 1, "timestamp": null}
+```
+
+- Skill records: `action` is `"load"` or `"invoke"`.
+- Code Mode cell records carry nested operation origin and `waits` separate from model calls.
+
+### `lifecycle` — retries, interruption, errors
+
+```json
+{"kind": "retry", "turn_id": 1, "timestamp": null, "class": "stream_error", "detail": null}
+```
+
+- `kind`: `"retry"`, `"abandoned_turn"`, `"interrupted"`, `"cancelled"`, `"error"`, or `"stop"`.
+- `class`: named error class when `kind` is `"error"` (`"stream_error"`, `"quota"`, `"cancel"`, `"deadline"`, `"provider"`, `"permission"`, `"tool"`), otherwise `null`.
+- `detail`: bounded text or `null`.
+
+### `xd` — durable task view
+
+Each element is read from an xd store (`--xd-store PATH`, or the canonical `~/.local/state/xd/interactive.sqlite`) and is produced by xd (`xd.xsh observe STORE --jsonl` or the `xd.observe.tasks(db)` proc); XFX embeds the elements unchanged.
+
+```json
+{"task_id": "...", "kind": "xfx.turn", "version": 1, "phase": "running", "verdict": null, "wake_reason": null, "waiting": {"signals": ["permit-..."], "children": [], "deadline": null, "parked": false}, "recovery": {"attempts": 1, "restarts": 0, "generation": 1, "fence": 1}, "effects": [{"key": "...", "operation": "provider.submit", "state": "unknown", "note": "...", "resolution": null}], "revision": 3, "checkpoint_digest": null}
+```
+
+- `effects[].state`: `"pending"`, `"applied"`, `"rejected"`, `"not_applied"`, `"doubt"`, `"unknown"`, or `"resolved"`. xd maps its own states to these names and documents the mapping: dropped becomes `"not_applied"`, uncertain becomes `"resolved"` with the resolution note, started stays `"pending"`.
+- `waiting.signals` lists the awaited keys; `waiting.deadline` is an epoch-millisecond integer or `null`; `waiting.parked` is `true` while the owner sleeps in the gate.
+- Missing values are `null`, never `0`; no payloads or secrets appear.
+
+## Workspace state and migration boundary
+
+- `XFX_STATE_HOME` defaults to `~/.local/state/xfx`; session directories live under `$XFX_STATE_HOME/sessions`. `FX_HOME` (default `~/.fx`) stays the profile settings home and the FX-compatible store; the default `~/.fx` is never overwritten, truncated, or deleted.
+- Migration is copy-on-first-use: a session is copied from the legacy location under a temporary name, verified by digest, and published atomically while the original stays in place. Session ids are preserved exactly.
+- `index.sqlite`, when present, is derived and rebuildable from the files; it holds no authority and losing it loses nothing.
+- The observation command reads both stores; `provenance` and `store_root` tell the consumer which one supplied the records.
+
+## Consumer reading
+
+- `xfx observe --json` writes one document for one session (default: the most recently updated session under the state home, or `--session ID`).
+- `xfx observe --json` emits no other text on stdout; diagnostics go to stderr and exit non-zero on an unreadable store.
