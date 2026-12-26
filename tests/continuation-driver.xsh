@@ -856,7 +856,30 @@ test continuation_validation_and_denial_regressions {
       assert third_restored.calls.is_empty()
       assert third_restored.inflight == third_tool.id
       let _ = checkpoint.abort(home, session)?
-      let _ = third_state
+      let third_tool_result = exec.run_tool(third_tool, host)?
+      third_state = step.settle(third_tool_advance.state, third_tool.id, .Applied(third_tool_result))?
+      let round_call = step.ToolCall(id: "call-h3", name: "read_file", arguments: "{\"path\":\"note.txt\"}")
+      let round_reply = step.Reply(text: "", calls: [round_call], inputs: 1, outputs: 1, accounted: true, limited: false)
+      let round_submit_advance = step.advance(third_state)?
+      let round_submit_effect = expect_submit(round_submit_advance.action)?
+      third_state = step.settle(round_submit_advance.state, round_submit_effect.id, .Applied(round_reply))?
+      let third_tool_advance2 = step.advance(third_state)?
+      let third_tool2 = expect_tool(third_tool_advance2.action)?
+      let _ = checkpoint.save(home, session, third_tool_advance2.state, "effect_pending")?
+      let round_saved = checkpoint.load(home, session, true)?
+      let round_restored = checkpoint.restore(round_saved)?
+      assert round_restored.calls.len() == 1 and round_restored.calls[0] is Map[Any]
+      assert round_restored.pending.len() == 1 and round_restored.pending[0].id == round_call.id
+      assert round_restored.inflight == third_tool2.id
+      let replay_blocked = match step.advance(round_restored) {
+        Ok(_) => false
+        Err(problem) => "effect in flight" in problem.message
+      }
+      assert replay_blocked
+      let round_result = exec.run_tool(third_tool2, host)?
+      let round_settled = step.settle(round_restored, third_tool2.id, .Applied(round_result))?
+      assert round_settled.phase == .NeedSubmit and round_settled.step == 2 and round_settled.calls.len() == 2
+      let _ = checkpoint.abort(home, session)?
     }
   }
 }

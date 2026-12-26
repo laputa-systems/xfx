@@ -60,9 +60,12 @@ without rewriting entries. `load(..., allow_pending: false)` mirrors X3
 recovery: a pending or effect checkpoint keeps the session closed until an
 explicit `abort`; `load(..., true)` plus `restore` reconstructs the pending
 state for a durable driver. Call receipts, pending calls and status flags are
-reconstructed only from the uncommitted turn (`messages[committed_count..]`),
-so a session whose committed history already contains tool results restores a
-later pending turn correctly. Loading verifies every entry hash, the hash
+reconstructed only from the uncommitted turn (`messages[committed_count..]`):
+all assistant tool calls in that turn are listed in order and the compact
+`pending_start` (the number of calls already settled, `state.calls.len()`)
+selects the remaining pending calls, so a multi-round turn or a session whose
+committed history already contains tool results restores a later pending turn
+correctly. Loading verifies every entry hash, the hash
 chain and the committed prefix, and fails on a corrupt/torn checkpoint or
 entry.
 Orphan transcript entries written before a crash are ignored by the

@@ -275,13 +275,12 @@ proc calls_from_messages(messages: List[Any], statuses: Str) -> Result[List[Any]
 }
 
 proc pending_from_messages(messages: List[Any], start: Int) -> Result[List[step.ToolCall], Error] {
-  var found: List[step.ToolCall] = []
-  for value in messages {
-    let message = value.require(Map[Any])?
-    if message.get("role")?.require(Str)? == "assistant" {
-      let calls_value = message.get("tool_calls") ?? null
-      if let Ok(items) = calls_value.require(List[Any]) {
-        found = collect {
+  let found: List[step.ToolCall] = collect {
+    for value in messages {
+      let message = value.require(Map[Any])?
+      if message.get("role")?.require(Str)? == "assistant" {
+        let calls_value = message.get("tool_calls") ?? null
+        if let Ok(items) = calls_value.require(List[Any]) {
           for item in items {
             let fields = item.require(Map[Any])?
             let fn_value = fields.get("function")?.require(Map[Any])?
@@ -372,17 +371,7 @@ proc statuses_of(calls: List[Any]) -> Result[Str, Error] {
 
 proc pending_start_of(state: step.State) -> Int {
   return 0 when state.phase != .NeedTool
-  var total = 0
-  for value in state.messages {
-    if let Ok(message) = value.require(Map[Any]) {
-      if (message.get("role")?.require(Str) ?? "") == "assistant" {
-        let calls_value = message.get("tool_calls") ?? null
-        if let Ok(items) = calls_value.require(List[Any]) { total = items.len() }
-      }
-    }
-  }
-  return 0 when total < state.pending.len()
-  total - state.pending.len()
+  state.calls.len()
 }
 
 ## Persist a boundary state: append new transcript entries, then the compact checkpoint.
