@@ -77,3 +77,22 @@ Same harness, two pairs, host load high:
 | `ask-shell3` | 134.8 | 121 | 66,328 | 49,808 |
 
 Info commands drop 2.6x CPU and 2.8x peak RSS; the ask path drops about 1.2x CPU and 1.3x RSS. The remaining cost is the interpreter start plus the prepared-image decode and full verification of the ask closure (`~6.4k` lines), which is the XSH-side item above.
+
+
+## After the entry split and observe/mcp entries (`766f6eb`, pinned XSH `52c07fac`)
+
+`dev/bench.py --pairs 5 --attribution` on darwin arm64, host load 25-34 (busy host; CPU and peak RSS are load-independent):
+
+| Scenario | FX CPU (ms) | XFX CPU (ms) | CPU ratio | FX peak RSS (KiB) | XFX peak RSS (KiB) | RSS ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `version` | 4.1 | 32.2 | 7.5x | 3,024 | 22,432 | 7.4x |
+| `ask1` | 9.0 | 70.8 | 8.0x | 7,648 | 46,000 | 6.0x |
+| `ask-tool1` | 9.7 | 74.4 | 7.7x | 8,688 | 45,872 | 5.3x |
+| `ask-shell1` | 10.5 | 76.1 | 7.2x | 8,720 | 46,240 | 5.3x |
+| `ask-shell3` | 12.7 | 92.0 | 7.3x | 9,024 | 46,144 | 5.1x |
+
+Attribution on the same run: `xsh --startup` 7.8 ms; `xfx --version` warm 33.6 ms (cache off 149.8 ms); FX `--version` 4.8 ms; warm receipt `entry.lookup=hit`, `entry.proof=none`, decode 2.0 ms + structure 0.2 ms + full verify 7.2 ms.
+
+The latest XSH release (`release-c53d49221da8aebf6f6aba9d6b8740e2d5e40295`) gives the same numbers within noise (`version` 30 ms, `ask1` 68 ms, 3 pairs), so the landed substrate PRs do not move startup or preparation.
+
+Where the 1.5x target stands: a 1.5x target against FX `ask1` (9.0 ms, 7,648 KiB) allows XFX ~13.5 ms CPU and ~11.5 MiB RSS. The XSH interpreter alone takes ~7.8 ms to start and a 15-module program image (info entry) reaches ~22 MiB RSS; the ask entry closure is ~31 modules / ~4,950 lines and adds ~40 ms. Reaching 1.5x needs the XSH-side reductions still open: macOS prepared-proof binding (every warm hit currently runs the full verifier) and smaller prepared images / lower interpreter RSS (XSH #1636). No XFX-side setting, durability, permission, isolation or qualification was weakened to get here.
