@@ -54,6 +54,11 @@ const SCENARIOS = [
   "cancellation",
   "content_absence",
   "oversized_values",
+  "max_tokens",
+  "max_turn_requests",
+  "repeat_call_after_commit",
+  "repeat_call_after_abort",
+  "parity_permission",
 ]
 
 proc sse(rows: List[Any]) -> Result[Str, Error] {
@@ -65,6 +70,14 @@ proc final_sse(text: Str, inputs: Int, outputs: Int) -> Result[Str, Error] {
   sse([
     {id: "chat-local", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: text}, finish_reason: null}]},
     {id: "chat-local", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+    {id: "chat-local", model: "local-model", choices: [], usage: {prompt_tokens: inputs, completion_tokens: outputs, total_tokens: inputs + outputs}},
+  ])
+}
+
+proc limited_sse(text: Str, inputs: Int, outputs: Int) -> Result[Str, Error] {
+  sse([
+    {id: "chat-local", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: text}, finish_reason: null}]},
+    {id: "chat-local", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "length"}]},
     {id: "chat-local", model: "local-model", choices: [], usage: {prompt_tokens: inputs, completion_tokens: outputs, total_tokens: inputs + outputs}},
   ])
 }
@@ -189,6 +202,28 @@ proc scenario_responses(name: Str) -> Result[List[Str], Error] {
   if name == "cancellation" { return Ok([tool_sse([read_call()])?]) }
   if name == "content_absence" { return Ok([tool_sse([read_call()])?, final_sse(ASSISTANT_MARKER, 12, 3)?]) }
   if name == "oversized_values" { return responses_oversized() }
+  if name == "max_tokens" {
+    let tool = tool_sse([read_call()])?
+    let limited = limited_sse("partial answer", 7, 3)?
+    return Ok([tool, limited, tool, limited])
+  }
+  if name == "max_turn_requests" {
+    let tool = tool_sse([read_call()])?
+    return Ok([tool, tool, tool, tool])
+  }
+  if name == "repeat_call_after_commit" {
+    let tool = tool_sse([read_call()])?
+    return Ok([tool, final_sse("first done", 12, 3)?, tool, final_sse("second done", 12, 3)?])
+  }
+  if name == "repeat_call_after_abort" {
+    let tool = tool_sse([read_call()])?
+    return Ok([tool, limited_sse("partial answer", 5, 2)?, tool, final_sse("retried done", 6, 2)?])
+  }
+  if name == "parity_permission" {
+    let tool = tool_sse([read_call()])?
+    let final = final_sse("approved reply", 8, 2)?
+    return Ok([tool, final, tool, final])
+  }
   fail f"unknown scenario {name}"
 }
 
@@ -685,6 +720,20 @@ proc scenario_content_absence(port: Int, dir: Path, work: Path) -> Result[Str, E
   let largest = max_bytes_of(texts)
   assert largest < MAX_XD_VALUE, f"xd value {largest} bytes"
   xdrt.close(owner)?
+  let doubt_home = dir / "doubt"
+  doubt_home.mkdir()
+  let doubt_input = marked_input(1, work, doubt_home)?
+  let doubt_owner = fresh_owner(dir / "doubt.xd", doubt_input)?
+  let doubt_idle = xd_driver.drive(doubt_owner, "turn", {...xd_driver.options(), stop_on_idle: true})?
+  assert doubt_idle.status == xd_driver.Idle
+  let doubt_effects = xdrt.effects(doubt_owner.db, "turn")?
+  assert doubt_effects.len() == 1
+  let note = doubt_effects[0].note ?? ""
+  assert !note.is_empty() and "refused" in note.lower(), f"unexpected executor error note: {note}"
+  let doubt_texts = xd_texts(doubt_owner, "turn")?
+  assert_absent(doubt_texts, [PROMPT_MARKER, SYSTEM_MARKER, URL_MARKER, TOOL_MARKER, ASSISTANT_MARKER], "xd doubt store")
+  assert max_bytes_of(doubt_texts) < MAX_XD_VALUE
+  xdrt.close(doubt_owner)?
   Ok("")
 }
 
@@ -836,6 +885,178 @@ proc scenario_rejected_waiting_permission(port: Int, dir: Path, work: Path) -> R
   Ok("")
 }
 
+proc effect_record_names(home: Path) -> Result[List[Str], Error] {
+  let entries = fs.children(home / f"sessions/v2/{SESSION}")?
+  Ok([entry.name for entry in entries if entry.name.starts_with("effect-")] |> sort())
+}
+
+proc allow_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] -> Result[Unit, Error] {
+  let _ = control
+  let _ = session
+  let _ = mode
+  let _ = event
+  Ok(())
+}
+
+proc allow_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
+  let _ = control
+  let _ = session
+  let _ = policy
+  let _ = interactive
+  let _ = deadline
+  let _ = key
+  let _ = path
+  let _ = raw_input
+  let _ = tool_name
+  let _ = tool_kind
+  Ok(permission.Allow)
+}
+
+proc allow_cancelled(control: Path?, session: Str) [fs, net, process, env, time, error, io] -> Bool {
+  let _ = control
+  let _ = session
+  false
+}
+
+proc scenario_limit(port: Int, dir: Path, work: Path, steps: Int, expected_stop: Str, expected_text: Str, expected_inputs: Int, expected_outputs: Int) -> Result[Str, Error] {
+  let policy: Map[Any] = {read: "allow", "*": "deny"}
+  let prompt = "read note"
+  let home_j = dir / "journal"
+  home_j.mkdir()
+  let ask = make_ask(port, f"{work}", home_j, policy, ["read_file"], steps, prompt)?
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  let control = dir / "control"
+  control.mkdir()
+  let _ = journal.begin(home_j, f"{work}", SESSION, ask.provider, ask.model, false)?
+  let outcome_j = xfxr.session_turn(ask, xfxr.cli_hooks(), [], control, null)?
+  let home_x = dir / "xd"
+  home_x.mkdir()
+  let input = xd_driver.turn_input(SESSION, prompt, home_x, config)?
+  let owner = fresh_owner(dir / "limit.xd", input)?
+  let report = xd_driver.drive(owner, "turn", xd_driver.options())?
+  xdrt.close(owner)?
+  assert report.status == xd_driver.Done and report.verdict == model.Failed
+  let map_j = json.encode(outcome_map(outcome_j))?
+  let map_x = json.encode(report.outcome)?
+  assert map_j == map_x, f"limit runtime and xd outcomes differ:\n{map_j}\n!=\n{map_x}"
+  let outcome = report.outcome.require(Map[Any])?
+  let stop = outcome.get("stop")?.require(Str)?
+  assert stop == expected_stop, f"unexpected stop: {stop}"
+  assert outcome.get("text")? == expected_text
+  assert outcome.get("inputs")? == expected_inputs and outcome.get("outputs")? == expected_outputs
+  assert outcome.get("steps")? == 1
+  let saved = checkpoint.load(home_x, SESSION, false)?
+  assert saved.checkpoint.pending == "none" and saved.committed.is_empty()
+  assert effect_record_names(home_x)?.is_empty()
+  Ok("")
+}
+
+proc scenario_max_tokens(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  scenario_limit(port, dir, work, 4, "max_tokens", "partial answer", 7, 3)
+}
+
+proc scenario_max_turn_requests(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  scenario_limit(port, dir, work, 2, "max_turn_requests", "", 0, 0)
+}
+
+proc scenario_repeat_call_commit(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input1 = read_shell_input(port, work, home)?
+  let owner1 = fresh_owner(dir / "turn1.xd", input1)?
+  let first = xd_driver.drive(owner1, "turn", xd_driver.options())?
+  assert first.status == xd_driver.Done and first.verdict == model.Completed
+  let outcome1 = first.outcome.require(Map[Any])?
+  assert outcome1.get("text")? == "first done"
+  xdrt.close(owner1)?
+  assert effect_record_names(home)?.is_empty()
+  (work / "note.txt").write("second note body")
+  let input2 = read_shell_input(port, work, home)?
+  let owner2 = fresh_owner(dir / "turn2.xd", input2)?
+  let second = xd_driver.drive(owner2, "turn", xd_driver.options())?
+  assert second.status == xd_driver.Done and second.verdict == model.Completed
+  let outcome2 = second.outcome.require(Map[Any])?
+  assert outcome2.get("text")? == "second done"
+  xdrt.close(owner2)?
+  let saved = checkpoint.load(home, SESSION, false)?
+  assert saved.committed.len() == 8 and saved.checkpoint.pending == "none"
+  let history = json.encode(saved.committed)?
+  assert "second note body" in history
+  assert effect_record_names(home)?.is_empty()
+  Ok("")
+}
+
+proc scenario_repeat_call_abort(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let home = dir / "home"
+  home.mkdir()
+  let input1 = read_shell_input(port, work, home)?
+  let owner1 = fresh_owner(dir / "turn1.xd", input1)?
+  let first = xd_driver.drive(owner1, "turn", xd_driver.options())?
+  assert first.status == xd_driver.Done and first.verdict == model.Failed
+  let outcome1 = first.outcome.require(Map[Any])?
+  assert outcome1.get("stop")? == "max_tokens" and outcome1.get("text")? == "partial answer"
+  xdrt.close(owner1)?
+  let saved1 = checkpoint.load(home, SESSION, false)?
+  assert saved1.committed.is_empty() and saved1.checkpoint.pending == "none"
+  assert effect_record_names(home)?.is_empty()
+  (work / "note.txt").write("after abort body")
+  let input2 = read_shell_input(port, work, home)?
+  let owner2 = fresh_owner(dir / "turn2.xd", input2)?
+  let second = xd_driver.drive(owner2, "turn", xd_driver.options())?
+  assert second.status == xd_driver.Done and second.verdict == model.Completed
+  let outcome2 = second.outcome.require(Map[Any])?
+  assert outcome2.get("text")? == "retried done"
+  xdrt.close(owner2)?
+  let saved2 = checkpoint.load(home, SESSION, false)?
+  assert saved2.committed.len() == 4 and saved2.checkpoint.pending == "none"
+  assert "after abort body" in (json.encode(saved2.committed)?)
+  assert effect_record_names(home)?.is_empty()
+  Ok("")
+}
+
+proc scenario_parity_permission(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
+  let policy: Map[Any] = {read: "ask", "*": "deny"}
+  let prompt = "approve note"
+  let home_j = dir / "journal"
+  home_j.mkdir()
+  let ask = make_ask(port, f"{work}", home_j, policy, ["read_file"], 4, prompt)?
+  let host = children.prepare([], 8)?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  children.close(host)
+  let control = dir / "control"
+  control.mkdir()
+  let store_j = journal.begin(home_j, f"{work}", SESSION, ask.provider, ask.model, false)?
+  let hooks = xfxr.Hooks(emit: allow_emit, decide: allow_decide, cancelled: allow_cancelled)
+  let outcome_j = xfxr.session_turn(ask, hooks, [], control, null)?
+  let history_j = journal.history(store_j)?
+  let home_x = dir / "xd"
+  home_x.mkdir()
+  let input = xd_driver.turn_input(SESSION, prompt, home_x, config)?
+  let store_path = dir / "perm.xd"
+  let owner = fresh_owner(store_path, input)?
+  let crashed = xd_driver.drive(owner, "turn", crash_options(.AwaitCommit, null))?
+  assert crashed.status == xd_driver.Crashed and crashed.point == xd_driver.AwaitCommit
+  let reopened = reopen_owner(store_path)?
+  let idle = xd_driver.drive(reopened, "turn", {...xd_driver.options(), stop_on_idle: true})?
+  assert idle.status == xd_driver.Idle and idle.due != null
+  let key = check_ref_field(reopened, "turn", "permission_key")?
+  let delivered = xdrt.signal(reopened.db, "turn", key, "allow", time.now())?
+  assert delivered == xdrt.Delivered
+  let report = xd_driver.drive(reopened, "turn", xd_driver.options())?
+  xdrt.close(reopened)?
+  assert report.status == xd_driver.Done and report.verdict == model.Completed
+  let map_j = json.encode(outcome_map(outcome_j))?
+  let map_x = json.encode(report.outcome)?
+  assert map_j == map_x, f"permission runtime and xd outcomes differ:\n{map_j}\n!=\n{map_x}"
+  let outcome = report.outcome.require(Map[Any])?
+  assert outcome.get("stop")? == "end_turn" and outcome.get("text")? == "approved reply"
+  let committed_x = checkpoint.load(home_x, SESSION, false)?
+  assert json.encode(history_j)? == json.encode(committed_x.committed)?
+  Ok("")
+}
+
 proc run_scenario(name: Str, port: Int, dir: Path, work: Path, expected_outcome: Str, expected_history: Str) -> Result[Str, Error] {
   if name == "parity" { return scenario_parity(port, dir, work) }
   if name == "parity_multi" { return scenario_parity_multi(port, dir, work) }
@@ -860,6 +1081,11 @@ proc run_scenario(name: Str, port: Int, dir: Path, work: Path, expected_outcome:
   if name == "cancellation" { return scenario_cancellation(port, dir, work) }
   if name == "content_absence" { return scenario_content_absence(port, dir, work) }
   if name == "oversized_values" { return scenario_oversized(port, dir, work) }
+  if name == "max_tokens" { return scenario_max_tokens(port, dir, work) }
+  if name == "max_turn_requests" { return scenario_max_turn_requests(port, dir, work) }
+  if name == "repeat_call_after_commit" { return scenario_repeat_call_commit(port, dir, work) }
+  if name == "repeat_call_after_abort" { return scenario_repeat_call_abort(port, dir, work) }
+  if name == "parity_permission" { return scenario_parity_permission(port, dir, work) }
   fail f"unknown scenario {name}"
 }
 

@@ -12,6 +12,7 @@ use hash
 use json
 use mcp.children
 use permission.rules as permission
+use random
 use session.checkpoint
 use time
 use turn.exec
@@ -48,13 +49,13 @@ export enum ReportStatus: Str { Done = "done", Crashed = "crashed", Idle = "idle
 ## Root task input: a small reference to one turn stored in an XFX home.
 export type TurnInput = {v: Int, session: Str, home: Str}
 
-type TurnRequest = {v: Int, session: Str, prompt: Str, config: step.Config}
+type TurnRequest = {v: Int, session: Str, prompt: Str, config: step.Config, turn: Str}
 type Receipt = {v: Int, kind: Str, effect_id: Str, key: Str, digest: Str}
 
-type ResultRecord = {v: Int, session: Str, effect_id: Str, key: Str, kind: Str, value: Any}
+type ResultRecord = {v: Int, session: Str, turn: Str, effect_id: Str, key: Str, kind: Str, value: Any}
 type StoredResult = {record: ResultRecord, digest: Str}
 
-## Knobs for `drive`; production owners pass `settings()` and control visitors through `xd.gate`.
+## Knobs for `drive`; `options()` returns the defaults, and visitors are controlled through `xd.gate`.
 export type Options = {
   crash_at: CrashPoint?,
   crash_operation: Str?,
@@ -89,6 +90,10 @@ pure valid_session(session: Str) -> Bool {
   rx"^[A-Za-z0-9_-]{1,128}$".matches(session)
 }
 
+pure valid_turn(turn: Str) -> Bool {
+  rx"^[0-9a-f]{32}$".matches(turn)
+}
+
 proc request_rel(session: Str) -> Result[RelPath, Error] {
   fail "invalid session id" unless valid_session(session)
   fp"sessions/v2/{session}/request.json".require()?
@@ -99,28 +104,29 @@ proc outcome_rel(session: Str) -> Result[RelPath, Error] {
   fp"sessions/v2/{session}/outcome.json".require()?
 }
 
-proc result_rel(session: Str, key: Str) -> Result[RelPath, Error] {
+proc result_rel(session: Str, turn: Str, key: Str) -> Result[RelPath, Error] {
   fail "invalid session id" unless valid_session(session)
+  fail "invalid turn id" unless valid_turn(turn)
   fail "invalid effect key" unless rx"^[0-9a-f]{64}$".matches(key)
-  fp"sessions/v2/{session}/effect-{key}.json".require()?
+  fp"sessions/v2/{session}/effect-{turn}-{key}.json".require()?
 }
 
 proc checkpoint_exists(home: Path, session: Str) -> Bool {
   valid_session(session) and ((home / f"sessions/v2/{session}/checkpoint.json").exists() ?? false)
 }
 
-proc write_result(home: Path, session: Str, effect_id: Str, effect_key: Str, kind: Str, value: Any) -> Result[Receipt, Error] {
+proc write_result(home: Path, session: Str, turn: Str, effect_id: Str, effect_key: Str, kind: Str, value: Any) -> Result[Receipt, Error] {
   fail "unsupported result kind" unless kind == "reply" or kind == "tool"
   let root = fs.open_root(home)?
-  let record = ResultRecord(v: 1, session:, effect_id:, key: effect_key, kind:, value:)
+  let record = ResultRecord(v: 1, session:, turn:, effect_id:, key: effect_key, kind:, value:)
   let text = json.encode(record)?
-  root.write_atomic(result_rel(session, effect_key)?, text, mode: 0o600, replace: "regular_or_absent")
+  root.write_atomic(result_rel(session, turn, effect_key)?, text, mode: 0o600, replace: "regular_or_absent")
   Ok(Receipt(v: 1, kind:, effect_id:, key: effect_key, digest: hash.sha256(bytes.from_text(text)).hex()))
 }
 
-proc load_result(home: Path, session: Str, key: Str, expected: Str?) -> Result[StoredResult?, Error] {
+proc load_result(home: Path, session: Str, turn: Str, key: Str, expected: Str?) -> Result[StoredResult?, Error] {
   let root = fs.open_root(home)?
-  let rel = result_rel(session, key)?
+  let rel = result_rel(session, turn, key)?
   if !(root.exists(rel) ?? false) { return Ok(null) }
   let snapshot = root.read_regular(rel, max_bytes: STORE_READ_BYTES)?
   let text = snapshot.data as Str
@@ -132,11 +138,12 @@ proc load_result(home: Path, session: Str, key: Str, expected: Str?) -> Result[S
   let fields = json.decode(text)?.require(Map[Any])?
   fail "unsupported result record" unless (fields.get("v") ?? 0) == 1
   fail "result record session mismatch" unless fields.get("session")?.require(Str)? == session
+  fail "result record turn mismatch" unless fields.get("turn")?.require(Str)? == turn
   fail "result record key mismatch" unless fields.get("key")?.require(Str)? == key
   let effect_id = fields.get("effect_id")?.require(Str)?
   let kind = fields.get("kind")?.require(Str)?
   let value = fields.get("value") ?? null
-  let record = ResultRecord(v: 1, session:, effect_id:, key:, kind:, value:)
+  let record = ResultRecord(v: 1, session:, turn:, effect_id:, key:, kind:, value:)
   Ok(StoredResult(record:, digest:))
 }
 
@@ -170,8 +177,10 @@ export proc turn_input(session: Str, prompt: Str, home: Path, config: step.Confi
   } else {
     checkpoint.create(home, session, config)?
   }
+  let turn = random.secure_bytes(16)?.hex()
+  fail "invalid turn id" unless valid_turn(turn)
   let root = fs.open_root(home)?
-  let request = TurnRequest(v: 1, session:, prompt:, config:)
+  let request = TurnRequest(v: 1, session:, prompt:, config:, turn:)
   root.write_atomic(rel, json.encode(request)?, mode: 0o600, replace: "regular_or_absent")
   Ok(TurnInput(v: 1, session:, home: f"{home}"))
 }
@@ -187,8 +196,10 @@ proc load_request(home: Path, session: Str) -> Result[TurnRequest, Error] {
   fail "request session mismatch" unless stored_session == session
   let prompt = fields.get("prompt")?.require(Str)?
   let config = fields.get("config")?.require(step.Config)?
+  let turn = fields.get("turn")?.require(Str)?
   fail "request session mismatch" unless config.session == session
-  Ok(TurnRequest(v: 1, session: stored_session, prompt:, config:))
+  fail "invalid turn id" unless valid_turn(turn)
+  Ok(TurnRequest(v: 1, session: stored_session, prompt:, config:, turn:))
 }
 
 proc write_outcome(home: Path, session: Str, outcome: step.Outcome) -> Result[Receipt, Error] {
@@ -221,6 +232,7 @@ type Ref = {
   v: Int,
   session: Str,
   home: Str,
+  turn: Str,
   pending: Str,
   phase: Str,
   count: Int,
@@ -240,6 +252,7 @@ type EffectMeta = {
   v: Int,
   session: Str,
   home: Str,
+  turn: Str,
   effect_id: Str,
   effect_key: Str,
   operation: Str,
@@ -487,12 +500,12 @@ proc calls_record(state: step.State, call_id: Str) -> Bool {
   false
 }
 
-proc state_reflects_settled(state: step.State, ref: Ref) -> Bool {
-  if ref.operation == SUBMIT_OPERATION {
-    return !(state.phase == .NeedSubmit and state.step == ref.before_step)
+proc state_reflects_settled(state: step.State, operation: Str, call_id: Str?, before_step: Int) -> Bool {
+  if operation == SUBMIT_OPERATION {
+    return !(state.phase == .NeedSubmit and state.step == before_step)
   }
-  guard let call_id = ref.call_id else { return false }
-  !call_id.is_empty() and calls_record(state, call_id)
+  guard let id = call_id else { return false }
+  !id.is_empty() and calls_record(state, id)
 }
 
 proc tool_outcome_of(state: step.State, call_id: Str) -> Result[step.ToolOutcome?, Error] {
@@ -508,6 +521,69 @@ proc tool_outcome_of(state: step.State, call_id: Str) -> Result[step.ToolOutcome
     }
   }
   Ok(null)
+}
+
+proc pending_matches(state: step.State, calls: List[step.ReplyCall]) -> Bool {
+  if state.pending.len() != calls.len() { return false }
+  var index = 0
+  for call in state.pending {
+    let wanted = calls[index]
+    if call.id != wanted.id or call.name != wanted.name or call.arguments != wanted.arguments { return false }
+    index += 1
+  }
+  true
+}
+
+proc reply_folded(state: step.State, before_inputs: Int, before_outputs: Int, before_step: Int, reply: step.Reply) -> Bool {
+  if state.step != before_step { return false }
+  if state.inputs != before_inputs + reply.inputs { return false }
+  if state.outputs != before_outputs + reply.outputs { return false }
+  if state.phase == .NeedTool {
+    if state.stop != null or state.text != "" { return false }
+    return !reply.calls.is_empty() and pending_matches(state, reply.calls)
+  }
+  guard state.phase == .NeedCommit else { return false }
+  if !reply.calls.is_empty() {
+    return state.stop == .MaxTurnRequests and state.text == ""
+  }
+  if reply.limited {
+    return state.stop == .MaxTokens and state.text == reply.text
+  }
+  if !reply.accounted or reply.text.trim().is_empty() {
+    return state.stop == .Refused and state.text == ""
+  }
+  state.stop == .EndTurn and state.text == reply.text
+}
+
+proc tool_folded(state: step.State, before_inputs: Int, before_outputs: Int, before_step: Int, call_id: Str, outcome: step.ToolOutcome) -> Bool {
+  if state.inputs != before_inputs or state.outputs != before_outputs { return false }
+  var maybe_found: step.ToolOutcome? = null
+  match tool_outcome_of(state, call_id) {
+    Ok(value) => { maybe_found = value }
+    Err(_) => { maybe_found = null }
+  }
+  guard let found = maybe_found else { return false }
+  if found.arguments != outcome.arguments or found.success != outcome.success or found.text != outcome.text { return false }
+  if state.phase == .NeedSubmit {
+    return state.step == before_step + 1 and state.pending.is_empty()
+  }
+  state.phase == .NeedTool and state.step == before_step
+}
+
+proc record_folded(state: step.State, operation: Str, before_inputs: Int, before_outputs: Int, before_step: Int, call_id: Str?, record: ResultRecord) -> Bool {
+  if record.kind != record_kind_for(operation) { return false }
+  if operation == SUBMIT_OPERATION {
+    if let Ok(reply) = record.value.require(step.Reply) {
+      return reply_folded(state, before_inputs, before_outputs, before_step, reply)
+    }
+    return false
+  }
+  let id = call_id ?? ""
+  if id.is_empty() { return false }
+  if let Ok(outcome) = record.value.require(step.ToolOutcome) {
+    return tool_folded(state, before_inputs, before_outputs, before_step, id, outcome)
+  }
+  false
 }
 
 proc reconcile_finding(meta: EffectMeta) -> Result[model.Finding, Error] {
@@ -526,7 +602,7 @@ proc reconcile_finding(meta: EffectMeta) -> Result[model.Finding, Error] {
     if restored.inflight != meta.effect_id {
       return Ok(model.Doubt("xfx checkpoint is at another effect boundary"))
     }
-    let stored = load_result(home, session, meta.effect_key, null)?
+    let stored = load_result(home, session, meta.turn, meta.effect_key, null)?
     if let found = stored {
       fail "result record mismatch" unless found.record.effect_id == meta.effect_id and found.record.kind == kind
       return Ok(model.Applied(receipt_of_stored(found, meta.effect_id)))
@@ -537,35 +613,44 @@ proc reconcile_finding(meta: EffectMeta) -> Result[model.Finding, Error] {
     if restored.phase == .NeedSubmit and restored.step == meta.before_step {
       return Ok(model.NotApplied("xfx checkpoint is before the provider submission"))
     }
-    let stored = load_result(home, session, meta.effect_key, null)?
+    let stored = load_result(home, session, meta.turn, meta.effect_key, null)?
     if let found = stored {
       fail "result record mismatch" unless found.record.effect_id == meta.effect_id and found.record.kind == kind
-      return Ok(model.Applied(receipt_of_stored(found, meta.effect_id)))
+      if state_reflects_settled(restored, meta.operation, meta.call_id, meta.before_step) and record_folded(restored, meta.operation, meta.before_inputs, meta.before_outputs, meta.before_step, meta.call_id, found.record) {
+        return Ok(model.Applied(receipt_of_stored(found, meta.effect_id)))
+      }
     }
     let reply = reconstruct_reply(restored, meta)?
-    let receipt = write_result(home, session, meta.effect_id, meta.effect_key, "reply", reply)?
+    let receipt = write_result(home, session, meta.turn, meta.effect_id, meta.effect_key, "reply", reply)?
     return Ok(model.Applied(receipt))
   }
   let call_id = meta.call_id ?? ""
   if call_id.is_empty() {
     return Ok(model.Doubt("tool effect has no call id"))
   }
-  let stored = load_result(home, session, meta.effect_key, null)?
+  let reflected = state_reflects_settled(restored, meta.operation, call_id, meta.before_step)
+  let stored = load_result(home, session, meta.turn, meta.effect_key, null)?
   if let found = stored {
     fail "result record mismatch" unless found.record.effect_id == meta.effect_id and found.record.kind == kind
-    return Ok(model.Applied(receipt_of_stored(found, meta.effect_id)))
+    if reflected and record_folded(restored, meta.operation, meta.before_inputs, meta.before_outputs, meta.before_step, call_id, found.record) {
+      return Ok(model.Applied(receipt_of_stored(found, meta.effect_id)))
+    }
+  }
+  if !reflected {
+    return Ok(model.NotApplied("tool effect was not recorded"))
   }
   let outcome = tool_outcome_of(restored, call_id)?
   guard let found_outcome = outcome else {
     return Ok(model.NotApplied("tool effect was not recorded"))
   }
-  let receipt = write_result(home, session, meta.effect_id, meta.effect_key, "tool", found_outcome)?
+  let receipt = write_result(home, session, meta.turn, meta.effect_id, meta.effect_key, "tool", found_outcome)?
   Ok(model.Applied(receipt))
 }
 
 proc fail_closed(home: Path, session: Str, restored: step.State) -> Result[step.State, Error] {
+  let stop = restored.stop ?? .Refused
   let cleared: step.State = {...restored, inflight: null, permission_id: null, permission_decision: null}
-  let failed = step.finish(cleared, .Refused, "")
+  let failed = step.finish(cleared, stop, restored.text)
   let _ = checkpoint.save(home, session, failed, resting_marker(failed))?
   Ok(failed)
 }
@@ -587,7 +672,7 @@ proc settled_state(finding: model.Finding, ref: Ref, home: Path, session: Str) -
           if wanted.effect_id != effect_id or wanted.key != (ref.effect_key ?? "") or wanted.kind != record_kind_for(ref.operation) {
             return fail_closed(home, session, restored)
           }
-          let stored = load_result(home, session, wanted.key, wanted.digest)?
+          let stored = load_result(home, session, ref.turn, wanted.key, wanted.digest)?
           guard let found = stored else { return fail_closed(home, session, restored) }
           if found.record.effect_id != effect_id or found.record.kind != wanted.kind {
             return fail_closed(home, session, restored)
@@ -598,10 +683,10 @@ proc settled_state(finding: model.Finding, ref: Ref, home: Path, session: Str) -
           fail "missing effect key" when key.is_empty()
           if restored.phase == .NeedTool {
             let outcome = value.require(step.ToolOutcome)?
-            let _ = write_result(home, session, effect_id, key, "tool", outcome)?
+            let _ = write_result(home, session, ref.turn, effect_id, key, "tool", outcome)?
           } else {
             let reply = value.require(step.Reply)?
-            let _ = write_result(home, session, effect_id, key, "reply", reply)?
+            let _ = write_result(home, session, ref.turn, effect_id, key, "reply", reply)?
           }
         }
         if restored.phase == .NeedTool {
@@ -618,7 +703,6 @@ proc settled_state(finding: model.Finding, ref: Ref, home: Path, session: Str) -
     let _ = checkpoint.save(home, session, state, resting_marker(state))?
     return Ok(state)
   }
-  let progressed = saved.checkpoint.count != ref.count or saved.checkpoint.head != ref.head
   let checked = match finding {
     model.Applied(value) => {
       let maybe_receipt = parse_receipt(value)?
@@ -626,12 +710,13 @@ proc settled_state(finding: model.Finding, ref: Ref, home: Path, session: Str) -
       if wanted.effect_id != effect_id or wanted.key != (ref.effect_key ?? "") or wanted.kind != record_kind_for(ref.operation) {
         return fail_closed(home, session, restored)
       }
-      let stored = load_result(home, session, wanted.key, wanted.digest)?
+      let stored = load_result(home, session, ref.turn, wanted.key, wanted.digest)?
       guard let found = stored else { return fail_closed(home, session, restored) }
       if found.record.effect_id != effect_id or found.record.kind != wanted.kind {
         return fail_closed(home, session, restored)
       }
-      if !progressed or !state_reflects_settled(restored, ref) {
+      if !state_reflects_settled(restored, ref.operation, ref.call_id, ref.before_step) { return fail_closed(home, session, restored) }
+      if !record_folded(restored, ref.operation, ref.before_inputs, ref.before_outputs, ref.before_step, ref.call_id, found.record) {
         return fail_closed(home, session, restored)
       }
       Ok(restored)
@@ -641,16 +726,30 @@ proc settled_state(finding: model.Finding, ref: Ref, home: Path, session: Str) -
   checked
 }
 
+proc clear_results(home: Path, session: Str) -> Result[Unit, Error] {
+  fail "invalid session id" unless valid_session(session)
+  let directory = home / f"sessions/v2/{session}"
+  if !(directory.exists() ?? false) { return Ok(()) }
+  for entry in fs.children(directory)? {
+    if entry.name.starts_with("effect-") and entry.name.ends_with(".json") {
+      let _ = (directory / entry.name).remove()
+    }
+  }
+  Ok(())
+}
+
 proc finalize_checkpoint(home: Path, session: Str, commit_turn: Bool) -> Result[Unit, Error] {
   if !checkpoint_exists(home, session) { return Ok(()) }
   if commit_turn {
     let saved = checkpoint.load(home, session, true)?
-    if saved.checkpoint.pending == "none" { return Ok(()) }
-    let restored = checkpoint.restore(saved)?
-    let _ = checkpoint.commit(home, session, restored)?
+    if saved.checkpoint.pending != "none" {
+      let restored = checkpoint.restore(saved)?
+      let _ = checkpoint.commit(home, session, restored)?
+    }
   } else {
     let _ = checkpoint.abort(home, session)?
   }
+  let _ = clear_results(home, session)?
   Ok(())
 }
 
@@ -676,6 +775,7 @@ proc started_state(request: TurnRequest, home: Path, session: Str) -> Result[ste
     let saved = checkpoint.load(home, session, true)?
     if saved.checkpoint.pending != "none" {
       let _ = checkpoint.abort(home, session)?
+      let _ = clear_results(home, session)?
       let clean = checkpoint.load(home, session, false)?
       return step.begin(request.config, clean.committed, request.prompt)
     }
@@ -736,10 +836,10 @@ proc handle_advance(owner: runtime.Owner, view: runtime.View, settings: Options)
   match advanced.action {
     step.Submit(effect) => {
       let counts = current_counts(home, session)?
-      let meta = EffectMeta(v: 1, session:, home: input.home, effect_id: effect.id, effect_key: effect.key,
+      let meta = EffectMeta(v: 1, session:, home: input.home, turn: turn_request.turn, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, decision: null, from_permission: false,
         call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step)
-      let ref = Ref(v: 1, session:, home: input.home, pending: "turn_pending", phase: phase_text(advanced.state.phase),
+      let ref = Ref(v: 1, session:, home: input.home, turn: turn_request.turn, pending: "turn_pending", phase: phase_text(advanced.state.phase),
         count: counts.count, head: counts.head, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step,
         permission_id: null, permission_key: null)
@@ -754,10 +854,10 @@ proc handle_advance(owner: runtime.Owner, view: runtime.View, settings: Options)
       let call_id = effect.payload.get("call_id")?.require(Str)?
       let from_permission = state.permission_id != null
       let counts = current_counts(home, session)?
-      let meta = EffectMeta(v: 1, session:, home: input.home, effect_id: effect.id, effect_key: effect.key,
+      let meta = EffectMeta(v: 1, session:, home: input.home, turn: turn_request.turn, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, decision: decision, from_permission: from_permission,
         call_id: call_id, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step)
-      let ref = Ref(v: 1, session:, home: input.home, pending: "effect_pending", phase: phase_text(advanced.state.phase),
+      let ref = Ref(v: 1, session:, home: input.home, turn: turn_request.turn, pending: "effect_pending", phase: phase_text(advanced.state.phase),
         count: counts.count, head: counts.head, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, call_id: call_id, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step,
         permission_id: null, permission_key: null)
@@ -772,7 +872,7 @@ proc handle_advance(owner: runtime.Owner, view: runtime.View, settings: Options)
       let key = permission_key(session, request.id)?
       let timeout = settings.permission_timeout_ms ?? PERMISSION_DEADLINE_MS
       let due = time.now() + timeout
-      let ref = Ref(v: 1, session:, home: input.home, pending: "effect_pending", phase: "tool",
+      let ref = Ref(v: 1, session:, home: input.home, turn: turn_request.turn, pending: "effect_pending", phase: "tool",
         count: saved.checkpoint.count, head: saved.checkpoint.head, effect_id: null, effect_key: null,
         operation: "", call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step,
         permission_id: request.id, permission_key: key)
@@ -800,10 +900,10 @@ proc record_finding(home: Path, session: Str, meta: EffectMeta, finding: step.Fi
     step.Applied(value) => {
       if meta.operation == SUBMIT_OPERATION {
         let reply = value.require(step.Reply)?
-        write_result(home, session, meta.effect_id, meta.effect_key, "reply", reply)
+        write_result(home, session, meta.turn, meta.effect_id, meta.effect_key, "reply", reply)
       } else {
         let outcome = value.require(step.ToolOutcome)?
-        write_result(home, session, meta.effect_id, meta.effect_key, "tool", outcome)
+        write_result(home, session, meta.turn, meta.effect_id, meta.effect_key, "tool", outcome)
       }
     }
     step.Rejected(note) => Err(error.failure(f"unexpected effect finding: {note}"))
