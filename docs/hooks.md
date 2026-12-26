@@ -53,14 +53,18 @@ names are ignored. Each runs with the same handler shape, environment scrubbing 
 stdin, and uses the same matcher rule: an empty matcher or `*` matches; for `PostToolUse` the matcher is matched
 against `tool_name` as for `PreToolUse`; the other events have no tool, so only an empty matcher or `*` matches.
 
-| Event | When it runs | Extra input fields | Exit 2 or `{"decision":"block","reason":"..."}` |
-| --- | --- | --- | --- |
-| `SessionStart` | once at the start of a turn (`source: "startup"`) | `source` | ignored (side effects only) |
-| `UserPromptSubmit` | after the prompt is accepted, before the first provider request | `prompt` | stops the turn: its stderr line is the reason |
-| `PostToolUse` | after a tool call returns, before the model sees the result | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (`{text, success}`) | appends `[PostToolUse hook: <reason>]` to the tool result text the model reads |
-| `Stop` | when the model ends the turn (not on refusal, cancellation or limits) | `stop_hook_active`, `last_assistant_message` | blocks stopping: `[Stop hook: <reason>]` is added as a user message and the turn makes another provider request within the step budget; `stop_hook_active` is true on that next Stop |
+| Event | When it runs | Extra input fields | Block (exit 2 or `{"decision":"block","reason":"..."}`) | Context added |
+| --- | --- | --- | --- | --- |
+| `SessionStart` | once at the start of a turn (`source: "startup"`) | `source` | ignored (side effects only) | `[SessionStart hook: ...]` as a leading user message |
+| `UserPromptSubmit` | after the prompt is accepted, before the first provider request | `prompt` | stops the turn with `a UserPromptSubmit hook blocked the prompt: <reason>` | `[UserPromptSubmit hook: ...]` as a user message before the first request |
+| `PostToolUse` | after a tool call returns, before the model sees the result | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (`{text, success}`) | appends `[PostToolUse hook: <reason>]` to the tool result text the model reads | same appended text |
+| `Stop` | when the model ends the turn (not on refusal, cancellation or limits) | `stop_hook_active`, `last_assistant_message` | blocks stopping: `[Stop hook: <reason>]` is added as a user message and the turn makes another provider request within the step budget; `stop_hook_active` is true on that next Stop | same continue behavior |
 
 Common fields on every event: `session_id`, `transcript_path` (null), `cwd`, `permission_mode` (`auto`),
-`hook_event_name` (the event name), `fx_surface` (`ask`/`acp`/`interactive`). Exit 0 with any other JSON or other
-exit codes proceed (unless `on_failure` is `block`). `SessionStart` never blocks a turn; a blocked `UserPromptSubmit`
-fails the turn with `a UserPromptSubmit hook blocked the prompt: <reason>`.
+`hook_event_name` (the event name), `fx_surface` (`ask`/`acp`/`interactive`). Exit 2 blocks (the first stderr line is
+the reason); exit 0 with `{"decision":"block","reason":"..."}` blocks the same way; exit 0 with
+`{"hookSpecificOutput":{"hookEventName":<event>,"additionalContext":"..."}}` adds context as the table shows (what the
+usr-hook handlers emit). Plain stdout text adds context for `SessionStart` and `UserPromptSubmit` only. Exit 0 with
+other JSON or other exit codes proceed unless `on_failure` is `block` (then the first stderr line is the reason).
+`hookSpecificOutput.permissionDecision` is read for `PreToolUse` only. `updatedPrompt` and `updatedToolOutput` are not
+applied yet (ignored); `SessionStart` never blocks a turn.

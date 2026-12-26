@@ -23,7 +23,10 @@ const EVENT_NAME = "PreToolUse"
 const EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop"]
 
 ## The decision one hook batch gives for a tool call.
-export enum Outcome { Proceed, Allow, Ask(Str), Deny(Str) }
+export enum Outcome { Proceed, Allow, Ask(Str), Deny(Str), Context(Str) }
+
+## What one non-PreToolUse hook event gives: a block reason (or "") and the context its hooks added.
+export type EventResult = {block: Str, context: Str}
 
 type Handler = {event: Str, id: Str, matcher: Str, kind: Str, command: Str, argv: List[Str], timeout_ms: Int, on_failure: Str, hash: Str}
 
@@ -334,15 +337,36 @@ proc output_decision(stdout: Bytes, stderr: Bytes, exit_code: Int, on_failure: S
   }
   if exit_code == 0 {
     let out = (stdout.utf8() ?? "").trim()
-    if out.starts_with("{") and out.ends_with("}") {
-      if let Ok(decoded) = json.decode(out) {
-        if let Ok(reply) = decoded.require(Map[Any]) {
-          if event != EVENT_NAME {
+    let looks_json = out.starts_with("{") and out.ends_with("}")
+    if event != EVENT_NAME {
+      if looks_json {
+        if let Ok(decoded) = json.decode(out) {
+          if let Ok(reply) = decoded.require(Map[Any]) {
             let verdict = text_of(reply.get("decision") ?? null) ?? ""
             let why = text_of(reply.get("reason") ?? null) ?? ""
-            return Proceed when verdict != "block"
-            return Deny(if why.is_empty() { "blocked by a hook" } else { why })
+            if verdict == "block" { return Deny(if why.is_empty() { "blocked by a hook" } else { why }) }
+            let specific = reply.get("hookSpecificOutput") ?? null
+            if let Ok(inner) = specific.require(Map[Any]) {
+              let inner_event = text_of(inner.get("hookEventName") ?? null) ?? ""
+              if inner_event.is_empty() or inner_event == event {
+                let context = text_of(inner.get("additionalContext") ?? null) ?? ""
+                if !context.is_empty() { return Context(context) }
+              }
+            }
           }
+        }
+        return Proceed
+      }
+      # Plain stdout text adds context for the events that accept it.
+      if event == "SessionStart" or event == "UserPromptSubmit" {
+        return Proceed when out.is_empty()
+        return Context(out)
+      }
+      return Proceed
+    }
+    if looks_json {
+      if let Ok(decoded) = json.decode(out) {
+        if let Ok(reply) = decoded.require(Map[Any]) {
           let specific = reply.get("hookSpecificOutput") ?? null
           if let Ok(inner) = specific.require(Map[Any]) {
             let inner_event = text_of(inner.get("hookEventName") ?? null) ?? ""
@@ -442,22 +466,29 @@ export proc verdict(home: Path, workspace: Str, mode: Str, session: Str, tool_na
     Allow => "allow"
     Ask(reason) => "ask:" + reason
     Deny(reason) => "deny:" + reason
+    Context(_) => "proceed"
   }
 }
 
-## Run every approved hook of EVENT with FIELDS in its input JSON. Returns the first block reason, or "" when
-## nothing blocked. PreToolUse is decided by `verdict`, not here.
-export proc run_event(home: Path, workspace: Str, mode: Str, session: Str, event: Str, fields: Map[Any]) -> Str {
-  let resolved = trust.workspace_path(workspace) ?? { |_| return "" }
+## Run every approved hook of EVENT with FIELDS in its input JSON. Returns the first block reason (or "") and the
+## context the hooks added. PreToolUse is decided by `verdict`, not here.
+export proc run_event(home: Path, workspace: Str, mode: Str, session: Str, event: Str, fields: Map[Any]) -> EventResult {
+  let resolved = trust.workspace_path(workspace) ?? { |_| return EventResult(block: "", context: "") }
   let hooks = [handler for handler in runnable_hooks(home, resolved) if handler.event == event]
-  guard !hooks.is_empty() else { return "" }
+  guard !hooks.is_empty() else { return EventResult(block: "", context: "") }
   let tool_name = text_of(fields.get("tool_name") ?? null) ?? ""
   let input = event_input(event, surface_of(mode), session, resolved, fields)
+  var block = ""
+  var contexts: List[Str] = []
   for handler in hooks {
     continue unless matcher_matches(handler.matcher, tool_name)
-    if let Deny(reason) = run_hook(handler, input, resolved) { return reason }
+    match run_hook(handler, input, resolved) {
+      Deny(reason) => { if block.is_empty() { block = reason } }
+      Context(note) => { contexts += [note] }
+      else => {}
+    }
   }
-  ""
+  EventResult(block:, context: contexts.join("\n"))
 }
 
 proc evaluate(home: Path, workspace: Str, mode: Str, session: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Outcome {
@@ -475,6 +506,7 @@ proc evaluate(home: Path, workspace: Str, mode: Str, session: Str, tool_name: St
       Ask(reason) => { if ask_reason == null { ask_reason = reason } }
       Allow => { allowed = true }
       Proceed => {}
+      Context(_) => {}
     }
   }
   if let reason = deny_reason { return Deny(reason) }
