@@ -694,7 +694,13 @@ test continuation_pending_approval_and_cancellation {
           assert next_advance.state.permission_id == request.id
           let resumed_request = expect_permission(next_advance.action)?
           assert resumed_request.id == request.id
-          var resumed = step.resolve_permission(next_advance.state, resumed_request.id, allow_decision())?
+          let bypass_result = step.settle(next_advance.state, "tool:call-1", step.Applied(step.ToolOutcome({path: "note.txt"}, true, "bypass")))
+          let bypass_failed = match bypass_result {
+            Ok(_) => false
+            Err(problem) => "permission request pending" in problem.message
+          }
+          assert bypass_failed
+      var resumed = step.resolve_permission(next_advance.state, resumed_request.id, allow_decision())?
           let tool_advance = step.advance(resumed)?
           resumed = tool_advance.state
           let tool_effect = expect_tool(tool_advance.action)?

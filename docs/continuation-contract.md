@@ -107,8 +107,12 @@ The checkpoint fixture and the alternate-driver fixture cover:
 - unknown tool outcome: settling an effect with `Doubt` fails closed; a
   restored in-flight effect refuses `advance` (replay) until settled or
   aborted, and abort resets the session;
-- read denial: a denied read dispatches a structured denial without calling
-  `read.perform`, even when the config rules are permissive;
+- read denial: a denied read passes an empty permission scope to
+  `read.perform`, so argument validation errors still match the tool contract
+  while the file is never read, even when the config rules are permissive;
+  a pending permission request also blocks `settle` so an approval cannot be
+  bypassed by supplying a tool result directly, and `save`/`commit` refuse a
+  config that does not match the checkpoint's config digest;
 - malformed JSON arguments return the same `invalid_json` messages as the
   existing edit and shell tools;
 - pending human approval: a checkpoint persisted while waiting on an `ask`

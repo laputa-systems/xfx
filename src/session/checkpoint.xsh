@@ -379,6 +379,8 @@ export proc save(home: Path, session: Str, state: step.State, pending: Str) -> R
   fail "invalid pending marker" unless pending == "turn_pending" or pending == "effect_pending"
   let root = root_of(home)?
   let checkpoint = read_checkpoint(root, session)?
+  let config_text = encode_config(state.config)?
+  fail "checkpoint config mismatch" unless hash.sha256(bytes.from_text(config_text)).hex() == checkpoint.config_digest
   fail "message list shrank" when state.messages.len() < checkpoint.count
   let appended = append_messages(root, session, state.messages, checkpoint.count, checkpoint.head, checkpoint.count)?
   let text_blob = if state.text.is_empty() { BlobWrite("", 0) } else { write_blob(root, session, state.text)? }
@@ -398,6 +400,8 @@ export proc save(home: Path, session: Str, state: step.State, pending: Str) -> R
 export proc commit(home: Path, session: Str, state: step.State) -> Result[SaveResult, Error] {
   let root = root_of(home)?
   let checkpoint = read_checkpoint(root, session)?
+  let config_text = encode_config(state.config)?
+  fail "checkpoint config mismatch" unless hash.sha256(bytes.from_text(config_text)).hex() == checkpoint.config_digest
   fail "message list shrank" when state.messages.len() < checkpoint.count
   let appended = append_messages(root, session, state.messages, checkpoint.count, checkpoint.head, checkpoint.count)?
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: appended.count,

@@ -487,6 +487,7 @@ proc settle_tool(state: State, effect_id: Str, finding: Finding) -> Result[State
 
 ## Fold one executor finding into the reducer state.
 export proc settle(state: State, effect_id: Str, finding: Finding) -> Result[State, Error] {
+  fail "permission request pending" when state.permission_id != null
   if state.phase == .NeedSubmit {
     settle_submit(state, effect_id, finding)
   } else if state.phase == .NeedTool {
