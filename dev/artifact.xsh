@@ -86,7 +86,15 @@ proc staging(tree: Path, target: Str, runtime: Path) -> Result[Path, Error> {
   fail "unexpected symlinks in src" unless copied.symlinks == 0
   let module_info = staged_modules(tree, root / "modules")?
   (root / "xsht-config.ini").write("module_path = src\n  modules\n")
-  let launcher = "#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nexec \"$here/bin/xsh\" \"$here/src/main.xsh\" -- \"$@\"\n"
+  let launcher = r"""#!/bin/sh
+set -eu
+case "$0" in
+  */*) dir=${0%/*} ;;
+  *) dir=. ;;
+esac
+here=$(CDPATH= cd -- "$dir" && pwd)
+exec "$here/bin/xsh" "$here/src/main.xsh" -- "$@"
+"""
   (root / "xfx").write(launcher, mode: 0o755)
   Ok(root)
 }
