@@ -1,4 +1,5 @@
 use bytes
+use config.identity
 use json
 use net
 
@@ -28,11 +29,11 @@ proc read_head(conn: TcpConnection) -> Result[Str, Error] {
   Ok(f"{head.method} {head.target}\n{json.encode(pairs)?}\n{body.utf8() ?? ""}")
 }
 
-proc sse_text(text: Str) -> Str {
+proc sse_text(model: Str, text: Str) -> Str {
   let rows: List[Any] = [
-    {id: "chat-local", model: "deepseek/deepseek-v4.1-flash-1214", choices: [{index: 0, delta: {role: "assistant", content: text}, finish_reason: null}]},
-    {id: "chat-local", model: "deepseek/deepseek-v4.1-flash-1214", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
-    {id: "chat-local", model: "deepseek/deepseek-v4.1-flash-1214", choices: [], usage: {prompt_tokens: 9, completion_tokens: 2, total_tokens: 11}},
+    {id: "chat-local", model: model, choices: [{index: 0, delta: {role: "assistant", content: text}, finish_reason: null}]},
+    {id: "chat-local", model: model, choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+    {id: "chat-local", model: model, choices: [], usage: {prompt_tokens: 9, completion_tokens: 2, total_tokens: 11}},
   ]
   [f"data: {json.encode(row)?}\n\n" for row in rows].join("") + "data: [DONE]\n\n"
 }
@@ -88,7 +89,7 @@ test openrouter_route_sends_dedicated_key_and_zdr_gates {
           let conn = listener.accept(timeout: 60s)?
           let head = read_head(conn)?
           let _ = conn.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"))
-          let _ = conn.send(bytes.from_text(sse_text("local reply")))
+          let _ = conn.send(bytes.from_text(sse_text("deepseek/deepseek-v4.1-flash-1214", "local reply")))
           let _ = conn.close()
           head
         } else {
@@ -238,6 +239,29 @@ test status_reports_trusted_key_file_route {
       let shared = run_xfx(xsh, root, modules, home, work, ["status", "--json"])?
       let shared_view: Map[Any] = json.decode(shared.stdout)?.require()?
       assert shared_view.get("connection_ok")? == false and shared_view.get("valid")? == false
+    }
+  }
+}
+
+test expert_routes_admit_max_effort {
+  tempdir home {
+    let fx_home = home / ".fx"
+    fx_home.mkdir()
+    let key_file = private_key(home, "router.key", "secret-token-0123456789")
+    let cases: List[Any] = [
+      {provider: "openrouter", protocol: "openai-chat-completions", endpoint: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-v4.1-flash-1214", auth: {type: "file", path: f"{key_file}"}},
+      {provider: "gateway", protocol: "vercel-ai-gateway", endpoint: "https://ai-gateway.vercel.sh/v1", model: "deepseek/deepseek-v4.1-flash-1214", auth: {type: "file", path: f"{key_file}"}},
+      {provider: "opencode-go", protocol: "openai-chat-completions", endpoint: "http://127.0.0.1:9/v1", model: "deepseek-v4.1-flash", auth: {type: "none"}},
+    ]
+    for item in cases {
+      let spec = item.require(Map[Any])?
+      let provider = spec.get("provider")?.require(Str) ?? ""
+      write_route(home, provider, spec.get("protocol")?.require(Str) ?? "", spec.get("endpoint")?.require(Str) ?? "", spec.get("auth")?.require(Map[Any])?, spec.get("model")?.require(Str) ?? "")
+      let cmd = env ({FX_HOME: f"{fx_home}"}) {
+        identity.parse(["ask", "--no-save", "--provider", provider, "--effort", "max", "--", "hi"])
+      } ?? { |_| fail f"{provider}: max effort was refused" }
+      assert identity.effort_name(cmd.effort) == "max"
+      assert cmd.model == (spec.get("model")?.require(Str) ?? "")
     }
   }
 }
