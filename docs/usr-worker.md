@@ -155,17 +155,20 @@ pinned runtimes and XMCP closure:
 
 | Target | Bytes | SHA-256 |
 | --- | --- | --- |
-| darwin-arm64 | 7,975,660 | `85deef8f57c4f144cebd0b29457ebf774bfef15189e514765274d6556a6120cb` |
-| linux-arm64 | 8,909,028 | `1cf13311da8aa41c3e42c22ec3850bb3732b3846fe31895cefa6478309f45651` |
-| linux-x64 | 10,576,488 | `282b14cac09fab0c729de5b2a870e16547e1d6cb273cb8fc83405ddba987b0d7` |
+| darwin-arm64 | 7,986,756 | `498fd5662327b44ee0454fb771c32e907c8f65cdc2cc8f2051e6e8c750c1b771` |
+| linux-arm64 | 8,920,232 | `64e396cc1d314cb65760fe9b64da9c46788df7559aa3a6947de6d771f1f05453` |
+| linux-x64 | 10,587,672 | `ff2091711c2beacf50c159e00cbf3a4b68c5ba1461986de82a934f1a618b8946` |
 
-The table above is the main at `e81fe44705354581b728f1200842a11e1a6f1c9b` (common XSH pin
-`52c07fac`, trusted project configuration and `xfx observe`) built with
-`dev/artifact.xsh`; earlier archives built from the `93f6b993` pin were
-`2dd1b7d9…` (7,926,532 B darwin-arm64), `0e8903c7…` (8,856,868 B linux-arm64) and
-`978a5c5f…` (10,512,272 B linux-x64) and are superseded. The relocated
-`e81fe44` darwin-arm64 archive prints `0.0.21` and its `xfx observe --help`
-mentions the observe command.
+The table above is the main at `c56bf126057508af6ba7ef584d0602077ff72c2a` (common XSH pin
+`52c07fac`; includes session observation, the X6 subscription route with its
+credential/broker slice and the ACP hard-kill resume fix) built with
+`dev/artifact.xsh`; the relocated darwin-arm64 archive prints `0.0.21` and its
+`xfx subscription --help` mentions the subscription commands. Earlier archives:
+`e81fe44` was `85deef8f…` (7,975,660 B), `1cf13311…` (8,909,028 B) and
+`282b14ca…` (10,576,488 B); the `93f6b993` pin produced `2dd1b7d9…`,
+`0e8903c7…` and `978a5c5f…`; all are superseded. usr's
+`tools/sync/xfx.pin.json` moves from `e81fe44` to `c56bf12` with these digests
+when its `xfx-worker` lane lands; release tag publication stays owner-gated.
 
 Building the darwin-arm64 archive twice from the same tree and runtime gives
 the same digest. The usr pin proposal uses the archive's SHA-256 and size as
