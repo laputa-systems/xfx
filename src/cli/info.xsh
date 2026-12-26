@@ -106,8 +106,10 @@ export proc dispatch(words: List[Str]) {
     print $identity.VERSION
     return
   }
-  if words.is_empty() or words in [["--help"], ["-h"]] or words in [["trust", "-h"], ["trust", "--help"], ["status", "-h"], ["status", "--help"], ["doctor", "-h"], ["doctor", "--help"]]
-    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["trust", "status", "doctor"] and words[3] in ["-h", "--help"]) {
+  let wants_help = words.is_empty() or words in [["--help"], ["-h"], ["ask", "--help"], ["ask", "-h"], ["acp", "--help"], ["acp", "-h"], ["tui", "--help"], ["tui", "-h"]]
+    or words in [["trust", "--help"], ["trust", "-h"], ["observe", "--help"], ["observe", "-h"], ["subscription", "--help"], ["subscription", "-h"], ["status", "--help"], ["status", "-h"], ["doctor", "--help"], ["doctor", "-h"]]
+    or (words.len() == 4 and words[0] == "--profile" and words[2] in ["ask", "acp", "tui", "trust", "observe", "status", "doctor"] and words[3] in ["-h", "--help"])
+  if wants_help {
     help.print_help()
     return
   }
