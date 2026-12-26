@@ -262,6 +262,8 @@ type EffectMeta = {
   before_inputs: Int,
   before_outputs: Int,
   before_step: Int,
+  request_id: Str? = null,
+  cache_epoch: Str? = null,
 }
 
 type Prepared = {state1: step.State, effect: step.Effect}
@@ -836,9 +838,11 @@ proc handle_advance(owner: runtime.Owner, view: runtime.View, settings: Options)
   match advanced.action {
     step.Submit(effect) => {
       let counts = current_counts(home, session)?
+      let resting = checkpoint.load(home, session, true)?.checkpoint
       let meta = EffectMeta(v: 1, session:, home: input.home, turn: turn_request.turn, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, decision: null, from_permission: false,
-        call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step)
+        call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step,
+        request_id: resting.request_id, cache_epoch: resting.cache_epoch)
       let ref = Ref(v: 1, session:, home: input.home, turn: turn_request.turn, pending: "turn_pending", phase: phase_text(advanced.state.phase),
         count: counts.count, head: counts.head, effect_id: effect.id, effect_key: effect.key,
         operation: effect.operation, call_id: null, before_inputs: state.inputs, before_outputs: state.outputs, before_step: state.step,

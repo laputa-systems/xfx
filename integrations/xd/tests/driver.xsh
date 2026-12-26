@@ -480,6 +480,20 @@ proc scenario_baseline(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
   assert outcome.get("inputs")? == 12 and outcome.get("outputs")? == 3 and outcome.get("steps")? == 1
   assert outcome.get("session")? == SESSION
   assert (work / "count.txt").read_text()? == "x"
+  let submitted = [e for e in xdrt.effects(owner.db, "turn") if e.operation == "provider.submit"]
+  assert submitted.len() == 2
+  let first = json.decode(submitted[0].payload)?.require(Map[Any])?
+  let second = json.decode(submitted[1].payload)?.require(Map[Any])?
+  assert first.get("request_id")? == null
+  let epoch = first.get("cache_epoch")?.require(Str)?
+  assert epoch.starts_with("e1-") and epoch.byte_len() == 15
+  assert second.get("request_id")? == "chat-tool" and second.get("cache_epoch")? == epoch
+  for effect in xdrt.effects(owner.db, "turn") {
+    if effect.operation != "provider.submit" {
+      let meta = json.decode(effect.payload)?.require(Map[Any])?
+      assert meta.get("request_id")? == null and meta.get("cache_epoch")? == null
+    }
+  }
   let saved = checkpoint.load(home, SESSION, false)?
   assert saved.checkpoint.pending == "none" and saved.committed.len() == 5
   xdrt.close(owner)?
