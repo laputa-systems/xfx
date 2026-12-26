@@ -133,10 +133,16 @@ Verification on a built archive: extract it to any directory and run
 `env -i HOME=<dir> TMPDIR=<dir> PATH=/usr/bin:/bin <dir>/xfx --version` (prints
 `0.0.21`) and `<dir>/xfx -h`. Both pass on the darwin-arm64 artifact despite
 no `XSH_MODULE_PATH` in the environment, proving relocation and the complete
-module closure. The darwin-arm64 archive of `main` at this revision is 7,926,532 bytes with
-SHA-256 `2dd1b7d9f6fdcdc32764859f99ff5754508111034cdcc6b32434ab20db63a6c7`;
-building the same tree and runtime twice gives the same digest. The usr pin
-proposal uses the archive's SHA-256 and size as the per-target pin; building
-Linux archives is supported and recorded for the pin, while native Linux
-execution qualification remains open.
+module closure. The archives of `main` at this revision, built by `dev/artifact.xsh` from the
+pinned runtimes and XMCP closure:
+
+| Target | Bytes | SHA-256 |
+| --- | --- | --- |
+| darwin-arm64 | 7,926,532 | `2dd1b7d9f6fdcdc32764859f99ff5754508111034cdcc6b32434ab20db63a6c7` |
+| linux-arm64 | 8,856,868 | `0e8903c7b0243cd6f2da1bbe594351dc171894d72d5bd6dbb34670d7f3545036` |
+| linux-x64 | 10,512,272 | `978a5c5fabb8fcd23a731e3f6be28c4660b5c49c743102016cb69526c1b0f45c` |
+
+Building the darwin-arm64 archive twice from the same tree and runtime gives
+the same digest. The usr pin proposal uses the archive's SHA-256 and size as
+the per-target pin; native Linux execution of the archives remains open.
 
