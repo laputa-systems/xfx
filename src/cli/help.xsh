@@ -9,6 +9,7 @@ export proc print_help() {
   print "       xfx [--profile NAME] acp [options]"
   print "       xfx [--profile NAME] tui [options]"
   print "       xfx [--profile NAME] trust [--forget | --status]"
+  print "       xfx settings generate --tier NAME --policy PATH [--endpoint URL] [--json] [--interactive]"
   print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
   print "       xfx subscription status [--json] | logout | login [--port N] | models [--json] [--refresh] | broker --key-file PATH [--port N]"
   print "       xfx mcp call TOOL [JSON]"
