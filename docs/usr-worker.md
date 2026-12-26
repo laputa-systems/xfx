@@ -89,11 +89,18 @@ coordinate after XFX's headless worker contract is independently reviewed.
 - XFX ACP server tests cover initialize/session/new/resume/prompt/cancel,
   permission allow/reject, tool updates, malformed input, EOF reaping,
   concurrent sessions, bounded input and request deadline.
-- A headless worker fixture runs `xfx acp` with the writer `tools`/permission
-  settings above against a loopback model: shell allow executes and returns
-  output; shell reject executes nothing and returns the denial; write/edit
-  change only the workspace file; pins mismatch stops before prompting; usage
-  and the session log match the receipt. The tools and ACP permission metadata
-  are landed on `feat/x4-tui` with unit fixtures (`tests/tools.xsh`,
-  `tests/continuation-driver.xsh`); the end-to-end headless usr fixture and
-  the usr-side opt-in adapter change remain the next qualification slice.
+- `tests/worker.xsh` is the headless writer fixture: it spawns `xfx acp` over
+  pipes with a loopback provider and the writer `tools`/permission settings
+  above, drives `initialize`, `session/new` (mode `ask`), and two prompts.
+  The first gets `write_file` and `shell` calls: the edit runs and rewrites
+  `note.txt`; the shell call raises `session/request_permission` with
+  `toolCall.name = "shell"`, `kind = "execute"`, `rawInput = {"action":"run",
+  "command":"printf shell-ok > shell.txt"}` and options `allow_once`/
+  `reject_once`; allow executes and writes the file; the final reply and usage
+  settle as `end_turn`. The second prompt's shell `reject_once` creates no
+  file and returns `tool_permission_denied` to the model. The session log has
+  one `turn_committed` turn.
+- `tests/tools.xsh` and `tests/continuation-driver.xsh` cover the tool and
+  boundary unit paths. The usr-side opt-in adapter change below remains the
+  next qualification slice; the writer tools and ACP metadata are on `main`
+  at `2ac61af`/`7eb48b3`.
