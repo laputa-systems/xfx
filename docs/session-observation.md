@@ -13,6 +13,7 @@ In v1 this is a contract document and the command surface; consumers may still r
 - Top-level `schema` is `"session.observe/v1"` and `version` is `1`. A consumer refuses an unknown major version and ignores fields it does not know.
 - Every record is additive within v1: no field is removed or changes type without a new major.
 - A value that is unknown, absent, or not recorded is explicitly `null` (or the string `"unknown"` where a field is a required label); it is never reported as `0`.
+- Every timestamp (`session.created_at`, `session.updated_at`, entry, usage, skill, lifecycle and xd `waiting.deadline`) is epoch milliseconds as an integer, or `null` when not recorded. Compact-store `session.updated_at` converts the directory modification time from seconds to milliseconds; legacy in-log `ts` values are already milliseconds.
 - The view never contains credentials, API keys, authorization headers, or raw provider payloads. Text is bounded to the recorded extent or reduced to a digest; bodies missing from the store stay missing.
 - Reading is read-only: no file is created, locked for writing, or repaired.
 
@@ -142,6 +143,6 @@ Each element is read from an xd store (`--xd-store PATH`, or the canonical `~/.l
 - `xfx observe --json` writes one document for one session (default: the most recently updated session under the state home, or `--session ID`).
 - `xfx observe --json` emits no other text on stdout; diagnostics go to stderr and exit non-zero on an unreadable store.
 - Without `--store`, the command looks under `$XFX_STATE_HOME` (default `~/.local/state/xfx`) first and then the legacy profile home (`$FX_HOME`, default `~/.fx`, with `profiles/NAME` for `--profile NAME`); `store_root` and `provenance` name where the records came from.
-- `--xd-store PATH` asks xd for its task view through `$XFX_XD_DIR/xd.xsh observe PATH --jsonl` using the same runtime and module path. The xd elements land unchanged in `xd`; when `XFX_XD_DIR` is unset or the xd observer fails, `xd` is empty and `xd_error` names the reason instead of failing the whole document.
+- `--xd-store PATH` asks xd for its task view through `$XFX_XD_DIR/xd.xsh observe PATH --jsonl` using the same runtime and module path. The xd elements land unchanged in `xd`; when `XFX_XD_DIR` is unset or the xd observer fails, `xd` is empty and `xd_error` names the reason instead of failing the whole document. An unavailable xd view reports `xd_error` starting with `"xd observation unavailable: ..."` (or `"xd observation failed: ..."` when xd ran and failed), so consumers can surface it without adding their own prefix.
 - `tool_calls` also carries `committed` (`false` for an uncommitted or pending call) and exposes a pending call with `result_status` and `result_text` null until its result is settled.
 - The current emitters report the recorded per-turn totals in `usage` (from the compact checkpoint or `outcome.json`, or the last committed turn's counters), never inventing per-request rows that the store does not hold; `request_id`, reasoning and cache fields are null and listed in `unknown`.

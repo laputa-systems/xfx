@@ -36,6 +36,8 @@ test observe_legacy_log_projects_entries_calls_and_provenance {
     assert session.get("store_root")? == f"{dir.resolve()?}"
     let ws = session.get("workspace")?.require(Map[Any])?
     assert ws.get("cwd")? == workspace and ws.get("worktree")? == null
+    let created = session.get("created_at")?.require(Int)?
+    assert created > 1000000000000
     let lineage = session.get("lineage")?.require(Map[Any])?
     assert lineage.get("parent_id")? == null and lineage.get("resumed_from")? == null
     let producer = session.get("producer")?.require(Map[Any])?
@@ -95,6 +97,8 @@ test observe_compact_store_reports_usage_pending_and_restored_statuses {
     guard let doc = observed else { fail "missing observation" }
     let session = doc.get("session")?.require(Map[Any])?
     assert session.get("provenance")? == "xfx" and session.get("id")? == id
+    let updated = session.get("updated_at")?.require(Int)?
+    assert updated > 1000000000000
     let usage = doc.get("usage")?.require(List[Any])?
     assert usage.len() == 1
     let row = usage[0].require(Map[Any])?

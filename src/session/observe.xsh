@@ -283,7 +283,7 @@ proc observe_compact(home: Path, session: Str, xd: List[Any], xd_error: Str?) ->
     }]
   } else { [] }
   var modified = null
-  if let Ok(info) = (home / f"sessions/v2/{session}").metadata() { modified = info.modified }
+  if let Ok(info) = (home / f"sessions/v2/{session}").metadata() { modified = info.modified * 1000 }
   Ok(document(home, session, "xfx", saved.config.workspace, null, modified, entries, usage, tool_calls, lifecycle, xd, xd_error))
 }
 
