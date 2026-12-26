@@ -12,7 +12,7 @@ export enum Stop { Cancelled, TimedOut }
 export error StreamError = Interrupted(why: Stop)
 
 ## One completed model reply with optional accounting and provider identity.
-export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
+export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null}
 
 type UsageCounts = {inputs: Int, outputs: Int, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
 type UsageTotals = {inputs: Int, outputs: Int, reasoning: Int?, cache_read: Int?, cache_write: Int?}
@@ -61,14 +61,15 @@ proc check_error(object: Map[Any]) -> Result[Bool, Error] {
   Ok(true)
 }
 
-proc check_model(object: Map[Any], model: Str) -> Result[Bool, Error] {
+proc check_model(object: Map[Any], model: Str) -> Result[Str?, Error] {
   if let Ok(value) = object.get("model") {
-    if value != null {
+    guard value == null else {
       let found = as_str(value)?
       fail "provider model mismatch" unless found == model
+      return Ok(found)
     }
   }
-  Ok(true)
+  Ok(null)
 }
 
 proc optional_count(object: Map[Any], key: Str) -> Result[Int?, Error] {
@@ -190,6 +191,7 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
   var cache_read: Int? = null
   var cache_write: Int? = null
   var request_id: Str? = null
+  var model_observed: Str? = null
   var accounted = false
   var finished = false
   var finish_reason = null
@@ -388,7 +390,8 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
             } else {
               let root = as_object(json.decode(data)?)?
               let _ = check_error(root)?
-              let _ = check_model(root, model)?
+              let seen_model = check_model(root, model)?
+              if seen_model != null { model_observed = seen_model }
               if let Ok(id_value) = root.get("id") { request_id = record_request_id(request_id, id_value)? }
               let choices = as_list(field(root, "choices")?)?
               fail "expected at most one choice" if choices.len() > 1
@@ -569,5 +572,5 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
   fail "missing finish" unless finished
   let calls = build_calls(call_ids, call_names, call_args, call_types)?
   fail "missing usage" unless accounted or !calls.is_empty()
-  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:))
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:, model_observed:))
 }

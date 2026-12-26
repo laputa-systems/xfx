@@ -265,18 +265,21 @@ proc observe_compact(home: Path, session: Str, xd: List[Any], xd_error: Str?) ->
     [{
       request_id: null,
       model: saved.config.model,
+      model_observed: null,
       effort: saved.config.effort,
+      effort_observed: null,
       purpose: if saved.checkpoint.pending != "none" { "interrupted" } else { "primary" },
       turn_id: null,
       timestamp: null,
       input_tokens: total_inputs,
+      prompt_tokens: total_inputs,
       output_tokens: total_outputs,
       reasoning_tokens: null,
       cache_read_tokens: null,
       cache_write_tokens: null,
       cache_epoch: null,
       status: stop_status(stop),
-      unknown: ["reasoning_tokens", "cache_read_tokens", "cache_write_tokens", "request_id"],
+      unknown: ["reasoning_tokens", "cache_read_tokens", "cache_write_tokens", "request_id", "model_observed", "effort_observed"],
     }]
   } else { [] }
   var modified = null

@@ -106,7 +106,7 @@ test provider_identity_and_cache_telemetry_flow_through_checkpoint_and_observati
     let config = config_for(port, "local-model", "system prompt", "low")
     checkpoint.create(dir, session, config)
     let first_usage: Map[Any] = {prompt_tokens: 20, completion_tokens: 5, prompt_tokens_details: {cached_tokens: 12}, completion_tokens_details: {reasoning_tokens: 2}}
-    let second_usage: Map[Any] = {prompt_tokens: 30, completion_tokens: 4, prompt_tokens_details: {cached_tokens: 18}, prompt_cache_hit_tokens: 99}
+    let second_usage: Map[Any] = {prompt_tokens: 30, completion_tokens: 4, prompt_tokens_details: {cached_tokens: 18, cache_write_tokens: 4}, prompt_cache_hit_tokens: 99}
     let first = final_stream("resp-1", "first answer", first_usage)?
     let second = final_stream("resp-2", "second answer", second_usage)?
     let jobs = [0, 1] |> par-map(jobs: 2) { |index|
@@ -130,15 +130,18 @@ test provider_identity_and_cache_telemetry_flow_through_checkpoint_and_observati
     let row = saved.checkpoint.usage[0].require(Map[Any])?
     assert row.get("request_id")? == "resp-1"
     assert row.get("model")? == "local-model" and row.get("effort")? == "low"
+    assert row.get("model_observed")? == "local-model" and row.get("effort_observed")? == null
     assert row.get("purpose")? == "primary" and row.get("status")? == "completed"
-    assert row.get("input_tokens")? == 20 and row.get("output_tokens")? == 5
+    assert row.get("input_tokens")? == 8 and row.get("prompt_tokens")? == 20 and row.get("output_tokens")? == 5
     assert row.get("cache_read_tokens")? == 12 and row.get("reasoning_tokens")? == 2
     assert row.get("cache_write_tokens")? == null
     assert row.get("cache_epoch")? == step.cache_epoch(config)
     let unknown = row.get("unknown")?.require(List[Any])?
-    assert "cache_write_tokens" in unknown and "cache_read_tokens" not in unknown and "request_id" not in unknown
+    assert "cache_write_tokens" in unknown and "effort_observed" in unknown
+    assert "cache_read_tokens" not in unknown and "request_id" not in unknown and "model_observed" not in unknown
     let second_row = saved.checkpoint.usage[1].require(Map[Any])?
     assert second_row.get("request_id")? == "resp-2" and second_row.get("cache_read_tokens")? == 18
+    assert second_row.get("input_tokens")? == 12 and second_row.get("prompt_tokens")? == 30 and second_row.get("cache_write_tokens")? == 4
     let observed = observe.observe_session(dir, session, null)?
     guard let doc = observed else { fail "missing observation" }
     let usage = doc.get("usage")?.require(List[Any])?
@@ -185,7 +188,10 @@ test pending_usage_is_marked_interrupted_and_abort_keeps_it_aborted {
         assert aborted.checkpoint.request_id == null and aborted.checkpoint.committed_request_id == null
         let row = aborted.checkpoint.aborted_usage[0].require(Map[Any])?
         assert row.get("purpose")? == "aborted" and row.get("status")? == "aborted"
-        assert row.get("input_tokens")? == 9 and row.get("output_tokens")? == 2
+        assert row.get("input_tokens")? == 9 and row.get("prompt_tokens")? == 9 and row.get("output_tokens")? == 2
+        assert row.get("cache_read_tokens")? == null and row.get("model_observed")? == "local-model"
+        let pending_unknown = row.get("unknown")?.require(List[Any])?
+        assert "cache_read_tokens" in pending_unknown and "effort_observed" in pending_unknown
         guard let after_doc = observe.observe_session(dir, session, null)? else { fail "missing aborted observation" }
         let after_usage = after_doc.get("usage")?.require(List[Any])?
         assert after_usage.len() == 1 and after_usage[0].require(Map[Any])?.get("status")? == "aborted"
@@ -210,10 +216,16 @@ test conflicting_response_identity_and_cache_usage_are_rejected {
       {id: "resp-c", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}], usage: {prompt_tokens: 3, completion_tokens: 1, prompt_tokens_details: {cached_tokens: 2}}},
       {id: "resp-c", model: "local-model", choices: [], usage: {prompt_tokens: 3, completion_tokens: 1, prompt_tokens_details: {cached_tokens: 1}}},
     ])?
+    let excessive_cache = sse([
+      {id: "resp-d", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "hi"}, finish_reason: null}]},
+      {id: "resp-d", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+      {id: "resp-d", model: "local-model", choices: [], usage: {prompt_tokens: 3, completion_tokens: 1, prompt_tokens_details: {cached_tokens: 5}}},
+    ])?
     let jobs = [0, 1] |> par-map(jobs: 2) { |index|
       if index == 0 {
         let _ = answer(listener, conflicting_ids)?
         let _ = answer(listener, conflicting_cache)?
+        let _ = answer(listener, excessive_cache)?
         "served"
       } else {
         var state = step.begin(config, [], "prompt")?
@@ -228,6 +240,13 @@ test conflicting_response_identity_and_cache_usage_are_rejected {
         let second_effect = expect_submit(second.action)?
         let cache_result = exec.run_submit(second_effect, null, null, null)
         assert cache_result is Err(_)
+        var third_state = step.begin(config, [], "prompt")?
+        let third = step.advance(third_state)?
+        third_state = third.state
+        let third_effect = expect_submit(third.action)?
+        let third_finding = exec.run_submit(third_effect, null, null, null)?
+        let settled = step.settle(third_state, third_effect.id, third_finding)
+        assert settled is Err(_)
         "rejected"
       }
     }
@@ -240,9 +259,10 @@ test legacy_session_log_records_per_request_usage {
     let workspace = f"{dir}/work"
     (dir / "work").mkdir()
     let s = store.begin(dir, workspace, session, "fixture", "local-model", false)?
-    let row: Map[Any] = {request_id: "resp-legacy", model: "local-model", effort: "low", purpose: "primary", turn_id: null, timestamp: null,
-      input_tokens: 4, output_tokens: 2, reasoning_tokens: null, cache_read_tokens: 3, cache_write_tokens: null,
-      cache_epoch: "e1-000000000000", status: "completed", unknown: ["reasoning_tokens", "cache_write_tokens"]}
+    let row: Map[Any] = {request_id: "resp-legacy", model: "local-model", model_observed: "local-model", effort: "low", effort_observed: null,
+      purpose: "primary", turn_id: null, timestamp: null, input_tokens: 4, prompt_tokens: 7, output_tokens: 2,
+      reasoning_tokens: null, cache_read_tokens: 3, cache_write_tokens: null, cache_epoch: "e1-000000000000", status: "completed",
+      unknown: ["reasoning_tokens", "cache_write_tokens", "effort_observed"]}
     store.pending(s, [{role: "user", content: "go"}])
     store.finish(s, [{role: "user", content: "go"}, {role: "assistant", content: "ok"}], [row])
     let observed = observe.observe_session(dir, session, null)?

@@ -72,10 +72,12 @@ In v1 this is a contract document and the command surface; consumers may still r
 ### `usage` — model requests
 
 ```json
-{"request_id": "...", "model": "...", "effort": "low", "purpose": "primary", "turn_id": 1, "timestamp": null, "input_tokens": 12, "output_tokens": 3, "reasoning_tokens": null, "cache_read_tokens": null, "cache_write_tokens": null, "cache_epoch": null, "status": "completed", "unknown": ["cache_read_tokens", "reasoning_tokens"]}
+{"request_id": "...", "model": "...", "model_observed": "...", "effort": "low", "effort_observed": null, "purpose": "primary", "turn_id": 1, "timestamp": null, "input_tokens": 8, "prompt_tokens": 20, "output_tokens": 3, "reasoning_tokens": null, "cache_read_tokens": 12, "cache_write_tokens": null, "cache_epoch": "e1-0123456789ab", "status": "completed", "unknown": ["cache_write_tokens", "reasoning_tokens", "effort_observed"]}
 ```
 
 - `purpose`: `"primary"`, `"auxiliary"`, `"compaction"`, `"aborted"`, or `"interrupted"`. Requests whose response was never folded into the conversation still appear, so audit totals include aborted work.
+- `input_tokens` is the uncategorized (uncached) input count: the provider prompt total minus `cache_read_tokens`. `prompt_tokens` is the provider prompt total (cached plus uncached); when the provider reports no cache read count the two are equal. A reported cache read count larger than the prompt total fails the request. Cache denominators use `cache_read_tokens / (input_tokens + cache_read_tokens)`.
+- `model` and `effort` are the configured request values; `model_observed` is the model string observed in the provider response (null when absent) and `effort_observed` is the effort observed in the response (null unless the provider reports one). A mismatch between observed and configured model fails the request; an unreported observed value is null and listed in `unknown`.
 - Token fields are `null` and listed in `unknown` when the provider did not report them; they are never `0` in place of unknown.
 - `cache_epoch`: epoch label of the request prefix, `e1-` plus 12 hex digits of the SHA-256 of the request identity (provider, route, model, effort, instructions and tool schemas in `src/turn/step.xsh`). Changing any of them selects a new epoch; recovery reproduces the same epoch for the same identity.
 - `status`: `"completed"`, `"aborted"`, `"interrupted"`, or `"failed"`.

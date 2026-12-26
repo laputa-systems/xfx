@@ -45,7 +45,7 @@ export type ToolCall = {id: Str, name: Str, arguments: Str}
 ## One provider reply, as recorded by the reply boundary.
 export type ReplyCall = {id: Str, name: Str, arguments: Str}
 ## Provider reply fields with usage accounting, limit flags and provider identity.
-export type Reply = {text: Str, calls: List[ReplyCall], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
+export type Reply = {text: Str, calls: List[ReplyCall], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null}
 
 ## One tool result supplied to the tool boundary.
 export type ToolOutcome = {arguments: Map[Any], success: Bool, text: Str}
@@ -163,20 +163,30 @@ proc optional_unknown(unknown: List[Any], name: Str, value: Any) -> List[Any] {
   if value == null { [@unknown, name] } else { unknown }
 }
 
-proc usage_row(config: Config, reply: Reply) -> Map[Any] {
+proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   var unknown = []
   unknown = optional_unknown(unknown, "request_id", reply.request_id)
   unknown = optional_unknown(unknown, "reasoning_tokens", reply.reasoning)
   unknown = optional_unknown(unknown, "cache_read_tokens", reply.cache_read)
   unknown = optional_unknown(unknown, "cache_write_tokens", reply.cache_write)
-  {
+  unknown = optional_unknown(unknown, "model_observed", reply.model_observed)
+  unknown = [@unknown, "effort_observed"]
+  var uncached = reply.inputs
+  if let reads = reply.cache_read {
+    fail "cache reads exceed prompt tokens" when reads > reply.inputs
+    uncached = reply.inputs - reads
+  }
+  Ok({
     request_id: reply.request_id,
     model: config.model,
+    model_observed: reply.model_observed,
     effort: config.effort,
+    effort_observed: null,
     purpose: "primary",
     turn_id: null,
     timestamp: null,
-    input_tokens: reply.inputs,
+    input_tokens: uncached,
+    prompt_tokens: reply.inputs,
     output_tokens: reply.outputs,
     reasoning_tokens: reply.reasoning,
     cache_read_tokens: reply.cache_read,
@@ -184,7 +194,7 @@ proc usage_row(config: Config, reply: Reply) -> Map[Any] {
     cache_epoch: cache_epoch(config),
     status: "completed",
     unknown: unknown,
-  }
+  })
 }
 
 ## Encode the continuation state as canonical JSON.
@@ -205,7 +215,7 @@ export proc decode(text: Str) -> Result[State, Error] {
 ## The canonical reply record a provider executor reports as Applied.
 export pure reply_record(reply: wire.Reply) -> Reply {
   let calls = [ReplyCall(id: call.id, name: call.function.name, arguments: call.function.arguments) for call in reply.calls]
-  Reply(text: reply.text, calls:, inputs: reply.inputs, outputs: reply.outputs, accounted: reply.accounted, limited: reply.limited, request_id: reply.request_id, reasoning: reply.reasoning, cache_read: reply.cache_read, cache_write: reply.cache_write)
+  Reply(text: reply.text, calls:, inputs: reply.inputs, outputs: reply.outputs, accounted: reply.accounted, limited: reply.limited, request_id: reply.request_id, reasoning: reply.reasoning, cache_read: reply.cache_read, cache_write: reply.cache_write, model_observed: reply.model_observed)
 }
 
 ## Record an explicit cancellation input before asking for the next action.
@@ -435,8 +445,9 @@ proc settle_submit(state: State, effect_id: Str, finding: Finding) -> Result[Sta
   match finding {
     Applied(value) => {
       let reply = value.require(Reply)?
+      let row = usage_row(state.config, reply)?
       let next = {...state, inputs: state.inputs + reply.inputs, outputs: state.outputs + reply.outputs,
-        request_id: if reply.request_id != null { reply.request_id } else { state.request_id }, usage: [@state.usage, usage_row(state.config, reply)]}
+        request_id: if reply.request_id != null { reply.request_id } else { state.request_id }, usage: [@state.usage, row]}
       if !reply.calls.is_empty() {
         if state.step + 1 == state.config.steps {
           return Ok(finish(next, .MaxTurnRequests, "")) when state.config.interactive
