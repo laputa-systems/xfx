@@ -93,4 +93,7 @@ coordinate after XFX's headless worker contract is independently reviewed.
   settings above against a loopback model: shell allow executes and returns
   output; shell reject executes nothing and returns the denial; write/edit
   change only the workspace file; pins mismatch stops before prompting; usage
-  and the session log match the receipt. This fixture is the next X4 slice.
+  and the session log match the receipt. The tools and ACP permission metadata
+  are landed on `feat/x4-tui` with unit fixtures (`tests/tools.xsh`,
+  `tests/continuation-driver.xsh`); the end-to-end headless usr fixture and
+  the usr-side opt-in adapter change remain the next qualification slice.

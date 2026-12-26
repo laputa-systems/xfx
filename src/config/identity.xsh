@@ -48,6 +48,7 @@ export type Ask = {
   save: Bool,
   steps: Int,
   timeout: Duration,
+  timeout_ms: Int,
   rules: permission.Scope,
   policy: Map[Any],
   workspace: Str,
@@ -154,6 +155,29 @@ export proc session_mode_of(text: Str) -> Result[SessionMode, Error] {
 export proc acp_options_schema() -> Map[OptionSpec] {
   {
     "--log-file": OptionSpec(operand: "PATH", description: "write bounded ACP lifecycle diagnostics"),
+  }
+}
+
+## Render a route for serialization.
+export pure route_name(route: Route) -> Str {
+  match route {
+    Local => "local"
+    Go => "go"
+    Router => "router"
+    Gateway => "gateway"
+    Configured => "configured"
+  }
+}
+
+## Parse a serialized route name once at the boundary.
+export proc route_of_name(name: Str) -> Result[Route, Error] {
+  match name {
+    "local" => Ok(Local)
+    "go" => Ok(Go)
+    "router" => Ok(Router)
+    "gateway" => Ok(Gateway)
+    "configured" => Ok(Configured)
+    else => Err(InputError.Invalid("unknown route"))
   }
 }
 
@@ -339,7 +363,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
   let tools = tools_of(raw)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:))
+  Ok(Ask(home:, provider:, route:, url: url_for(route, endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {

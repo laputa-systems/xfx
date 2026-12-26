@@ -5,7 +5,8 @@ use tools.edit
 use tools.read
 use tools.shell
 
-type Header = {name: Str, value: Str}
+## One request header name and value.
+export type Header = {name: Str, value: Str}
 ## Encoded provider submission.
 export type Request = {headers: List[Header], body: Str}
 type Plain = {role: Str, content: Str}
@@ -48,14 +49,14 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
   Ok(Request(headers:, body: json.encode(common)?))
 }
 
-## Retry only an explicit immediate rejection of the first submission.
-export proc exchange(cmd: identity.Ask, outbound: Request, retryable: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
+## Send one encoded provider submission with the serialized route and model identity.
+export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
   for attempt in range(2) {
     match wire.watch(cancel, deadline, global_cancel) {
       Ok(_) => ()
       Err(cause) => { return Err(cause) }
     }
-    let response = net.open({method: "POST", url: cmd.url, headers: outbound.headers, body: bytes.from_text(outbound.body), redirects: 0, timeout: cmd.timeout, max_body_bytes: 1048576})?
+    let response = net.open({method: "POST", url: url, headers: outbound.headers, body: bytes.from_text(outbound.body), redirects: 0, timeout: timeout, max_body_bytes: 1048576})?
     if response.status == 429 and attempt == 0 and retryable {
       let delays = [h.value for h in response.headers if h.name.lower() == "retry-after"]
       continue if delays == ["0"]
@@ -63,8 +64,8 @@ export proc exchange(cmd: identity.Ask, outbound: Request, retryable: Bool, canc
     fail "request rejected" unless response.status == 200
     let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
     fail "expected event stream" unless types == ["text/event-stream"]
-    let reply = wire.receive(response, cmd.model, cmd.route == .Gateway, cancel, deadline, global_cancel)?
-    fail "unsolicited Gateway tool" if cmd.route == .Gateway and !reply.calls.is_empty()
+    let reply = wire.receive(response, model, gateway, cancel, deadline, global_cancel)?
+    fail "unsolicited Gateway tool" if gateway and !reply.calls.is_empty()
     return Ok(reply)
   }
   fail "retry limit"

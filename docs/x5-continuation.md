@@ -22,8 +22,9 @@ Cancellation, permission and deadlines are inputs to these transitions, not hidd
 
 The fixture runs in the ordinary test set.
 
-## Remaining X5 work
+## Executable continuation boundary (landed on feat/x4-tui)
 
-- Replace the provider and tool effect calls in the reducer with a scripted continuation step boundary so a saved intermediate state can be replayed by an alternate driver without duplicating provider, permission or tool logic.
-- Prove a full serializable continuation round trip across supported phase boundaries on scripted providers and existing session recovery, including multiple tools, duplicate IDs, denied permission, cancellation and unknown outcome.
-- Keep these fixtures offline and deterministic; no live dispatch, production adoption, distributed execution or route change.
+- `src/turn/step.xsh` holds the typed serializable state and pure transitions; `src/turn/exec.xsh` is the sole effect executor; `src/turn/runtime.xsh` drives it for CLI, ACP and TUI without duplicating provider, permission or tool logic.
+- `src/session/checkpoint.xsh` stores compact checkpoints referencing immutable content-addressed transcript entries (bounded by 64 KiB), with crash-consistent commit/abort and hash-chain verification.
+- `tests/continuation-driver.xsh` covers the reducer inputs (multiple tools, duplicate IDs, denied/asked permission, cancellation, step/token limits, unknown outcomes), compact-checkpoint write amplification (42.9x less written than the X3 journal in the 18-message fixture; 497-byte checkpoint), crash consistency, interrupted provider requests, pending human approvals and an alternate driver matching an uninterrupted real turn.
+- See `docs/continuation-contract.md` for the contract, measurements and xd D0–D3 alignment. No live dispatch, production adoption, distributed execution or route change.

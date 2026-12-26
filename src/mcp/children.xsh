@@ -234,12 +234,3 @@ export proc close(host: Host) {
   }
 }
 
-## Report whether an exposed child tool exists.
-export pure has(host: Host, exposed: Str) -> Bool {
-  for child in host.children {
-    for tool in child.tools {
-      return true when tool.exposed == exposed
-    }
-  }
-  false
-}

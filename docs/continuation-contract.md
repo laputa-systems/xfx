@@ -1,89 +1,134 @@
 # Durable-readiness: turn continuation contract
 
-XFX keeps one turn loop in `src/turn/runtime.xsh`. For D4 admission the loop's
-state is also expressed as a typed, serializable value in
-`src/turn/continuation.xsh`, independent of any running process and without an
-`xd` dependency.
+XFX keeps one turn loop in `src/turn/runtime.xsh` and expresses its state as a
+typed, serializable value in `src/turn/step.xsh`. `src/turn/exec.xsh` is the
+only executor of the reducer's effects: it sends provider requests through
+`src/provider/client.xsh`, checks tools through `permission.rules`, runs
+`tools.read`/`tools.edit`/`tools.shell` and MCP children, and reports typed
+findings. An alternate driver schedules steps and supplies results; it never
+rebuilds requests, permissions or tool logic. No `xd` dependency is present.
 
-## Serializable state
+## Serializable state and explicit transitions
 
-`State` is a versioned record encoded as canonical JSON:
+`step.State` is a versioned JSON record: config identity (session, workspace,
+provider, route, url, model, effort, timeout, step budget, interactive mode,
+system context, tools, policy, rules and extra MCP tool schemas), messages,
+call receipts, seen call ids, pending tool calls, step index, usage, phase,
+stop, cancelled flag and pending permission id/decision. `step.encode` and
+`step.decode` round-trip it.
 
-- `session`, `step`, `steps` (step budget);
-- `messages`: the OpenAI-shaped conversation, including assistant tool-call
-  messages and tool results;
-- `calls`: the recorded tool receipts that also appear in `Outcome.calls`;
-- `pending_calls`: provider tool calls not yet executed;
-- `seen`: call IDs already accepted, so a duplicate ID is refused;
-- `inputs`, `outputs`: accumulated provider usage;
-- `phase`: `ReadyToSubmit`, `ReadyForTool` or `ReadyToCommit`;
-- `stop`: a terminal `Stop` value (`end_turn`, `cancelled`, `refused`,
-  `max_turn_requests`, `max_tokens`) when the turn has stopped.
+`step.advance(state)` runs internal decisions until the next external input:
+`Submit(effect)`, `Permission(request)`, `Tool(effect)` or `Finish(outcome)`.
+Each effect has an operation id, a stable key (session, operation, id and
+payload digest) and a replay class: `Repeatable` for reads, denied/invalid
+calls and idempotent actions; `Once` for provider submissions and allowed
+edit/shell/MCP calls. `step.resolve_permission(state, id, decision)`,
+`step.settle(state, effect_id, finding)` and `step.cancel(state)` fold the
+next input. Findings are `Applied(value)`, `Rejected(note)`,
+`NotApplied(note)` and `Doubt(note)`; a doubt on any effect fails closed and
+never replays it blindly.
 
-`encode`/`decode` round-trip this record and validate version, session, step
-budget and phase/pending-call consistency. `Reply` carries the provider stream
-result (`text`, `calls`, `inputs`, `outputs`, `accounted`, `limited`) and
-round-trips through `encode_reply`/`decode_reply`.
+`Permission(request)` is an explicit input for an `ask` rule; the request
+carries the call id, key, path, raw input, tool name/kind and options. It is
+persisted in the checkpoint (pending permission id) so a human or xd signal
+can decide it after a restart. Non-interactive runs normalize `ask`, `stop`
+and `cancel` rules to deny.
 
-## Transitions and supported phase boundaries
+## Compact checkpoints
 
-`begin(session, history, prompt, steps)` starts a turn from the committed
-session history. `accept_reply` folds one provider reply into a `Step` whose
-`Move` is `Submit`, `Tool(call)`, `Commit` or `Finish(stop)`; `accept_tool`
-folds one tool result and advances the pending-call list or returns to
-`Submit`. Ordering matches the live loop: limited replies stop with
-`max_tokens`; replies with tool calls schedule tools unless the step budget is
-spent (`max_turn_requests`); an unaccounted or empty reply stops as `refused`
-in interactive sessions; a final reply commits.
+`src/session/checkpoint.xsh` implements the durable boundary. Conversation
+messages live in immutable, content-addressed transcript entries:
+`sessions/v2/<id>/transcript/<sha256>.json`, each `{v, seq, prev, message}`
+chained by hash. A checkpoint in `sessions/v2/<id>/checkpoint.json` stores
+only compact state: config digest (config JSON is a content-addressed blob),
+`committed_count`/`committed_head`, `count`/`head`, phase, pending marker,
+step/usage counters, pending-call start index, seen call ids, stop, cancelled,
+permission fields, text digest (when a limited reply has text outside
+messages) and compact per-call status flags. It never embeds messages or
+pending argument payloads; encoding fails closed above 64 KiB (`MAX_CHECKPOINT`).
 
-The supported durable boundaries are the committed session boundary, before a
-provider submission (`turn_pending`), and before a tool effect
-(`effect_pending`). The journal in `src/session/store.xsh` stores the
-committed message prefix; the continuation can be reconstructed from it with
-`begin` and the pending user prompt. A crash after a pending submission or
-effect reopens fail-closed until `store.abort` resets the live turn; uncertain
-tool outcomes are never replayed blindly.
+`save(state, "turn_pending")` is the boundary before a provider submission and
+`save(state, "effect_pending")` the boundary before a tool call. Each save
+writes only the newly appended message entries, then atomically writes the
+checkpoint. `commit` writes the final entries and moves the committed prefix to
+the transcript head; `abort` restores the checkpoint to the committed prefix
+without rewriting entries. `load(..., allow_pending: false)` mirrors X3
+recovery: a pending or effect checkpoint keeps the session closed until an
+explicit `abort`; `load(..., true)` plus `restore` reconstructs the pending
+state for a durable driver. Loading verifies every entry hash, the hash chain
+and the committed prefix, and fails on a corrupt/torn checkpoint or entry.
+Orphan transcript entries written before a crash are ignored by the
+checkpointed head and cannot corrupt a new turn.
+
+## Measured write amplification
+
+`tests/continuation-driver.xsh::continuation_compact_checkpoint_write_amplification`
+runs an 18-message, 8-tool-call turn (8 tool results of 4 KB each) through the
+compact store and through the X3 full-message journal (`session.store`) over
+the same snapshots, then compares bytes written (the journal rewrites the
+whole log on every append; bytes written are the sum of log lengths).
+
+Measured on this checkout: compact store wrote **44,366 bytes** total (18
+immutable entries, plus 17 checkpoint writes of ~497 bytes each) while the X3
+journal wrote **1,903,805 bytes** (final log 306,501 bytes). That is **42.9×
+less** write volume for the same conversation, with a checkpoint of **497
+bytes** (well under the 64 KiB limit). The fixture asserts compact writes are
+less than half the journal writes, entries written equals messages, loaded
+messages equal the in-memory state and the checkpoint round-trips under the
+limit.
+
+## Crash consistency and supported scenarios
+
+The checkpoint fixture and the alternate-driver fixture cover:
+
+- crash after transcript entries but before checkpoint write: the old
+  checkpoint wins, orphan entries are ignored, and the turn can be aborted and
+  replaced by a new turn;
+- crash after an effect checkpoint (provider request in flight): normal resume
+  refuses `pending session state`, `restore` exposes the pending call, and
+  `abort` returns to the last committed prefix without replaying the tool or
+  resubmitting the provider request;
+- interrupted provider request (server closes mid-stream): the executor
+  returns an error; the driver maps cancellation to `Finish(Cancelled)` and
+  aborts the pending checkpoint; an unknown provider outcome (`Doubt`) fails
+  closed and is never retried automatically;
+- unknown tool outcome: settling an effect with `Doubt` fails closed; the
+  pending effect is not replayed, and abort resets the session;
+- pending human approval: a checkpoint persisted while waiting on an `ask`
+  rule restores the same `PermissionRequest` id; an explicit allow/deny
+  decision resolves it and the turn continues; cancel/stop resolve to
+  `Cancelled`/`Refused`;
+- cancellation: `step.cancel` and permission cancellation produce
+  `Finish(Cancelled)`, abort pending state, and leave committed history intact;
+- multiple tools, duplicate call ids (refused), token/step limits, refusal,
+  rejected findings and state JSON round-trips.
+
+The existing X3 fixtures (`tests/continuation.xsh`) also cover the frozen
+full-message journal boundaries.
 
 ## Alternate-driver evidence
 
-`tests/continuation-driver.xsh` runs two copies of a real turn against the
-same scripted Chat Completions fixture and workspace: an uninterrupted driver
-and an alternate driver that serializes and redecodes the continuation state
-and provider reply at every boundary. Both use the existing
-`provider.client`/`provider.wire` request and SSE decoding, the existing
-`permission.rules.decide` policy check, the real `tools.read.perform` tool and
-the existing `session.store` journal. The final message list, committed
-history, tool receipts and usage are identical.
+`tests/continuation-driver.xsh::continuation_alternate_driver_matches_uninterrupted`
+runs two copies of a real turn against a scripted loopback Chat Completions
+provider: one uninterrupted with per-step state JSON round-trips, one through
+the compact checkpoint store with state/reply/finding round-trips at every
+boundary. Both use `turn.exec`, `provider.client`/`wire`,
+`permission.rules`, real tools and the checkpoint store; their messages,
+committed history, tool receipts and usage are identical. The second driver's
+checkpoint never exceeds 64 KiB.
 
-`tests/continuation.xsh` covers recovery boundaries in the existing store: a
-committed turn reopens with exact history; a pending submission refuses resume
-until `store.abort` rewinds to the last commit; an effect pending on a tool call
-refuses resume until abort drops the unfinished turn.
+## Alignment with xd D0–D3 (read-only)
 
-## Alignment with xd D0-D3 (read-only)
-
-The `xd` model (`~/repos/laputa-systems/xd/xd/model.xsh`) represents a task as
-a pure reducer over serializable records: `Move` variants (`Advance`,
-`Perform(operation, payload, policy, attempts, delay)`, `SleepUntil`, `Await`,
-`Join`, `Finish`), a pure `transition` function, and effect `Finding` values
-(`Applied`, `Rejected`, `NotApplied`, `Doubt`). XFX's continuation maps
-naturally onto that shape: a provider submission or tool call is a `Perform`
-intent carrying the operation and payload; its result is one of the xd
-findings; `turn_pending`/`effect_pending` records correspond to a started
-attempt; and `turn_committed` corresponds to the task's terminal/advanced
-checkpoint. `Once`/`Keyed`/`Repeatable` policies describe which effects may
-run again after doubt: read-only tools are repeatable under the same bounded
-arguments; write/edit and shell effects are not replayed after doubt without
-reconciliation.
-
-No xd import, runtime dependency, consumer integration or alternate driver
-implementation is added here. D4 remains gated on this contract being
-independently reviewed and on X3-X5 closure.
-
-## What D4 would use
-
-An xd-backed driver would call `begin`/`decode`, submit `Submit` moves as xd
-`Perform` effects, hand back `Reply`/`Tool` results as findings, and call
-`Commit` or `Finish(stop)` to settle the durable task. Provider framing,
-permission decisions, tool execution and journal validation stay in XFX; the
-driver only schedules continuation steps and supplies effect results.
+The `xd` model (`~/repos/laputa-systems/xd/xd/model.xsh`) is a pure reducer:
+`Move` (`Advance`, `Perform(operation, payload, policy, attempts, delay)`,
+`SleepUntil`, `Await`, `Join`, `Finish`), `Step = children + Move`, `Finding`
+(`Applied`, `Rejected`, `NotApplied`, `Doubt`) and policies
+`Once`/`Keyed`/`Repeatable`. XFX's continuation maps onto that shape: a
+provider submit or tool call is a `Perform` intent with a stable key and replay
+class; `turn_pending`/`effect_pending` checkpoints correspond to a started
+attempt; `turn_committed` corresponds to a settled checkpoint; findings are
+reported back without duplicating provider, permission or tool semantics.
+`step.State` contains no paths, handles or credentials; the checkpoint holds
+only hashes and compact scalars. No xd import, runtime dependency, consumer
+integration or alternate xd driver is added here; D4 remains gated on
+independent review and X3–X5 closure.

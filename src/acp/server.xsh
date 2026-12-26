@@ -401,6 +401,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     save: true,
     steps: cfg.steps,
     timeout: timeout,
+    timeout_ms: cfg.deadline_ms,
     rules: rules,
     policy: cfg.permission,
     workspace: info.cwd,
