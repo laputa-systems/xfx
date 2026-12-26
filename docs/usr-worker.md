@@ -138,9 +138,17 @@ pinned runtimes and XMCP closure:
 
 | Target | Bytes | SHA-256 |
 | --- | --- | --- |
-| darwin-arm64 | 7,926,532 | `2dd1b7d9f6fdcdc32764859f99ff5754508111034cdcc6b32434ab20db63a6c7` |
-| linux-arm64 | 8,856,868 | `0e8903c7b0243cd6f2da1bbe594351dc171894d72d5bd6dbb34670d7f3545036` |
-| linux-x64 | 10,512,272 | `978a5c5fabb8fcd23a731e3f6be28c4660b5c49c743102016cb69526c1b0f45c` |
+| darwin-arm64 | 7,975,660 | `85deef8f57c4f144cebd0b29457ebf774bfef15189e514765274d6556a6120cb` |
+| linux-arm64 | 8,909,028 | `1cf13311da8aa41c3e42c22ec3850bb3732b3846fe31895cefa6478309f45651` |
+| linux-x64 | 10,576,488 | `282b14cac09fab0c729de5b2a870e16547e1d6cb273cb8fc83405ddba987b0d7` |
+
+The table above is the main at `e81fe44705354581b728f1200842a11e1a6f1c9b` (common XSH pin
+`52c07fac`, trusted project configuration and `xfx observe`) built with
+`dev/artifact.xsh`; earlier archives built from the `93f6b993` pin were
+`2dd1b7d9…` (7,926,532 B darwin-arm64), `0e8903c7…` (8,856,868 B linux-arm64) and
+`978a5c5f…` (10,512,272 B linux-x64) and are superseded. The relocated
+`e81fe44` darwin-arm64 archive prints `0.0.21` and its `xfx observe --help`
+mentions the observe command.
 
 Building the darwin-arm64 archive twice from the same tree and runtime gives
 the same digest. The usr pin proposal uses the archive's SHA-256 and size as
