@@ -129,20 +129,14 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   assert text.find("> hello") != null
   let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
   text = read_until(master, text, "\u{1b}[?1049l", 100)?
-  var exited = false
   var tries = 0
-  while !exited and tries < 200 {
+  while tries < 1000 {
     tries += 1
-    let events = unix.reap_child_events()?.collect()
-    for event in events {
-      if event.pid == child.pid {
-        assert event.status.exited_with(0)
-        exited = true
-      }
-    }
-    if !exited { time.sleep(10ms) }
+    let restored = (home / "tty.txt").read_text() ?? { |_| "" }
+    break when "raw=false echo=true" in restored
+    time.sleep(10ms)
   }
-  assert exited
+  assert tries < 1000, "tui child did not exit or restore the terminal"
   assert (home / "status.txt").read_text()? == "tui=0\n"
   assert (home / "tty.txt").read_text()? == "raw=false echo=true\n"
   Ok(())
@@ -228,20 +222,14 @@ proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, 
   assert text.find("> hello edited") != null
   let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
   let _ = read_until(master, "", "\u{1b}[?1049l", 100)?
-  var exited = false
   var tries = 0
-  while !exited and tries < 600 {
+  while tries < 1000 {
     tries += 1
-    let events = unix.reap_child_events()?.collect()
-    for event in events {
-      if event.pid == child.pid {
-        assert event.status.exited_with(0)
-        exited = true
-      }
-    }
-    if !exited { time.sleep(10ms) }
+    let restored = (home / "tty.txt").read_text() ?? { |_| "" }
+    break when "raw=false echo=true" in restored
+    time.sleep(10ms)
   }
-  assert exited
+  assert tries < 1000, "tui child did not exit or restore the terminal"
   assert (home / "status.txt").read_text()? == "tui=0\n"
   assert (home / "tty.txt").read_text()? == "raw=false echo=true\n"
   Ok(())

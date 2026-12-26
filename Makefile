@@ -17,7 +17,7 @@ endif
 ifeq ($(XFX_RUNTIME_TARGET),)
 $(error unsupported host for XSH runtime asset: $(HOST_SYSTEM) $(HOST_MACHINE))
 endif
-RUNTIME_ASSET ?= $(TMPDIR)/xsh-release-93f6b993363e156332401516cb284a055220232c-$(XFX_RUNTIME_TARGET)
+RUNTIME_ASSET ?= $(TMPDIR)/xsh-release-52c07face589edfd1638557c3671e714f11185bc-$(XFX_RUNTIME_TARGET)
 XMCP_ARCHIVE ?= $(CURDIR)/conformance/x3/xmcp-modules.zip
 MODULES_PATH := $(CURDIR)/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb
 XSH_ROOT := $(TMPDIR)/xsh
@@ -25,7 +25,7 @@ TOOLS := $(XSH_ROOT)/target/debug
 
 .PHONY: tools check substrate baseline modules
 tools:
-	revision=$$(git -C "$(XSH_ROOT)" rev-parse HEAD) && test "$$revision" = 93f6b993363e156332401516cb284a055220232c
+	revision=$$(git -C "$(XSH_ROOT)" rev-parse HEAD) && test "$$revision" = 52c07face589edfd1638557c3671e714f11185bc
 	dirty=$$(git -C "$(XSH_ROOT)" status --porcelain) && test -z "$$dirty"
 	$(MAKE) -C "$(XSH_ROOT)" build
 

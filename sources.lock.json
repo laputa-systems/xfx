@@ -9,11 +9,11 @@
       "sha256": "de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d"
     },
     {
-      "name": "xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-apple-darwin",
-      "version": "release-93f6b993363e156332401516cb284a055220232c",
-      "url": "https://github.com/laputa-systems/xsh/releases/download/release-93f6b993363e156332401516cb284a055220232c/xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-apple-darwin",
-      "size": 23417808,
-      "sha256": "452c71d56b673f6c5d3587e6ee2c0911ba37dab3226ce2aba70af8a547e9e0f5"
+      "name": "xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-apple-darwin",
+      "version": "release-52c07face589edfd1638557c3671e714f11185bc",
+      "url": "https://github.com/laputa-systems/xsh/releases/download/release-52c07face589edfd1638557c3671e714f11185bc/xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-apple-darwin",
+      "size": 23550208,
+      "sha256": "96d5cc12e4db6d87c6d81e7683a19e53215a35dcd365e66763394d00cf259141"
     }
   ]
 }

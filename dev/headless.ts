@@ -336,8 +336,8 @@ function diskFull() {
   mkdirSync(profile)
   chmodSync(profile,0o777)
   configure("omlx",model,"deny","http://127.0.0.1:1/v1","none",profile)
-  const linux = join(text(process.env.TMPDIR),"xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-linux-musl")
-  assert.equal(createHash("sha256").update(readFileSync(linux)).digest("hex"),"cc00108229787033af86f74235fd70a9e51b8ab087364c0b583c731a6d4975f8")
+  const linux = join(text(process.env.TMPDIR),"xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-linux-musl")
+  assert.equal(createHash("sha256").update(readFileSync(linux)).digest("hex"),"f7e933e228237c5c8c472cb55653560a4ee592ac7de20c128001cd17c18005f6")
   const moduleTree = realpathSync(modules)
   const result = spawnSync("docker",["--context","ctrs","run","--rm","--network","none","--read-only","--user","65534:65534",
     "-e","HOME=/home","-e","XSH_PREPARED_CACHE=off","-e","XSH_MODULE_PATH=/modules","-v",join(tree,"src")+":/app/src:ro","-v",join(tree,"xsht-config.ini")+":/app/xsht-config.ini:ro","-v",moduleTree+":/modules:ro",
