@@ -11,10 +11,11 @@ export enum Stop { Cancelled, TimedOut }
 ## A stream interrupted by the caller's cancellation probe or deadline.
 export error StreamError = Interrupted(why: Stop)
 
-## One completed model reply with optional accounting.
-export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool}
+## One completed model reply with optional accounting and provider identity.
+export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
 
-type UsageCounts = {inputs: Int, outputs: Int}
+type UsageCounts = {inputs: Int, outputs: Int, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
+type UsageTotals = {inputs: Int, outputs: Int, reasoning: Int?, cache_read: Int?, cache_write: Int?}
 
 const MAX_BYTES = 1048576
 const MAX_EVENTS = 4096
@@ -70,11 +71,36 @@ proc check_model(object: Map[Any], model: Str) -> Result[Bool, Error] {
   Ok(true)
 }
 
+proc optional_count(object: Map[Any], key: Str) -> Result[Int?, Error] {
+  if let Ok(value) = object.get(key) {
+    return Ok(as_nonnegative(value)?) when value != null
+  }
+  Ok(null)
+}
+
+proc optional_section(object: Map[Any], key: Str) -> Result[Map[Any], Error] {
+  if let Ok(value) = object.get(key) {
+    return Ok(as_object(value)?) when value != null
+  }
+  Ok({})
+}
+
 proc parse_chat_usage(value: Any) -> Result[UsageCounts, Error] {
   let usage = as_object(value)?
   let inputs = as_nonnegative(field(usage, "prompt_tokens")?)?
   let outputs = as_nonnegative(field(usage, "completion_tokens")?)?
-  Ok(UsageCounts(inputs:, outputs:))
+  var reasoning: Int? = null
+  let completion = optional_section(usage, "completion_tokens_details")?
+  if !completion.is_empty() { reasoning = optional_count(completion, "reasoning_tokens")? }
+  var cache_read: Int? = null
+  var cache_write: Int? = null
+  let prompt = optional_section(usage, "prompt_tokens_details")?
+  if !prompt.is_empty() {
+    cache_read = optional_count(prompt, "cached_tokens")?
+    cache_write = optional_count(prompt, "cache_write_tokens")?
+  }
+  if cache_read == null { cache_read = optional_count(usage, "prompt_cache_hit_tokens")? }
+  Ok(UsageCounts(inputs:, outputs:, reasoning:, cache_read:, cache_write:))
 }
 
 proc parse_gateway_usage(value: Any) -> Result[UsageCounts, Error] {
@@ -86,12 +112,32 @@ proc parse_gateway_usage(value: Any) -> Result[UsageCounts, Error] {
   Ok(UsageCounts(inputs:, outputs:))
 }
 
-proc merge_usage(accounted: Bool, inputs: Int, outputs: Int, next: UsageCounts) -> Result[UsageCounts, Error] {
-  if accounted {
-    fail "conflicting usage" unless inputs == next.inputs and outputs == next.outputs
-    return Ok(UsageCounts(inputs:, outputs:))
+proc merge_optional(current: Int?, next: Int?) -> Result[Int?, Error] {
+  if current != null and next != null {
+    fail "conflicting usage" unless current == next
+    return Ok(current)
   }
+  return Ok(current) when current != null
   Ok(next)
+}
+
+proc merge_usage(accounted: Bool, current: UsageTotals, next: UsageCounts) -> Result[UsageTotals, Error] {
+  if accounted {
+    fail "conflicting usage" unless current.inputs == next.inputs and current.outputs == next.outputs
+    let reasoning = merge_optional(current.reasoning, next.reasoning)?
+    let cache_read = merge_optional(current.cache_read, next.cache_read)?
+    let cache_write = merge_optional(current.cache_write, next.cache_write)?
+    return Ok(UsageTotals(inputs: current.inputs, outputs: current.outputs, reasoning:, cache_read:, cache_write:))
+  }
+  Ok(UsageTotals(...next))
+}
+
+proc record_request_id(current: Str?, value: Any) -> Result[Str?, Error] {
+  return Ok(current) when value == null
+  let id = as_str(value)?
+  fail "empty response id" if id.is_empty()
+  fail "conflicting response id" when current != null and current != id
+  Ok(id)
 }
 
 proc build_calls(ids: Map[Int, Str], names: Map[Int, Str], arguments: Map[Int, Str], types: Map[Int, Str]) -> Result[List[Tool], Error] {
@@ -140,6 +186,10 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
   var text = ""
   var inputs = 0
   var outputs = 0
+  var reasoning: Int? = null
+  var cache_read: Int? = null
+  var cache_write: Int? = null
+  var request_id: Str? = null
   var accounted = false
   var finished = false
   var finish_reason = null
@@ -317,9 +367,12 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
                 if let Ok(usage_value) = root.get("usage") {
                   if usage_value != null {
                     let next = parse_gateway_usage(usage_value)?
-                    let merged = merge_usage(accounted, inputs, outputs, next)?
+                    let merged = merge_usage(accounted, UsageTotals(inputs:, outputs:, reasoning:, cache_read:, cache_write:), next)?
                     inputs = merged.inputs
                     outputs = merged.outputs
+                    reasoning = merged.reasoning
+                    cache_read = merged.cache_read
+                    cache_write = merged.cache_write
                     accounted = true
                   } else {
                     fail "missing usage" if call_ids.is_empty()
@@ -336,14 +389,18 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
               let root = as_object(json.decode(data)?)?
               let _ = check_error(root)?
               let _ = check_model(root, model)?
+              if let Ok(id_value) = root.get("id") { request_id = record_request_id(request_id, id_value)? }
               let choices = as_list(field(root, "choices")?)?
               fail "expected at most one choice" if choices.len() > 1
               if finished {
                 if choices.is_empty() {
                   let next = parse_chat_usage(field(root, "usage")?)?
-                  let merged = merge_usage(accounted, inputs, outputs, next)?
+                  let merged = merge_usage(accounted, UsageTotals(inputs:, outputs:, reasoning:, cache_read:, cache_write:), next)?
                   inputs = merged.inputs
                   outputs = merged.outputs
+                  reasoning = merged.reasoning
+                  cache_read = merged.cache_read
+                  cache_write = merged.cache_write
                   accounted = true
                 } else {
                   let choice = as_object(choices[0])?
@@ -375,9 +432,12 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
                     }
                   }
                   let next = parse_chat_usage(field(root, "usage")?)?
-                  let merged = merge_usage(accounted, inputs, outputs, next)?
+                  let merged = merge_usage(accounted, UsageTotals(inputs:, outputs:, reasoning:, cache_read:, cache_write:), next)?
                   inputs = merged.inputs
                   outputs = merged.outputs
+                  reasoning = merged.reasoning
+                  cache_read = merged.cache_read
+                  cache_write = merged.cache_write
                   accounted = true
                 }
               } else if choices.is_empty() {
@@ -457,9 +517,12 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
                 if let Ok(usage_value) = root.get("usage") {
                   if usage_value != null {
                     let next = parse_chat_usage(usage_value)?
-                    let merged = merge_usage(accounted, inputs, outputs, next)?
+                    let merged = merge_usage(accounted, UsageTotals(inputs:, outputs:, reasoning:, cache_read:, cache_write:), next)?
                     inputs = merged.inputs
                     outputs = merged.outputs
+                    reasoning = merged.reasoning
+                    cache_read = merged.cache_read
+                    cache_write = merged.cache_write
                     accounted = true
                   }
                 }
@@ -506,5 +569,5 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
   fail "missing finish" unless finished
   let calls = build_calls(call_ids, call_names, call_args, call_types)?
   fail "missing usage" unless accounted or !calls.is_empty()
-  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:))
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:))
 }

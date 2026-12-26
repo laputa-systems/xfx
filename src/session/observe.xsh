@@ -257,7 +257,11 @@ proc observe_compact(home: Path, session: Str, xd: List[Any], xd_error: Str?) ->
   }
   let pending_extra: List[Any] = if saved.checkpoint.pending != "none" { [{kind: "interrupted", turn_id: null, timestamp: null, class: null, detail: f"pending {saved.checkpoint.pending}"}] } else { [] }
   let lifecycle = [@stop_lifecycle(stop), @pending_extra]
-  let usage: List[Any] = if total_inputs > 0 or total_outputs > 0 or !tool_calls.is_empty() {
+  let pending_rows: List[Any] = if saved.checkpoint.pending != "none" { checkpoint.tag_usage(saved.checkpoint.pending_usage, "interrupted") } else { [] }
+  let usage_rows = [@saved.checkpoint.usage, @saved.checkpoint.aborted_usage, @pending_rows]
+  let usage: List[Any] = if !usage_rows.is_empty() {
+    usage_rows
+  } else if total_inputs > 0 or total_outputs > 0 or !tool_calls.is_empty() {
     [{
       request_id: null,
       model: saved.config.model,
@@ -291,6 +295,7 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
   var last_pending = false
   var last_stamp = null
   var turn = 0
+  var usage_rows = []
   for line in text.split(separator: "\n") {
     continue when line.is_empty()
     let decoded = json.decode(line) ?? { |_| return Err(error.failure("malformed session log record")) }
@@ -309,6 +314,8 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
     last_messages = messages
     if kind == "turn_committed" {
       committed = messages
+      let turn_rows = list_of(record.get("usage") ?? null)
+      usage_rows = [@usage_rows, @turn_rows]
       last_pending = false
     } else if kind == "turn_pending" or kind == "effect_pending" {
       turn = number
@@ -319,7 +326,7 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
   let entries = entries_of(whole, committed.len(), last_stamp)
   let tool_calls = tool_calls_of(whole, committed.len(), {})
   let lifecycle: List[Any] = if last_pending { [{kind: "interrupted", turn_id: turn, timestamp: last_stamp, class: null, detail: "pending turn in session log"}] } else { [] }
-  Ok(document(home, session, "legacy", cwd, created_at, last_stamp, entries, [], tool_calls, lifecycle, xd, xd_error))
+  Ok(document(home, session, "legacy", cwd, created_at, last_stamp, entries, usage_rows, tool_calls, lifecycle, xd, xd_error))
 }
 
 ## Read the xd task view from an xd store through xd's own observer command.

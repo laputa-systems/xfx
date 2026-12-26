@@ -127,7 +127,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed))
 }
 
-proc append_state(s: Store, kind: Entry, messages: List[Any]) {
+proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
   let root = fs.open_root(s.home)?
   let path = log_path(s.id)?
   let state = read_state(root, s)?
@@ -137,7 +137,7 @@ proc append_state(s: Store, kind: Entry, messages: List[Any]) {
     Action => "effect_pending"
     Commit => "turn_committed"
   }
-  let record: Map[Any] = {
+  var record: Map[Any] = {
     v: 1,
     seq: state.seq + 1,
     ts: time.now(),
@@ -145,7 +145,12 @@ proc append_state(s: Store, kind: Entry, messages: List[Any]) {
     turn: state.turn + 1,
     messages: messages,
   }
-  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages"])?
+  var order = ["v", "seq", "ts", "kind", "turn", "messages"]
+  if kind is Commit {
+    record["usage"] = usage
+    order += ["usage"]
+  }
+  let line = json.encode(record, field_order: order)?
   let text = state.raw + line + "\n"
   fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
   root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
@@ -207,8 +212,8 @@ export proc effect(s: Store, messages: List[Any]) -> Result[Unit, Error] {
 }
 
 ## Commit the conversation as a durable turn and clear pending state.
-export proc finish(s: Store, messages: List[Any]) -> Result[Unit, Error] {
-  append_state(s, Commit, messages)
+export proc finish(s: Store, messages: List[Any], usage: List[Any] = []) -> Result[Unit, Error] {
+  append_state(s, Commit, messages, usage)
 }
 
 ## Abort an uncommitted turn for one session id from its own journal header.

@@ -77,8 +77,12 @@ In v1 this is a contract document and the command surface; consumers may still r
 
 - `purpose`: `"primary"`, `"auxiliary"`, `"compaction"`, `"aborted"`, or `"interrupted"`. Requests whose response was never folded into the conversation still appear, so audit totals include aborted work.
 - Token fields are `null` and listed in `unknown` when the provider did not report them; they are never `0` in place of unknown.
-- `cache_epoch`: opaque epoch label for the request when recorded; `null` otherwise.
+- `cache_epoch`: epoch label of the request prefix, `e1-` plus 12 hex digits of the SHA-256 of the request identity (provider, route, model, effort, instructions and tool schemas in `src/turn/step.xsh`). Changing any of them selects a new epoch; recovery reproduces the same epoch for the same identity.
 - `status`: `"completed"`, `"aborted"`, `"interrupted"`, or `"failed"`.
+- Rows are recorded per provider request when a reply is settled. The compact checkpoint store persists them as `usage` (committed turns), `aborted_usage` (rows from an aborted pending turn, reported with purpose and status `aborted`) and `pending_usage` (rows of an uncommitted pending turn, reported as `interrupted`); the legacy `log.jsonl` store carries the rows in each committed `turn_committed` record.
+- Telemetry parsed from the provider stream: `request_id` from the response `id`; `cache_read_tokens` from `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`; `cache_write_tokens` from `prompt_tokens_details.cache_write_tokens`; `reasoning_tokens` from `completion_tokens_details.reasoning_tokens`. Conflicting response ids or usage values across stream frames fail the request.
+- The compact checkpoint stores the latest provider response id (`request_id`) and committed one (`committed_request_id`) so durable recovery keeps provider identity; an aborted pending turn restores `request_id` to the committed value.
+- A compact session written before request rows existed emits one summary row from checkpoint totals when totals are non-zero, with `request_id`, reasoning and cache fields null and listed in `unknown`.
 
 ### `tool_calls` — tool calls and permission decisions
 

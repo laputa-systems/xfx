@@ -32,6 +32,12 @@ export type Checkpoint = {
   permission_decision: Str?,
   text_digest: Str?,
   call_status: Str,
+  cache_epoch: Str? = null,
+  request_id: Str? = null,
+  committed_request_id: Str? = null,
+  usage: List[Any] = [],
+  aborted_usage: List[Any] = [],
+  pending_usage: List[Any] = [],
 }
 
 ## Loaded session: checkpoint, config blob and reconstructed messages.
@@ -130,6 +136,20 @@ proc read_blob(root: FsRoot, session: Str, digest: Str) -> Result[Str, Error] {
 
 proc encode_config(config: step.Config) -> Result[Str, Error] {
   json.encode(config)?
+}
+
+## Copy usage rows with a new purpose and status, keeping every other field.
+export proc tag_usage(rows: List[Any], label: Str) -> List[Any] {
+  collect {
+    for value in rows {
+      if let Ok(found) = value.require(Map[Any]) {
+        var row = found
+        row["purpose"] = label
+        row["status"] = label
+        yield row
+      }
+    }
+  }
 }
 
 proc encode_checkpoint(checkpoint: Checkpoint) -> Result[Str, Error] {
@@ -315,7 +335,8 @@ export proc create(home: Path, session: Str, config: step.Config) -> Result[Unit
   let config_blob = write_blob(root, session, config_text)?
   let checkpoint = Checkpoint(v: 1, session:, config_digest: config_blob.digest, committed_count: 0, committed_head: "", count: 0, head: "",
     phase: "submit", pending: "none", step: 0, steps: config.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null,
-    cancelled: false, inflight: null, permission_id: null, permission_decision: null, text_digest: null, call_status: "")
+    cancelled: false, inflight: null, permission_id: null, permission_decision: null, text_digest: null, call_status: "",
+    cache_epoch: step.cache_epoch(config), request_id: null, committed_request_id: null, usage: [], aborted_usage: [], pending_usage: [])
   let _ = write_checkpoint(root, session, checkpoint)?
   Ok(())
 }
@@ -350,7 +371,8 @@ export proc restore(saved: Saved) -> Result[step.State, Error] {
   fail "pending phase without calls" when phase == .NeedTool and pending.is_empty()
   Ok(step.State(version: 1, config: saved.config, messages: saved.messages, calls:, seen: checkpoint.seen, pending:,
     step: checkpoint.step, inputs: checkpoint.inputs, outputs: checkpoint.outputs, phase:, stop:, text:,
-    cancelled: checkpoint.cancelled, inflight: checkpoint.inflight, permission_id: checkpoint.permission_id, permission_decision: checkpoint.permission_decision))
+    cancelled: checkpoint.cancelled, inflight: checkpoint.inflight, permission_id: checkpoint.permission_id, permission_decision: checkpoint.permission_decision,
+    request_id: checkpoint.request_id, usage: checkpoint.pending_usage))
 }
 
 proc call_flag(record: Any) -> Str {
@@ -391,7 +413,9 @@ export proc save(home: Path, session: Str, state: step.State, pending: Str) -> R
     committed_head: checkpoint.committed_head, count: appended.count, head: appended.head, phase: phase_text(state.phase), pending:,
     step: state.step, steps: state.config.steps, inputs: state.inputs, outputs: state.outputs, pending_start: pending_start_of(state),
     seen: state.seen, stop: stop_value, cancelled: state.cancelled, inflight: state.inflight, permission_id: state.permission_id,
-    permission_decision: state.permission_decision, text_digest:, call_status: statuses)
+    permission_decision: state.permission_decision, text_digest:, call_status: statuses,
+    cache_epoch: checkpoint.cache_epoch ?? step.cache_epoch(state.config), request_id: state.request_id, committed_request_id: checkpoint.committed_request_id,
+    usage: checkpoint.usage, aborted_usage: checkpoint.aborted_usage, pending_usage: state.usage)
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: appended.bytes_written + text_blob.bytes_written + written, entries_written: appended.entries_written))
 }
@@ -407,7 +431,9 @@ export proc commit(home: Path, session: Str, state: step.State) -> Result[SaveRe
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: appended.count,
     committed_head: appended.head, count: appended.count, head: appended.head, phase: "submit", pending: "none", step: 0,
     steps: state.config.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false, inflight: null,
-    permission_id: null, permission_decision: null, text_digest: null, call_status: "")
+    permission_id: null, permission_decision: null, text_digest: null, call_status: "",
+    cache_epoch: checkpoint.cache_epoch ?? step.cache_epoch(state.config), request_id: state.request_id, committed_request_id: state.request_id,
+    usage: [@checkpoint.usage, @state.usage], aborted_usage: checkpoint.aborted_usage, pending_usage: [])
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: appended.bytes_written + written, entries_written: appended.entries_written))
 }
@@ -420,7 +446,9 @@ export proc abort(home: Path, session: Str) -> Result[SaveResult, Error] {
   let next = Checkpoint(v: 1, session:, config_digest: checkpoint.config_digest, committed_count: checkpoint.committed_count,
     committed_head: checkpoint.committed_head, count: checkpoint.committed_count, head: checkpoint.committed_head, phase: "submit",
     pending: "none", step: 0, steps: checkpoint.steps, inputs: 0, outputs: 0, pending_start: 0, seen: [], stop: null, cancelled: false, inflight: null,
-    permission_id: null, permission_decision: null, text_digest: null, call_status: "")
+    permission_id: null, permission_decision: null, text_digest: null, call_status: "",
+    cache_epoch: checkpoint.cache_epoch, request_id: checkpoint.committed_request_id, committed_request_id: checkpoint.committed_request_id,
+    usage: checkpoint.usage, aborted_usage: [@checkpoint.aborted_usage, @tag_usage(checkpoint.pending_usage, "aborted")], pending_usage: [])
   let written = write_checkpoint(root, session, next)?
   Ok(SaveResult(checkpoint: next, bytes_written: written, entries_written: 0))
 }

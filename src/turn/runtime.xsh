@@ -129,7 +129,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
         let outcome = convert_outcome(final)
         if outcome.stop == .EndTurn {
           if state != null {
-            if let Err(cause) = store.finish(state, current.messages) { return Err(TurnError.Write(cause)) }
+            if let Err(cause) = store.finish(state, current.messages, current.usage) { return Err(TurnError.Write(cause)) }
           }
           emit(hooks, control, id, cmd.mode, {kind: "message", text: outcome.text})
         } else {
