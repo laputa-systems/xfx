@@ -104,7 +104,7 @@ test observe_compact_store_reports_usage_pending_and_restored_statuses {
     let row = usage[0].require(Map[Any])?
     assert row.get("model")? == "local-model" and row.get("effort")? == "low"
     assert row.get("input_tokens")? == 12 and row.get("output_tokens")? == 3
-    assert row.get("cache_read_tokens")? == null and row.get("cache_epoch")? == null
+    assert row.get("cache_read_tokens")? == null and row.get("cache_epoch")? == null and row.get("prefix_hash")? == null
     assert row.get("purpose")? == "primary" and row.get("status")? == "completed"
     assert "cache_read_tokens" in row.get("unknown")?.require(List[Any])?
     let entries = doc.get("entries")?.require(List[Any])?

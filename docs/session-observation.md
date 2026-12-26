@@ -73,7 +73,7 @@ In v1 this is a contract document and the command surface; consumers may still r
 ### `usage` — model requests
 
 ```json
-{"request_id": "...", "model": "...", "model_observed": "...", "effort": "low", "effort_observed": null, "purpose": "primary", "turn_id": 1, "timestamp": null, "input_tokens": 8, "prompt_tokens": 20, "output_tokens": 3, "reasoning_tokens": null, "cache_read_tokens": 12, "cache_write_tokens": null, "cache_epoch": "e1-0123456789ab", "status": "completed", "unknown": ["cache_write_tokens", "reasoning_tokens", "effort_observed"]}
+{"request_id": "...", "model": "...", "model_observed": "...", "effort": "low", "effort_observed": null, "purpose": "primary", "turn_id": 1, "timestamp": null, "input_tokens": 8, "prompt_tokens": 20, "output_tokens": 3, "reasoning_tokens": null, "cache_read_tokens": 12, "cache_write_tokens": null, "cache_epoch": "e1-0123456789ab", "prefix_hash": "0123456789ab...", "status": "completed", "unknown": ["cache_write_tokens", "reasoning_tokens", "effort_observed"]}
 ```
 
 - `purpose`: `"primary"`, `"auxiliary"`, `"compaction"`, `"aborted"`, or `"interrupted"`. Requests whose response was never folded into the conversation still appear, so audit totals include aborted work.
@@ -81,6 +81,7 @@ In v1 this is a contract document and the command surface; consumers may still r
 - `model` and `effort` are the configured request values; `model_observed` is the model string observed in the provider response (null when absent) and `effort_observed` is the effort observed in the response (null unless the provider reports one). A mismatch between observed and configured model fails the request; an unreported observed value is null and listed in `unknown`.
 - Token fields are `null` and listed in `unknown` when the provider did not report them; they are never `0` in place of unknown.
 - `cache_epoch`: epoch label of the request prefix, `e1-` plus 12 hex digits of the SHA-256 of the request identity (provider, route, model, effort, instructions and tool schemas in `src/turn/step.xsh`). Changing any of them selects a new epoch; recovery reproduces the same epoch for the same identity.
+- `prefix_hash`: the full 64-hex SHA-256 of the same request prefix identity, so an audit consumer can compare consecutive request rows (`prefix_hash` unchanged, or a new epoch) from observation output alone; `null` on a summary row synthesized from pre-row checkpoint totals.
 - `status`: `"completed"`, `"aborted"`, `"interrupted"`, or `"failed"`.
 - A legacy `log.jsonl` whose last turn was abandoned by a hard kill and later resumed carries a `turn_interrupted` record; its uncommitted messages and tool calls are reported with `committed: false`, together with one `lifecycle` entry `{kind: "interrupted", turn_id, timestamp, class: null, detail}` per interrupted turn. A still-pending tail (never resumed) is reported the same way with detail `pending turn in session log`.
 - Rows are recorded per provider request when a reply is settled. The compact checkpoint store persists them as `usage` (committed turns), `aborted_usage` (rows from an aborted pending turn, reported with purpose and status `aborted`) and `pending_usage` (rows of an uncommitted pending turn, reported as `interrupted`); the legacy `log.jsonl` store carries the rows in each committed `turn_committed` record.

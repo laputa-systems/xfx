@@ -278,6 +278,7 @@ proc observe_compact(home: Path, session: Str, xd: List[Any], xd_error: Str?) ->
       cache_read_tokens: null,
       cache_write_tokens: null,
       cache_epoch: null,
+      prefix_hash: null,
       status: stop_status(stop),
       unknown: ["reasoning_tokens", "cache_read_tokens", "cache_write_tokens", "request_id", "model_observed", "effort_observed"],
     }]

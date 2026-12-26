@@ -96,6 +96,11 @@ test cache_epoch_tracks_prefix_identity {
   assert step.cache_epoch(config_for(1, "model-a", "system-a", "high")) != epoch
   let changed = {...base, tools: ["read_file"]}
   assert step.cache_epoch(changed) != epoch
+  let digest = step.prefix_hash(base)
+  assert digest.count_chars() == 64 and digest.starts_with(epoch.byte_slice(3, length: 12))
+  assert step.prefix_hash(config_for(1, "model-a", "system-a", "low")) == digest
+  assert step.prefix_hash(config_for(1, "model-a", "system-a", "high")) != digest
+  assert step.prefix_hash(changed) != digest
 }
 
 test provider_identity_and_cache_telemetry_flow_through_checkpoint_and_observation {
@@ -136,6 +141,7 @@ test provider_identity_and_cache_telemetry_flow_through_checkpoint_and_observati
     assert row.get("cache_read_tokens")? == 12 and row.get("reasoning_tokens")? == 2
     assert row.get("cache_write_tokens")? == null
     assert row.get("cache_epoch")? == step.cache_epoch(config)
+    assert row.get("prefix_hash")? == step.prefix_hash(config)
     let unknown = row.get("unknown")?.require(List[Any])?
     assert "cache_write_tokens" in unknown and "effort_observed" in unknown
     assert "cache_read_tokens" not in unknown and "request_id" not in unknown and "model_observed" not in unknown

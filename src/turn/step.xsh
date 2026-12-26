@@ -153,10 +153,18 @@ export proc begin(config: Config, history: List[Any], prompt: Str) -> Result[Sta
            phase: .NeedSubmit, stop: null, text: "", cancelled: false, inflight: null, permission_id: null, permission_decision: null))
 }
 
-## Epoch label of the request prefix: model, effort, provider route, instructions and tool schemas.
+pure prefix_identity(config: Config) -> Str {
+  json.encode({model: config.model, effort: config.effort, provider: config.provider, route: config.route, system: config.system, tools: config.tools, extra_tools: config.extra_tools}) ?? "{}"
+}
+
+## Full SHA-256 hex digest of the request prefix identity: model, effort, provider route, instructions and tool schemas.
+export pure prefix_hash(config: Config) -> Str {
+  hash.sha256(bytes.from_text(prefix_identity(config))).hex()
+}
+
+## Epoch label of the request prefix: first 12 hex digits of the prefix hash.
 export pure cache_epoch(config: Config) -> Str {
-  let identity = json.encode({model: config.model, effort: config.effort, provider: config.provider, route: config.route, system: config.system, tools: config.tools, extra_tools: config.extra_tools}) ?? "{}"
-  "e1-" + hash.sha256(bytes.from_text(identity)).hex()[0..12]
+  "e1-" + prefix_hash(config)[0..12]
 }
 
 proc optional_unknown(unknown: List[Any], name: Str, value: Any) -> List[Any] {
@@ -202,6 +210,7 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
     cache_read_tokens: reply.cache_read,
     cache_write_tokens: reply.cache_write,
     cache_epoch: cache_epoch(config),
+    prefix_hash: prefix_hash(config),
     status: "completed",
     unknown: unknown,
   })
