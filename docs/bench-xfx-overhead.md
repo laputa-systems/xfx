@@ -1,0 +1,63 @@
+# XFX worker overhead benchmark against FX
+
+`dev/bench.py` measures the worker CPU and peak memory of XFX against the incumbent FX for the same scripted loopback workload, interleaved pair by pair, so the comparison does not depend on host load. Each process is reaped with `os.wait4`, so the reported CPU is that process's own user+system time from its rusage and the reported memory is its peak RSS (KiB).
+
+## Design
+
+- **Provider**: one scripted Chat Completions loopback server (Python `ThreadingHTTPServer`) per run. Every scenario scripts its exact replies (`text`, `read`, `shell` tool calls) and both workers point at it through a temporary profile (`FX_HOME/settings.json`) with `auth: none`. No network, no credentials, no live provider.
+- **Pairing**: for each pair the worker order alternates (`fx`, `xfx`, then `xfx`, `fx`), after one warm-up run of each worker so first-run file and prepared-cache stores are excluded. Reported ratios are per-pair ratios (`xfx`/`fx`), with the median of pairs; the JSON also keeps every pair ratio.
+- **Scenarios** (`--scenarios`, default all):
+  - `version`: `--version` (fixed interpreter and program-load cost, no provider call).
+  - `ask1`: `ask --no-save --json -- "say hello"` (one scripted text reply).
+  - `ask-tool1`: one `read_file` tool call and the follow-up text reply.
+  - `ask-shell1`: one `shell` tool call and the follow-up text reply.
+  - `ask-shell3`: three `shell` tool calls and the follow-up text reply (per-tool marginal cost).
+- **Attribution** (`--attribution`): in one prepare home, times `xsh --startup`, XFX `--version` with the prepared cache off and on (default and explicit directory), FX `--version`, and reads the `XSH_PREPARED_CACHE_RECEIPT` of a warm `--version` run (entry lookup/store/proof and the decode/structure/proof/full phase nanoseconds).
+
+## Usage
+
+```
+python3 dev/bench.py "$PWD" --pairs 5 --attribution --json report.json
+python3 dev/bench.py "$PWD" --pairs 5 --json report.json --runtime /abs/xsh-release-<sha>-aarch64-apple-darwin \
+  --fx ~/.local/bin/fx --modules <path> [--scenarios version,ask1]
+```
+
+`--runtime`, `--fx` and `--modules` default to the pinned release runtime and module cache under `.work/tmp` and `~/.local/bin/fx`.
+
+## Baseline, xfx main `7f8ef0cbafef616164b7c480ceba92d5733b2e2f`, darwin arm64, pinned XSH release `52c07fac`
+
+Host load average was 83-96 during the recording run, so wall times are omitted here; CPU and peak RSS are load-independent. Two pairs per scenario (`--pairs 2`; the harness default is 5).
+
+| Scenario | FX CPU (ms) | XFX CPU (ms) | CPU ratio | FX peak RSS (KiB) | XFX peak RSS (KiB) | RSS ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `version` | 6.5 | 119.4 | 19.1x | 3,024 | 62,536 | 20.7x |
+| `ask1` | 11.2 | 128.3 | 11.4x | 7,632 | 65,784 | 8.6x |
+| `ask-tool1` | 14.1 | 135.5 | 9.6x | 8,664 | 65,528 | 7.6x |
+| `ask-shell1` | 12.8 | 134.6 | 10.5x | 8,736 | 65,600 | 7.5x |
+| `ask-shell3` | 16.9 | 134.8 | 8.2x | 8,984 | 66,328 | 7.4x |
+
+Attribution on the same host (`xsh` release `52c07fac`):
+
+| Measurement | CPU (ms) | Peak RSS (KiB) |
+| --- | ---: | ---: |
+| `xsh --startup` | 9.8 | 9,140 |
+| `xsh` trivial script | 8.5 | 5,664 |
+| program importing only `config.identity` (595 lines) | 21.3 | 19,440 |
+| XFX `--version`, prepared cache on (hit) | 116.0 | 62,536 |
+| XFX `--version`, `XSH_PREPARED_CACHE=off` | 542.4 | 150,144 |
+| FX `--version` | 6.5 | 3,024 |
+
+The warm receipt shows `entry.lookup=hit`, `entry.proof=none`, and `full` verification every hit: XSH binds prepared proofs to an executable digest only on Linux, so on macOS every warm hit re-runs the full verifier over the program image. For XFX's 10,177-line, 37-module entry program that is the dominant term (~80 ms CPU and ~44 MiB RSS above the interpreter baseline, about 4.4 KiB of RSS per source line).
+
+## What this bounds
+
+- **Fixed per-process cost (XFX)**: interpreter baseline (~10 ms CPU, ~6-9 MiB) plus prepared-image decode and full verification of the whole entry closure (~80 ms CPU, ~44 MiB for the current program).
+- **Per-turn and per-tool marginal cost (XFX)**: `ask-tool1` vs `ask1` adds ~7 ms CPU and no measurable RSS; `ask-shell1` adds ~6 ms; the third shell call adds nothing measurable. Provider transport, checkpointing and tool children are not the bottleneck at one turn; they are bounded by the per-process cost in short sessions.
+- **FX**: 3-9 MiB RSS and 6.5-17 ms CPU for the same scenarios, mostly one process.
+- **Gating floor**: a 1.5x target against FX `ask1` (11.2 ms, 7,632 KiB) allows XFX ~17 ms CPU and ~11.4 MiB RSS. An empty XSH process already costs ~10 ms and ~6-9 MiB, and a 595-line program 21 ms and 19 MiB, so reaching 1.5x requires XSH-side reductions (proof reuse or a cheaper verifier on macOS, smaller prepared images, lower interpreter RSS) together with an XFX-side reduction of the entry program closure.
+
+## Next actions from the baseline
+
+1. XSH (coordinated with the XSH captain): bind prepared proofs on macOS so warm hits skip the full verifier, and shrink the retained prepared image.
+2. XFX: split command entry points so non-`ask` commands load only their own closure (measured prototype: an identity-only info entry runs `--version`/`--help` in 19.6 ms and 19.5 MiB against 108.6 ms and 63.8 MiB for the current entry; the `ask` closure itself did not shrink in the prototype, so the `ask` path needs a re-measure after the split).
+3. usr: supervision cost stays a parent-process accounting concern; the worker numbers above are per worker process.
