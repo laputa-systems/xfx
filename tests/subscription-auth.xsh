@@ -4,7 +4,17 @@ use json
 use net
 use process
 use subscription.auth
+use subscription.rs256
 use time
+
+const TEST_JWKS = """{"keys":[{"kty":"RSA","kid":"test-key-1","use":"sig","alg":"RS256","n":"mBRMVIv7l_fPLPIldVDl82i-dYCv3xn2l4TDbztBiMWwbJAwH4XnYxOhqDCCSr0DPFcYrPw1qRp0_IMGBENTVqHGTYZSF0OA1mRvN0aORxDAnlKsKt-4-XOgWy_RBFv1eJgc_XSlIOH8YNfQmtY0bsegF5d03AA0ID_Kn7RIVXL1rbqYw1AYBjiYqi7HUsorAsd8F9iR5riJdMwXsmDhBOSDC-Zfh7yR7oduXp-zcLTgmuvsWqT8jY2CZ4OOqyOZ71TcisdC1vnVRrh7cRlMDEntjOFfc-0rz_Y8BsKuz-DnH0zWx3Age2H7Mk9B8dw1rzJToRiHtJOTY99-Y-H8uQ","e":"AQAB"}]}"""
+const OTHER_JWKS = """{"keys":[{"kty":"RSA","kid":"test-key-1","use":"sig","alg":"RS256","n":"vBF9UgK0KgrKI8tRN8gLwVohXPC0AFublGwYNGpO-up_SOjddJnZVokpHJ1GKXCTgkdarnNZ0O6i7fBAdlnTMyuY1K1sKsRwbg5cav2ljQFkRqCR9WZTrlVoz_Zg8SuWq76e3tPeoXkxBwIFogsAlgUdBue2xlakWoX2m1VSDnKJTNddDkftPg-xahFXCMPwXaUpUHI7mhmDoSOUEm_fKsDbl_lQ7u3pr9oyCQ-uPAhssOJFWnO_tNmjC1NsEtnWZ5jqBMZx5chaL5Yj04cgFvbT8wMaOYrFMuj2r6x-qgob7tBdOfDI1b9LQ-VpXTDL6zPpERGVWMlkbnLwm683ww","e":"AQAB"}]}"""
+const GOOD_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im9haWFwcF90ZXN0Iiwic3ViIjoic3ViamVjdC0xIiwiZW1haWwiOiJmaXh0dXJlQGV4YW1wbGUuaW52YWxpZCIsImV4cCI6NDEwMjQ0NDgwMCwibm9uY2UiOiJub25jZS0xIn0.aIsI98FOXSy35y9NjrX8GusAyWyLCm2fI1BJ0p3IEVz7cj_gytVT-YG9nHv_bcn35uJJJwJd5dcgRmp8wUT6Fu_tlccD4fMWugD9XJozc-D1SP3Xj6VSmL-6-1vE9kFS9qif-kC_riMtliz7MAN7oXUDjv0ZqUqw2DXij7l87mqPK3Lpy7PjMQ5JGMwkjsp6h1Xa7uPv2fJdtEKwPlChhH2EEI8xCpwXK4aDhjAnKY9x-EbZR3pJB-Gw_fuQTVBkMDzujK1H5HMttzrfUa8Yxo66czQJ0xPxhhC_fGScBi_6Ojisauzj9HUbQiMqINQ2KSG0aisHq9Tq6ZXA5Ir6Fw"
+const BAD_AUD_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im90aGVyLWNsaWVudCIsInN1YiI6InN1YmplY3QtMSIsImVtYWlsIjoiZml4dHVyZUBleGFtcGxlLmludmFsaWQiLCJleHAiOjQxMDI0NDQ4MDAsIm5vbmNlIjoibm9uY2UtMSJ9.cBikz8hZCrv0hkWNc0p-dIbsYY4so6kx0aEkpFm1NGOB4ZC6NYBRfsxPZUv78LABI77vi8N_xa5cvDc_5Q4A8JhZHjW5q5TKJ3MT8wHkXfFiL5Rz6KY490gU6--TusEa25iU8w7RxLnoMGsd3Lypy8UyUZshQJbvTMz1FNq54mYmjWNbxojv5Z4xWOHN_DEbNuvmJAV6ZkifPY6KaxBNFx5SEo034Tvi4Np9x-FTWjLQrT8oHTlVFPvEbr2cEedzldo9_C47AGo6OtPGNL19yGtx-bhtzkwDSe9HigWlAm0z2rf8OH14DdZyY9e1sIHyIF-p0-HEmOs6zMDHbdGxiQ"
+const BAD_NONCE_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im9haWFwcF90ZXN0Iiwic3ViIjoic3ViamVjdC0xIiwiZW1haWwiOiJmaXh0dXJlQGV4YW1wbGUuaW52YWxpZCIsImV4cCI6NDEwMjQ0NDgwMCwibm9uY2UiOiJvdGhlci1ub25jZSJ9.VVL5ii7dLHgQlUE6DfCdu8zL-fs-IsgPKz9Q_HrKH5LavJzRvkeaL-hKMWSMM7EeuJOuaaVQFIQb9Vfs7wv7v_WDtCdVcltPoLS6udk-YOGJo_x77KBUvblWPZmdF6cXnqSUt4lt8pIUrnQi_E--Z2DmiN7LTAbVzPigmuJ-H5NmlZ8nZGW6-p2d_Cs9E0oZJ5MTnHr7k8PuSF1K310wr3Ws0PodiFT2G6SM-MDDa2nbSKItr1srS3kwRGTg3DxCwpbEWkpjiORQdO8FlTK2PqHsdVHZHQiy-xwASKgR7za_PBBZelnY0JVUGsVeqQGqpYoWpptcs4dniX7Fypyb2g"
+const EXPIRED_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im9haWFwcF90ZXN0Iiwic3ViIjoic3ViamVjdC0xIiwiZW1haWwiOiJmaXh0dXJlQGV4YW1wbGUuaW52YWxpZCIsImV4cCI6MTAwMDAwMDAwMCwibm9uY2UiOiJub25jZS0xIn0.EWz1D1YOy70b9TVpFqznzxvZhmb1ZnGuc0Suz4CQzLWaa2kmNfNO4ALZjpN9QBvFYohQ0q7y7BWbnIwIHX2PxpLKpultD_PbU1n5Np523CgPauKnCyYDxhOe8zAjWvsEQ2YpbaDL3DwRrHmTbffRm9IsLaNZ6uIeax4uUU9mk2heU2KhAfKS-7xUDNszKW4kRWm2xoiDNJZ3iiFfn_2_5L9CsCRx9ibze17vJ201aC2LMvVEKFF-GwtySxr5V_X5CTdVnlv7cP-fYFz2qFF2O8sovB8RW-VyroJH5zME32DejA4XYIKKRG-GHhlAwcrZDXEMRSeNawqkBvyYkC8WvA"
+const BAD_ISSUER_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3Qta2V5LTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2V2aWwuZXhhbXBsZSIsImF1ZCI6Im9haWFwcF90ZXN0Iiwic3ViIjoic3ViamVjdC0xIiwiZW1haWwiOiJmaXh0dXJlQGV4YW1wbGUuaW52YWxpZCIsImV4cCI6NDEwMjQ0NDgwMCwibm9uY2UiOiJub25jZS0xIn0.Zsp9fMmESvflAnZj9lTa1pyJ7KXvavlmmefCcs0iTdPBGBesrxElPs5k190BYU1gQkXFy0w62lk5Zh0vyQ2n5hn2lBN2_S9rHGOEzheIMG4NmeURxChN5zDifWFapDvBgNP9mB4WU3zCz5agOwAWdvfOvCKZHcAODDFL3CeOKB6WjL4UHt1ySQr28IFRykmb_u9YgFS8Bw0Cga7ZxdX9_bJCV5IhK2jh8B_1mJI_Rxtf7F9tXIjqyNl4DCBW9v4piIl7ZkiHQpd7W81Cu1OUt7aFv67CkOD70tUtM-wKblEi9d3001BhUSP5diSPwifUyIci0hukfvVtPAG9fL2GJw"
+const WRONG_KID_TOKEN = "eyJhbGciOiJSUzI1NiIsImtpZCI6Im90aGVyLWtleS0xIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im9haWFwcF90ZXN0Iiwic3ViIjoic3ViamVjdC0xIiwiZW1haWwiOiJmaXh0dXJlQGV4YW1wbGUuaW52YWxpZCIsImV4cCI6NDEwMjQ0NDgwMCwibm9uY2UiOiJub25jZS0xIn0.YuNLjwDr9-aCcFtQcacH69wiXhG1V_FT62dFRzasMct5L-wAi_gz1PIGZLjIQvfexGr9wExCVchnr2uLTc8qZLYfDl_X2f7Ar3pO3ZHx4e5owh4rdpcdgkTbF_Y1AZIWfj0h1mHdIpwcDzgvVC1Z9JyIqlwcf1QRVxI_XS8DetJaGD2RTMsasFIuoiSN3LCt1DoYQxI_eryste08frsSEwPgs26LDDuAYnAJ4Jm_FPxRhizNifryqEBmwf7RwlCbwtls59vMBITzUpYiwhnLy1XY7IvGh9Nggh8_S-bVFXFMvHxu-h2CnDkzP-AlBlfkd1FNDVeZJBkaRkz6S2Rc_A"
 
 type Captured = {authorization: List[Any], body: Str, target: Str}
 
@@ -12,6 +22,15 @@ proc b64url(text: Str) -> Str {
   var out = bytes.from_text(text).base64().replace("+", with: "-").replace("/", with: "_")
   while out.ends_with("=") { out = out.byte_slice(0, length: out.byte_len() - 1) }
   out
+}
+
+
+proc payload_of(token: Str) -> Bytes {
+  let parts = token.split(separator: ".")
+  assert parts.len() == 3
+  var standard = parts[1].replace("-", with: "+").replace("_", with: "/")
+  while standard.count_chars() % 4 != 0 { standard += "=" }
+  standard.base64_decode() ?? b""
 }
 
 proc jwt(claims: Map[Any]) -> Str {
@@ -74,16 +93,29 @@ test subscription_authorize_url_and_token_validation {
   assert pkce.verifier.count_chars() >= 43 and pkce.challenge.count_chars() == 43
   assert pkce.challenge != pkce.verifier
 
+  let jwks = rs256.parse_jwks(json.decode(TEST_JWKS)?)?
+  let wrong_jwks = rs256.parse_jwks(json.decode(OTHER_JWKS)?)?
   let now = time.now()
-  let exp = now / 1000 + 3600
-  let token = jwt({iss: "https://auth.openai.com", aud: "oaiapp_test", sub: "subject-1", email: "fixture@example.invalid", exp: exp, nonce: "nonce-1"})
-  let identity = auth.validate_id_token(token, "oaiapp_test", "nonce-1", now)?
+  let identity = auth.validate_id_token(GOOD_TOKEN, jwks, "oaiapp_test", "nonce-1", now)?
   assert identity.subject == "subject-1" and identity.email == "fixture@example.invalid" and identity.audience == "oaiapp_test"
-  assert auth.validate_id_token(token, "other-client", "nonce-1", now) is Err(_)
-  assert auth.validate_id_token(token, "oaiapp_test", "wrong-nonce", now) is Err(_)
-  assert auth.validate_id_token(token, "oaiapp_test", "nonce-1", now + 7200 * 1000) is Err(_)
-  let bad_issuer = jwt({iss: "https://evil.example", aud: "oaiapp_test", sub: "subject-1", exp: exp, nonce: "nonce-1"})
-  assert auth.validate_id_token(bad_issuer, "oaiapp_test", "nonce-1", now) is Err(_)
+  assert identity.issuer == "https://auth.openai.com" and identity.exp == 4102444800
+  assert auth.validate_id_token(BAD_AUD_TOKEN, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token(WRONG_KID_TOKEN, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token(GOOD_TOKEN, wrong_jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let cut = GOOD_TOKEN.count_chars() - 1
+  var tampered = GOOD_TOKEN[0..cut]
+  tampered += if GOOD_TOKEN.ends_with("w") { "x" } else { "w" }
+  assert auth.validate_id_token(tampered, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let alg_none = jwt({iss: "https://auth.openai.com", aud: "oaiapp_test", sub: "subject-1", exp: 4102444800, nonce: "nonce-1"})
+  assert auth.validate_id_token(alg_none, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let hs_header = b64url("{\"alg\":\"HS256\",\"kid\":\"test-key-1\"}") + "." + b64url("{}") + ".sig"
+  assert auth.validate_id_token(hs_header, jwks, "oaiapp_test", "nonce-1", now) is Err(_)
+  let good_claims = auth.validate_id_token_claims(payload_of(GOOD_TOKEN), "oaiapp_test", "nonce-1", now)?
+  assert good_claims.subject == "subject-1"
+  assert auth.validate_id_token_claims(payload_of(EXPIRED_TOKEN), "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token_claims(payload_of(BAD_NONCE_TOKEN), "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token_claims(payload_of(BAD_AUD_TOKEN), "oaiapp_test", "nonce-1", now) is Err(_)
+  assert auth.validate_id_token_claims(payload_of(BAD_ISSUER_TOKEN), "oaiapp_test", "nonce-1", now) is Err(_)
 }
 
 test subscription_login_stores_private_credentials_and_status_redacts_tokens {
@@ -95,16 +127,28 @@ test subscription_login_stores_private_credentials_and_status_redacts_tokens {
     let start = auth.begin_login(state, auth_base, 0)?
     assert start.url.starts_with(auth_base + "/api/accounts/authorize?")
     assert start.redirect_uri.starts_with("http://127.0.0.1:") and start.redirect_uri.ends_with("/auth/callback")
-    let now = time.now()
-    let id_token = jwt({iss: auth_base, aud: "oaiapp_test", sub: "subject-1", email: "fixture@example.invalid", exp: now / 1000 + 3600, nonce: start.nonce})
-    let token_body = json.encode({access_token: "access-token-canary", refresh_token: "refresh-token-canary", id_token: id_token, token_type: "Bearer", expires_in: 3600, scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"})?
+    let login = auth.LoginStart(url: start.url, state: start.state, nonce: "nonce-1", verifier: start.verifier, redirect_uri: start.redirect_uri, auth_base: start.auth_base, client: start.client, listener: start.listener, port: start.port)
+    let token_body = json.encode({access_token: "access-token-canary", refresh_token: "refresh-token-canary", id_token: GOOD_TOKEN, token_type: "Bearer", expires_in: 3600, scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"})?
+    let discovery_body = json.encode({issuer: "https://auth.openai.com", jwks_uri: auth_base + "/jwks.json"})?
     let callback_target = f"/auth/callback?code=code-1&state={start.state}&client_id=oaiapp_test"
     let jobs = [0, 1, 2] |> par-map(jobs: 3) { |index|
       if index == 0 {
-        let conn = listener.accept(timeout: 25s)?
-        let captured = read_request(conn)?
-        reply(conn, 200, "application/json", token_body)
-        json.encode({body: captured.body})?
+        var captured_form = ""
+        var served = 0
+        while served < 3 {
+          let conn = listener.accept(timeout: 25s)?
+          let captured = read_request(conn)?
+          if captured.target == "/.well-known/openid-configuration" {
+            reply(conn, 200, "application/json", discovery_body)
+          } else if captured.target == "/jwks.json" {
+            reply(conn, 200, "application/json", TEST_JWKS)
+          } else {
+            captured_form = captured.body
+            reply(conn, 200, "application/json", token_body)
+          }
+          served += 1
+        }
+        json.encode({body: captured_form})?
       } else if index == 1 {
         var connected = null
         var tries = 0
@@ -128,7 +172,7 @@ test subscription_login_stores_private_credentials_and_status_redacts_tokens {
         }
         raw.utf8() ?? ""
       } else {
-        json.encode(auth.finish_login(state, start, 30000)?)?
+        json.encode(auth.finish_login(state, login, 30000)?)?
       }
     }
     let token_request: Map[Any] = json.decode(jobs[0])?.require()?

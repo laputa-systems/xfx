@@ -7,6 +7,7 @@ use io
 use json
 use net
 use random
+use subscription.rs256
 use time
 
 const MAX_FILE = 65536
@@ -383,17 +384,30 @@ proc base64url(data: Bytes) -> Str {
   text
 }
 
-proc base64url_decode(text: Str) -> Result[Bytes, Error] {
-  var standard = text.replace("-", with: "+").replace("_", with: "/")
-  while standard.count_chars() % 4 != 0 { standard += "=" }
-  standard.base64_decode()
+
+proc http_get(url: Str, timeout_ms: Int, max_bytes: Int) -> Result[HttpResult, Error] {
+  let headers = [{name: "Accept", value: "application/json"}]
+  let response = net.request({method: "GET", url: url, headers: headers, body: b"", redirects: 0, timeout: time.millis(timeout_ms), max_body_bytes: max_bytes})?
+  Ok({status: response.status, body: response.body.utf8() ?? ""})
 }
 
-## Decode and validate ID token claims (issuer, audience, expiry, nonce, subject).
-export proc validate_id_token(id_token: Str, expected_audience: Str, expected_nonce: Str?, now_ms: Int) -> Result[Identity, Error] {
-  let parts = id_token.split(separator: ".")
-  fail "ID token is not a JWT" unless parts.len() == 3
-  let payload_bytes = base64url_decode(parts[1])?
+## Fetch the provider discovery document and JWKS keyset for an auth base URL.
+export proc fetch_jwks(auth_base: Str, timeout_ms: Int) -> Result[rs256.KeySet, Error] {
+  let discovery = http_get(auth_base + "/.well-known/openid-configuration", timeout_ms, 131072)?
+  fail f"discovery rejected ({discovery.status})" unless discovery.status == 200
+  let document = json.decode(discovery.body) ?? { |_| fail "discovery is not JSON" }
+  let fields = document.require(Map[Any]) ?? { |_| fail "discovery is not an object" }
+  let jwks_uri = text_of(fields.get("jwks_uri") ?? null) ?? ""
+  fail "discovery has no jwks_uri" if jwks_uri.is_empty()
+  fail "jwks_uri must be https or loopback http" unless jwks_uri.starts_with("https://") or rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/[^ ]*$".matches(jwks_uri)
+  let response = http_get(jwks_uri, timeout_ms, 262144)?
+  fail f"JWKS rejected ({response.status})" unless response.status == 200
+  let keys = json.decode(response.body) ?? { |_| fail "JWKS is not JSON" }
+  rs256.parse_jwks(keys)
+}
+
+## Validate ID token claims (issuer, audience, expiry, nonce, subject) on verified payload bytes.
+export proc validate_id_token_claims(payload_bytes: Bytes, expected_audience: Str, expected_nonce: Str?, now_ms: Int) -> Result[Identity, Error] {
   let payload_text = payload_bytes.utf8() ?? { |_| fail "ID token payload is not UTF-8" }
   let decoded = json.decode(payload_text) ?? { |_| fail "ID token payload is not JSON" }
   let claims = decoded.require(Map[Any]) ?? { |_| fail "ID token payload is not an object" }
@@ -410,6 +424,12 @@ export proc validate_id_token(id_token: Str, expected_audience: Str, expected_no
     fail "ID token nonce mismatch" unless nonce == wanted
   }
   Ok(Identity(issuer:, subject:, email: text_of(claims.get("email") ?? null), audience:, exp:))
+}
+
+## Verify the ID token RS256 signature against JWKS and validate its claims.
+export proc validate_id_token(id_token: Str, jwks: rs256.KeySet, expected_audience: Str, expected_nonce: Str?, now_ms: Int) -> Result[Identity, Error] {
+  let payload_bytes = rs256.verify(id_token, jwks)?
+  validate_id_token_claims(payload_bytes, expected_audience, expected_nonce, now_ms)
 }
 
 ## Build the authorize URL for initial dynamic registration or a saved client.
@@ -615,7 +635,8 @@ export proc finish_login(home: Path, start: LoginStart, timeout_ms: Int) -> Resu
   let _ = conn.send(bytes.from_text(f"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {html.byte_len()}\r\nConnection: close\r\n\r\n"))
   let _ = conn.send(bytes.from_text(html))
   let _ = conn.close()
-  let identity = validate_id_token(reply.id_token, issued_client, start.nonce, time.now())?
+  let jwks = fetch_jwks(start.auth_base, 15000)?
+  let identity = validate_id_token(reply.id_token, jwks, issued_client, start.nonce, time.now())?
   let scopes = collect {
     for piece in reply.scope.split(separator: " ") {
       yield piece when !piece.is_empty()
