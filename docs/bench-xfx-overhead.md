@@ -61,3 +61,19 @@ The warm receipt shows `entry.lookup=hit`, `entry.proof=none`, and `full` verifi
 1. XSH (coordinated with the XSH captain): bind prepared proofs on macOS so warm hits skip the full verifier, and shrink the retained prepared image.
 2. XFX: split command entry points so non-`ask` commands load only their own closure (measured prototype: an identity-only info entry runs `--version`/`--help` in 19.6 ms and 19.5 MiB against 108.6 ms and 63.8 MiB for the current entry; the `ask` closure itself did not shrink in the prototype, so the `ask` path needs a re-measure after the split).
 3. usr: supervision cost stays a parent-process accounting concern; the worker numbers above are per worker process.
+
+## Entry-split re-measure (`0ac229e`)
+
+`src/main.xsh` now routes each command class to a small entry script (`src/entry_info.xsh`, `entry_ask.xsh`, `entry_acp.xsh`, `entry_tui.xsh`, `entry_subscription.xsh`) through `unix.exec`, and `src/cli/app.xsh` keeps only the ask/observe/mcp closure (ACP, TUI and subscription commands moved to `src/cli/acp_cmd.xsh`, `tui_cmd.xsh`, `sub_cmd.xsh`; shared failure text to `src/cli/text.xsh`, `common.xsh`; usage text to `src/cli/help.xsh`; status/doctor/trust/version/help to `src/cli/info.xsh`).
+
+Same harness, two pairs, host load high:
+
+| Scenario | XFX CPU before (ms) | XFX CPU after (ms) | XFX peak RSS before (KiB) | XFX peak RSS after (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| `version` | 119.4 | 45 | 62,536 | 22,376 |
+| `ask1` | 128.3 | 101 | 65,784 | 49,600 |
+| `ask-tool1` | 135.5 | 98 | 65,528 | 49,880 |
+| `ask-shell1` | 134.6 | 110 | 65,600 | 49,568 |
+| `ask-shell3` | 134.8 | 121 | 66,328 | 49,808 |
+
+Info commands drop 2.6x CPU and 2.8x peak RSS; the ask path drops about 1.2x CPU and 1.3x RSS. The remaining cost is the interpreter start plus the prepared-image decode and full verification of the ask closure (`~6.4k` lines), which is the XSH-side item above.
