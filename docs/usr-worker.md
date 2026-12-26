@@ -220,3 +220,14 @@ rc=0
 ```
 
 Release tag `release-da66e46f30e91e9000fe657b854e76d756829362` with assets `xfx-darwin-arm64.tar.xz`, `xfx-linux-arm64.tar.xz`, `xfx-linux-x64.tar.xz` (and `.sha256` files) is the proposed pin target; publication stays owner-gated.
+
+
+## Artifacts at main `924c826` (compiled dispatcher launcher; supersedes `da66e46`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,008,852 | `9a5881a1784818099d966222890b8f1bb211fa65ea1a5db084546a9bcf9459f5` |
+| linux-arm64 | 8,954,892 | `0ab23af4b41b02f0bc318325f8468280066f13f513882b3a1c9494e580f4285d` |
+| linux-x64 | 10,619,536 | `174adb4c54b2f55188ffc3a82a612bb9f5e5ff9d958421cc20b899b239448f54` |
+
+Built from `22e8b12` (`924c826` adds only `docs/bench-xfx-overhead.md`). The archive `xfx` is now a small compiled dispatcher (`dev/launcher.c` → `aarch64-macos`/`aarch64-linux-musl`/`x86_64-linux-musl` via the pinned zig in `dev/artifact.xsh`, 50,576 B on darwin) that picks the entry script and `execv`s `bin/xsh` directly: no shell, no second xsh process. Verified under `env -i PATH=<empty stub dir>` on darwin-arm64: `xfx --version` → `0.0.21`, `xfx status --json` → profile view, `xfx settings --help` → usage, all rc 0, with `fx`/`pi`/`codex` absent. Savings vs the xsh-router launcher: `--version` 33.3 → 27.1 ms CPU, `ask1` 76.3 → 71.0 ms (alternating A/B, 7 pairs). Layout is otherwise unchanged (`bin/xsh`, `src/`, `modules/`, `xsht-config.ini`, `xfx`). Also fixed here: `xfx settings --help` now prints usage through the router (was empty).
