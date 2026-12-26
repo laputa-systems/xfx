@@ -12,8 +12,6 @@ use time
 
 const MAX_REQUEST = 8388608
 const MAX_RESPONSE = 8388608
-const REFRESH_SKEW_MS = 120000
-const UNUSABLE_REFRESH = ["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"]
 
 type BrokerHead = {method: Str, target: Str, headers: List[Any], body: Bytes, raw_head: Bytes}
 
@@ -104,40 +102,13 @@ proc write_key_file(key_file: Path, key: Str) {
   Ok(())
 }
 
-## Current access token, refreshed under a lock when near expiry.
-export proc access_token(home: Path, auth_base: Str) -> Result[Str, Error] {
-  let fields = auth.read(home)?
-  guard let found = fields else { fail "no subscription sign-in" }
-  guard let account = auth.active_account(found) else { fail "no subscription sign-in" }
-  let tokens = auth.tokens_of(account)
-  let access = tokens.get("access_token")?.require(Str) ?? ""
-  let expires_at = tokens.get("expires_at")?.require(Int) ?? 0
-  let refresh = tokens.get("refresh_token")?.require(Str) ?? ""
-  return Ok(access) when !access.is_empty() and expires_at - time.now() >= REFRESH_SKEW_MS
-  fail "subscription refresh token unavailable" if refresh.is_empty()
-  let dir = auth.state_dir(home)
-  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
-  let _held = lock
-  let reloaded = auth.read(home)?
-  guard let latest = reloaded else { fail "no subscription sign-in" }
-  guard let current = auth.active_account(latest) else { fail "no subscription sign-in" }
-  let latest_tokens = auth.tokens_of(current)
-  let latest_access = latest_tokens.get("access_token")?.require(Str) ?? ""
-  let latest_expires = latest_tokens.get("expires_at")?.require(Int) ?? 0
-  return Ok(latest_access) when !latest_access.is_empty() and latest_expires - time.now() >= REFRESH_SKEW_MS
-  let attempt = auth.refresh_tokens(auth_base, current, 30000, time.now())
-  if let Err(problem) = attempt {
-    for code in UNUSABLE_REFRESH {
-      if code in problem.message {
-        let _ = auth.clear_tokens(home)
-        break
-      }
-    }
-    return Err(problem)
+proc model_of(body: Bytes) -> Str {
+  let text = body.utf8() ?? ""
+  let decoded = json.decode(text) ?? { |_| return "" }
+  if let Ok(fields) = decoded.require(Map[Any]) {
+    if let Ok(model) = (fields.get("model") ?? null).require(Str) { return model }
   }
-  let fresh = attempt?
-  auth.save_tokens(home, fresh)
-  Ok(fresh.access_token)
+  ""
 }
 
 proc forward(api_base: Str, method: Str, path: Str, body: Bytes, token: Str, streaming: Bool) -> Result[BrokerReply, Error] {
@@ -150,6 +121,12 @@ proc forward(api_base: Str, method: Str, path: Str, body: Bytes, token: Str, str
   Ok({status: response.status, content_type: content_type, body: response.body.utf8() ?? ""})
 }
 
+proc record_stop(home: Path, forwarded: BrokerReply) {
+  return when forwarded.status == 200
+  let code = auth.error_code(forwarded.body)
+  auth.record_stop_event(home, code, forwarded.status)
+}
+
 proc handle(conn: TcpConnection, home: Path, key: Str, auth_base: Str, api_base: Str) {
   let head = read_request(conn)?
   if !authorized(head, key) {
@@ -158,14 +135,26 @@ proc handle(conn: TcpConnection, home: Path, key: Str, auth_base: Str, api_base:
   }
   let path = if let q = head.target.find("?") { head.target[0..q] } else { head.target }
   if head.method == "POST" and path == "/v1/responses" {
-    let token = access_token(home, auth_base)?
+    let model = model_of(head.body)
+    if model.is_empty() {
+      reply_json(conn, 400, error_body("invalid_request", "responses request has no model"))
+      return Ok(())
+    }
+    let view = auth.catalog(home, auth_base, api_base, 30000, false)?
+    if !auth.entitled(view, model) {
+      reply_json(conn, 403, error_body("model_not_entitled", "model is not in the account entitlement catalog"))
+      return Ok(())
+    }
+    let token = auth.access_token(home, auth_base)?
     let forwarded = forward(api_base, "POST", "/responses", head.body, token, true)?
+    record_stop(home, forwarded)
     reply(conn, forwarded.status, forwarded.content_type, bytes.from_text(forwarded.body))
     return Ok(())
   }
   if head.method == "GET" and path == "/v1/models" {
-    let token = access_token(home, auth_base)?
+    let token = auth.access_token(home, auth_base)?
     let forwarded = forward(api_base, "GET", "/models", b"", token, false)?
+    record_stop(home, forwarded)
     reply(conn, forwarded.status, forwarded.content_type, bytes.from_text(forwarded.body))
     return Ok(())
   }

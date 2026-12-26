@@ -257,13 +257,20 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
         reply(conn, 200, "application/json", json.encode({access_token: "fresh-access", refresh_token: "refresh-2", id_token: "", token_type: "Bearer", expires_in: 3600, scope: "chatgpt.tokens.use.direct"})?)
         json.encode({body: captured.body})?
       } else if index == 1 {
+        let catalog_reply = "{\"models\":[{\"slug\":\"gpt-x\",\"display_name\":\"GPT X\",\"visibility\":\"list\"},{\"slug\":\"gpt-limited\",\"display_name\":\"GPT Limited\",\"visibility\":\"list\"}]}"
+        let catalog_conn = api_listener.accept(timeout: 25s)?
+        let captured_catalog = read_request(catalog_conn)?
+        reply(catalog_conn, 200, "application/json", catalog_reply)
         let first = api_listener.accept(timeout: 25s)?
         let captured_one = read_request(first)?
         reply(first, 200, "text/event-stream", events)
         let second = api_listener.accept(timeout: 25s)?
         let captured_two = read_request(second)?
-        reply(second, 200, "application/json", "{\"models\":[{\"slug\":\"gpt-x\"}]}")
-        json.encode({one_auth: captured_one.authorization, one_target: captured_one.target, one_body: captured_one.body, two_auth: captured_two.authorization, two_target: captured_two.target})?
+        reply(second, 200, "application/json", catalog_reply)
+        let third = api_listener.accept(timeout: 25s)?
+        let captured_three = read_request(third)?
+        reply(third, 429, "application/json", "{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\",\"message\":\"plan limit reached\"}}")
+        json.encode({catalog_auth: captured_catalog.authorization, catalog_target: captured_catalog.target, one_auth: captured_one.authorization, one_target: captured_one.target, one_body: captured_one.body, two_auth: captured_two.authorization, two_target: captured_two.target, three_auth: captured_three.authorization, three_target: captured_three.target})?
       } else {
         let base = f"http://127.0.0.1:{broker_port}"
         let headers = [{name: "Authorization", value: "Bearer " + key}, {name: "Content-Type", value: "application/json"}]
@@ -272,7 +279,9 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
         let wrong_headers = [{name: "Authorization", value: "Bearer wrong-key"}, {name: "Content-Type", value: "application/json"}]
         let unauthorized = net.request({method: "POST", url: base + "/v1/responses", headers: wrong_headers, body: bytes.from_text("{}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
         let other = net.request({method: "POST", url: base + "/v1/chat/completions", headers: headers, body: bytes.from_text("{}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
-        json.encode({responses_status: responses.status, responses_body: responses.body.utf8() ?? "", models_status: models.status, models_body: models.body.utf8() ?? "", unauthorized_status: unauthorized.status, other_status: other.status})?
+        let unlisted = net.request({method: "POST", url: base + "/v1/responses", headers: headers, body: bytes.from_text("{\"model\":\"gpt-unlisted\"}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
+        let limited = net.request({method: "POST", url: base + "/v1/responses", headers: headers, body: bytes.from_text("{\"model\":\"gpt-limited\"}"), redirects: 0, timeout: 20s, max_body_bytes: 65536})?
+        json.encode({responses_status: responses.status, responses_body: responses.body.utf8() ?? "", models_status: models.status, models_body: models.body.utf8() ?? "", unauthorized_status: unauthorized.status, other_status: other.status, unlisted_status: unlisted.status, unlisted_body: unlisted.body.utf8() ?? "", limited_status: limited.status, limited_body: limited.body.utf8() ?? ""})?
       }
     }
     let pid_text = pid_file.read_text()?
@@ -288,7 +297,11 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     let one_auth_text = json.encode(one_auth)?
     assert !("provider-access" in one_auth_text)
     assert "fresh-access" in one_auth_text
+    assert upstream.get("catalog_target")? == "/v1/models"
+    let catalog_auth = upstream.get("catalog_auth")?.require(List[Any])?
+    assert catalog_auth[0].require(Str)? == "Bearer fresh-access"
     assert upstream.get("one_target")? == "/v1/responses" and upstream.get("two_target")? == "/v1/models"
+    assert upstream.get("three_target")? == "/v1/responses"
     let two_auth = upstream.get("two_auth")?.require(List[Any])?
     assert two_auth[0].require(Str)? == "Bearer fresh-access"
     let client_result: Map[Any] = json.decode(jobs[2])?.require()?
@@ -300,6 +313,12 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     assert "gpt-x" in models_body
     assert client_result.get("unauthorized_status")? == 401
     assert client_result.get("other_status")? == 404
+    assert client_result.get("unlisted_status")? == 403
+    let unlisted_body = client_result.get("unlisted_body")?.require(Str)?
+    assert "model_not_entitled" in unlisted_body
+    assert client_result.get("limited_status")? == 429
+    let limited_body = client_result.get("limited_body")?.require(Str)?
+    assert "subscription_sharing_usage_limit_exceeded" in limited_body
     let saved = auth.read(state)?
     guard let fields = saved else { fail "credentials missing" }
     guard let account = auth.active_account(fields) else { fail "account missing" }
@@ -308,5 +327,11 @@ test subscription_broker_forwards_responses_and_rotates_refresh_token {
     assert tokens.get("refresh_token")? == "refresh-2"
     let saved_text = (state / "subscription/credentials.json").read_text()?
     assert !("provider-access" in saved_text)
+    let status = auth.status(state)?
+    let limits = status.get("limits")?.require(Map[Any])?
+    assert limits.get("known")? == false
+    let event = limits.get("last_event")?.require(Map[Any])?
+    assert event.get("code")? == "subscription_sharing_usage_limit_exceeded"
+    assert event.get("kind")? == "plan_limit" and event.get("status")? == 429
   }
 }

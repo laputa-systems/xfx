@@ -18,7 +18,7 @@ proc help() {
   print "       xfx [--profile NAME] tui [options]"
   print "       xfx [--profile NAME] trust [--forget | --status]"
   print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
-  print "       xfx subscription status [--json] | logout | login [--port N] | broker --key-file PATH [--port N]"
+  print "       xfx subscription status [--json] | logout | login [--port N] | models [--json] [--refresh] | broker --key-file PATH [--port N]"
   print "       xfx --version | -h | --help"
   print "ask submits one required prompt to a configured keyless loopback provider."
   print "Each ask option may appear once. The default saves a new session."
@@ -154,6 +154,24 @@ proc run_subscription(opts: subauth.Options) {
     match subauth.logout(home) {
       Err(problem) => { eprint f"xfx: subscription logout failed ({problem.message})"; exit 1 }
       Ok(changed) => { if changed { print "signed out" } else { print "no sign-in" } }
+    }
+    return
+  }
+  if opts.action == "models" {
+    match subauth.catalog(home, opts.auth_base, opts.api_base, 30000, opts.refresh) {
+      Err(problem) => { eprint f"xfx: subscription models failed ({problem.message})"; exit 1 }
+      Ok(found) => {
+        if opts.json {
+          print (json.encode(found)?)
+        } else {
+          for item in found.get("models")?.require(List[Any])? {
+            let model = item.require(Map[Any])?
+            let slug = model.get("slug")?.require(Str) ?? ""
+            let label = model.get("display_name")?.require(Str) ?? ""
+            print f"{slug}\t{label}"
+          }
+        }
+      }
     }
     return
   }

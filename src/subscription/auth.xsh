@@ -7,6 +7,7 @@ use io
 use json
 use net
 use random
+use subscription.entitlement
 use subscription.rs256
 use time
 
@@ -22,6 +23,20 @@ const AUTHORIZE_PATH = "/api/accounts/authorize"
 const TOKEN_PATH = "/api/accounts/oauth/token"
 const RESOURCE = "https://api.openai.com/v1"
 const REQUESTED_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+const REFRESH_SKEW_MS = 120000
+const CATALOG_TTL_MS = 900000
+const UNUSABLE_REFRESH = ["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"]
+const KNOWN_STOPS = [
+  ["subscription_sharing_usage_limit_exceeded", "plan_limit"],
+  ["subscription_sharing_user_not_eligible", "ineligible"],
+  ["subscription_sharing_usage_unavailable", "usage_unavailable"],
+  ["subscription_sharing_user_unavailable", "user_unavailable"],
+  ["subscription_sharing_unsupported_capability", "unsupported_capability"],
+  ["subscription_sharing_route_not_supported", "route_not_supported"],
+  ["subscription_sharing_invalid_user", "invalid_credential"],
+  ["chatpass_v2_scope_not_authorized", "scope_denied"],
+  ["chatpass_v2_invalid_authorization_context", "scope_denied"],
+]
 
 ## Validated ID-token claims.
 export type Identity = {issuer: Str, subject: Str, email: Str?, audience: Str, exp: Int}
@@ -30,7 +45,7 @@ export type Identity = {issuer: Str, subject: Str, email: Str?, audience: Str, e
 export type TokenReply = {access_token: Str, refresh_token: Str, id_token: Str, token_type: Str, expires_in: Int, earliest_refresh_at: Int?, scope: Str, expires_at: Int}
 
 ## Options shared by the trusted-side subscription commands.
-export type Options = {home: Path, action: Str, json: Bool, key_file: Str?, port: Int, auth_base: Str, api_base: Str, callback_timeout_ms: Int}
+export type Options = {home: Path, action: Str, json: Bool, refresh: Bool, key_file: Str?, port: Int, auth_base: Str, api_base: Str, callback_timeout_ms: Int}
 
 type FormPair = {name: Str, value: Str}
 type Pkce = {verifier: Str, challenge: Str}
@@ -78,8 +93,9 @@ proc endpoint_base(value: Str) -> Result[Str, Error] {
 export proc options(home: Path, words: List[Str]) -> Result[Options, Error] {
   fail "missing subscription command" if words.is_empty()
   let action = words[0]
-  fail "unknown subscription command" unless action in ["status", "logout", "login", "broker"]
+  fail "unknown subscription command" unless action in ["status", "logout", "login", "models", "broker"]
   var json_mode = false
+  var refresh = false
   var key_file = null
   var port = 0
   var auth_base = DEFAULT_AUTH_BASE
@@ -90,8 +106,13 @@ export proc options(home: Path, words: List[Str]) -> Result[Options, Error] {
     let flag = words[i]
     i += 1
     if flag == "--json" {
-      fail "only status takes --json" unless action == "status"
+      fail "only status and models take --json" unless action == "status" or action == "models"
       json_mode = true
+      continue
+    }
+    if flag == "--refresh" {
+      fail "only models takes --refresh" unless action == "models"
+      refresh = true
       continue
     }
     guard flag in ["--key-file", "--port", "--auth-base", "--api-base", "--callback-timeout"] else { fail f"unknown subscription option: {flag}" }
@@ -111,7 +132,7 @@ export proc options(home: Path, words: List[Str]) -> Result[Options, Error] {
     }
   }
   fail "subscription broker requires --key-file" when action == "broker" and key_file == null
-  Ok(Options(home:, action:, json: json_mode, key_file:, port:, auth_base:, api_base:, callback_timeout_ms:))
+  Ok(Options(home:, action:, json: json_mode, refresh:, key_file:, port:, auth_base:, api_base:, callback_timeout_ms:))
 }
 
 ## Directory holding credentials, the host id and refresh locks.
@@ -199,11 +220,11 @@ export proc tokens_of(account: Map[Any]) -> Map[Any] {
 export proc status(home: Path) -> Result[Map[Any], Error] {
   let fields = read(home)?
   guard let found = fields else {
-    return Ok({configured: false, host_id: null, account: null, plan_usage: false})
+    return Ok({configured: false, host_id: null, account: null, plan_usage: false, entitlement: entitlement_summary(null, time.now()), limits: {known: false, last_event: null}})
   }
   let host = text_of(found.get("host_id") ?? null)
   guard let account = active_account(found) else {
-    return Ok({configured: false, host_id: host, account: null, plan_usage: false})
+    return Ok({configured: false, host_id: host, account: null, plan_usage: false, entitlement: entitlement_summary(found, time.now()), limits: {known: false, last_event: null}})
   }
   let scopes = scopes_of(account.get("scopes") ?? null)
   let tokens = tokens_of(account)
@@ -222,7 +243,155 @@ export proc status(home: Path) -> Result[Map[Any], Error] {
     plan_usage: PLAN_SCOPE in scopes,
     expires_at: expires_at,
     expired: expired,
+    entitlement: entitlement_summary(found, time.now()),
+    limits: {known: false, last_event: last_stop_of(found)},
   })
+}
+
+type CatalogEntry = {fetched_at: Int, expires_at: Int, models: List[Any]}
+
+proc cache_of(fields: Map[Any]) -> CatalogEntry? {
+  if let Ok(cache) = (fields.get("entitlement") ?? null).require(Map[Any]) {
+    if let fetched = int_of(cache.get("fetched_at") ?? null) {
+      if let expires = int_of(cache.get("expires_at") ?? null) {
+        if let Ok(raw) = (cache.get("models") ?? null).require(List[Any]) {
+          return CatalogEntry(fetched_at: fetched, expires_at: expires, models: raw)
+        }
+      }
+    }
+  }
+  null
+}
+
+proc entitlement_summary(fields: Map[Any]?, now_ms: Int) -> Map[Any] {
+  guard let found = fields else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
+  guard let entry = cache_of(found) else { return {cached: false, fetched_at: null, expires_at: null, expired: true, model_count: null} }
+  {cached: true, fetched_at: entry.fetched_at, expires_at: entry.expires_at, expired: entry.expires_at <= now_ms, model_count: entry.models.len()}
+}
+
+proc last_stop_of(fields: Map[Any]) -> Map[Any]? {
+  if let Ok(stop) = (fields.get("last_stop") ?? null).require(Map[Any]) {
+    if let code = text_of(stop.get("code") ?? null) {
+      if let kind = text_of(stop.get("kind") ?? null) {
+        if let http_status = int_of(stop.get("status") ?? null) {
+          if let timestamp = int_of(stop.get("timestamp") ?? null) {
+            let found_stop: Map[Any] = {code: code, kind: kind, status: http_status, timestamp: timestamp}
+            return found_stop
+          }
+        }
+      }
+    }
+  }
+  null
+}
+
+## Kind of a documented ChatGPT plan stop code; "" when the code is not one.
+export proc stop_kind(code: Str) -> Str {
+  for pair in KNOWN_STOPS {
+    return pair[1] when pair[0] == code
+  }
+  ""
+}
+
+## Record the last documented plan stop observed by the trusted side.
+export proc record_stop_event(home: Path, code: Str, status: Int) {
+  let kind = stop_kind(code)
+  return when kind.is_empty()
+  let fields = read(home)?
+  guard let existing = fields else { return }
+  var next = existing
+  let stop: Map[Any] = {code: code, kind: kind, status: status, timestamp: time.now()}
+  next["last_stop"] = stop
+  write_fields(home, next)
+}
+
+## Current access token, refreshed under a lock when near expiry.
+export proc access_token(home: Path, auth_base: Str) -> Result[Str, Error] {
+  let fields = read(home)?
+  guard let found = fields else { fail "no subscription sign-in" }
+  guard let account = active_account(found) else { fail "no subscription sign-in" }
+  let tokens = tokens_of(account)
+  let access = tokens.get("access_token")?.require(Str) ?? ""
+  let expires_at = tokens.get("expires_at")?.require(Int) ?? 0
+  let refresh = tokens.get("refresh_token")?.require(Str) ?? ""
+  return Ok(access) when !access.is_empty() and expires_at - time.now() >= REFRESH_SKEW_MS
+  fail "subscription refresh token unavailable" if refresh.is_empty()
+  let dir = state_dir(home)
+  let lock = fs.lock(dir / "refresh.lock", mode: 0o600)?
+  let _held = lock
+  let reloaded = read(home)?
+  guard let latest = reloaded else { fail "no subscription sign-in" }
+  guard let current = active_account(latest) else { fail "no subscription sign-in" }
+  let latest_tokens = tokens_of(current)
+  let latest_access = latest_tokens.get("access_token")?.require(Str) ?? ""
+  let latest_expires = latest_tokens.get("expires_at")?.require(Int) ?? 0
+  return Ok(latest_access) when !latest_access.is_empty() and latest_expires - time.now() >= REFRESH_SKEW_MS
+  let attempt = refresh_tokens(auth_base, current, 30000, time.now())
+  if let Err(problem) = attempt {
+    for code in UNUSABLE_REFRESH {
+      if code in problem.message {
+        let _ = clear_tokens(home)
+        break
+      }
+    }
+    return Err(problem)
+  }
+  let fresh = attempt?
+  save_tokens(home, fresh)
+  Ok(fresh.access_token)
+}
+
+## Fetch or reuse the account model catalog from GET /v1/models.
+export proc catalog(home: Path, auth_base: Str, api_base: Str, timeout_ms: Int, refresh: Bool) -> Result[Map[Any], Error] {
+  let fields = read(home)?
+  guard let found = fields else { fail "no subscription sign-in" }
+  guard let account = active_account(found) else { fail "no subscription sign-in" }
+  fail "ChatGPT plan usage is not enabled for this sign-in" unless PLAN_SCOPE in scopes_of(account.get("scopes") ?? null)
+  let now = time.now()
+  if let entry = cache_of(found) {
+    return Ok(catalog_view(entry, found, now)) when !refresh and entry.expires_at > now
+  }
+  let token = access_token(home, auth_base)?
+  let headers = [{name: "Authorization", value: "Bearer " + token}, {name: "Accept", value: "application/json"}]
+  let response = net.request({method: "GET", url: api_base + "/models", headers: headers, body: b"", redirects: 0, timeout: time.millis(timeout_ms), max_body_bytes: 262144})?
+  let body_text = response.body.utf8() ?? ""
+  if response.status != 200 {
+    let code = error_code(body_text)
+    record_stop_event(home, code, response.status)
+    fail f"subscription discovery rejected ({response.status}): {code}" unless code.is_empty()
+    fail f"subscription discovery rejected ({response.status})"
+  }
+  let decoded = json.decode(body_text) ?? { |_| fail "model catalog is not JSON" }
+  let parsed = entitlement.parse_catalog(decoded)?
+  let models: List[Any] = [{slug: m.slug, display_name: m.display_name} for m in parsed]
+  let entry = CatalogEntry(fetched_at: now, expires_at: now + CATALOG_TTL_MS, models:)
+  let latest = read(home)?
+  guard let current = latest else { fail "no subscription sign-in" }
+  var next = current
+  next["entitlement"] = {fetched_at: entry.fetched_at, expires_at: entry.expires_at, models: entry.models}
+  write_fields(home, next)
+  Ok(catalog_view(entry, next, now))
+}
+
+proc catalog_view(entry: CatalogEntry, fields: Map[Any], now_ms: Int) -> Map[Any] {
+  {
+    fetched_at: entry.fetched_at,
+    expires_at: entry.expires_at,
+    expired: entry.expires_at <= now_ms,
+    models: entry.models,
+    limits: {known: false, last_event: last_stop_of(fields)},
+  }
+}
+
+## True when a catalog view lists the exact model slug.
+export proc entitled(view: Map[Any], model: Str) -> Bool {
+  for item in list_of(view.get("models") ?? null) {
+    let fields = map_of(item)
+    if let slug = text_of(fields.get("slug") ?? null) {
+      return true when slug == model
+    }
+  }
+  false
 }
 
 ## Clear the stored account and tokens; the host id stays.
@@ -312,7 +481,8 @@ proc post_form(url: Str, pairs: List[FormPair], timeout_ms: Int) -> Result[HttpR
   Ok({status: response.status, body: response.body.utf8() ?? ""})
 }
 
-proc error_code(text: Str) -> Str {
+## Extract the provider error code from a JSON error body; "" when absent.
+export proc error_code(text: Str) -> Str {
   if let Ok(decoded) = json.decode(text) {
     if let Ok(fields) = decoded.require(Map[Any]) {
       if let Ok(error) = fields.get("error") {
