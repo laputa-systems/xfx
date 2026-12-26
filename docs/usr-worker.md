@@ -104,3 +104,39 @@ coordinate after XFX's headless worker contract is independently reviewed.
   boundary unit paths. The usr-side opt-in adapter change below remains the
   next qualification slice; the writer tools and ACP metadata are on `main`
   at `2ac61af`/`7eb48b3`.
+
+## Distribution artifact
+
+XFX ships as a relocatable, per-target archive built from a commit with the
+pinned XSH runtime and the pinned XMCP module closure:
+
+```
+XSH_MODULE_PATH="$PWD/.work/tmp/x3-modules-cache/..." \
+TMPDIR="$PWD/.work/tmp" \
+  .work/tmp/xsh/target/debug/xsh dev/artifact.xsh -- "$PWD" darwin-arm64 \
+  .work/tmp/xsh-release-93f6b993363e156332401516cb284a055220232c-aarch64-apple-darwin \
+  out/xfx-darwin-arm64.tar.xz
+```
+
+Targets are `darwin-arm64`, `linux-arm64` and `linux-x64` (the runtime lock's
+`aarch64-apple-darwin`, `aarch64-unknown-linux-musl` and
+`x86_64-unknown-linux-musl` rows). The builder verifies the runtime digest and
+size against `bootstrap/buildlib-tasks.lock`, verifies every extracted XMCP
+module row against the lock, and refuses a pre-existing output. The archive
+contains `bin/xsh` (the pinned runtime), `src/`, `modules/` (the pinned XMCP
+closure), `xsht-config.ini` (`module_path = src` then `modules`) and an `xfx`
+launcher script that resolves its own directory. `archive.create` writes a tar
+with sorted entries and no timestamps or owners, so repeated builds of the same
+tree and runtime give the same SHA-256.
+
+Verification on a built archive: extract it to any directory and run
+`env -i HOME=<dir> TMPDIR=<dir> PATH=/usr/bin:/bin <dir>/xfx --version` (prints
+`0.0.21`) and `<dir>/xfx -h`. Both pass on the darwin-arm64 artifact despite
+no `XSH_MODULE_PATH` in the environment, proving relocation and the complete
+module closure. The darwin-arm64 archive of `main` at this revision is 7,926,532 bytes with
+SHA-256 `2dd1b7d9f6fdcdc32764859f99ff5754508111034cdcc6b32434ab20db63a6c7`;
+building the same tree and runtime twice gives the same digest. The usr pin
+proposal uses the archive's SHA-256 and size as the per-target pin; building
+Linux archives is supported and recorded for the pin, while native Linux
+execution qualification remains open.
+
