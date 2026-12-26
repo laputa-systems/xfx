@@ -299,6 +299,10 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
   var last_stamp = null
   var turn = 0
   var usage_rows = []
+  var interrupted_turns: List[Any] = []
+  var interrupted_entries: List[Any] = []
+  var interrupted_calls: List[Any] = []
+  var interrupted_lifecycle = []
   for line in text.split(separator: "\n") {
     continue when line.is_empty()
     let decoded = json.decode(line) ?? { |_| return Err(error.failure("malformed session log record")) }
@@ -323,12 +327,26 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
     } else if kind == "turn_pending" or kind == "effect_pending" {
       turn = number
       last_pending = true
+    } else if kind == "turn_interrupted" {
+      interrupted_turns += [messages]
+      let cut = if messages.len() >= committed.len() { committed.len() } else { messages.len() }
+      let tail = messages[cut..]
+      interrupted_entries = [@interrupted_entries, @entries_of(tail, 0, stamp)]
+      let rows = tool_calls_of(messages, cut, {})
+      interrupted_calls = [@interrupted_calls, @[row for row in rows if map_of(row).get("committed")? == false]]
+      interrupted_lifecycle += [{kind: "interrupted", turn_id: number, timestamp: stamp, class: null, detail: "turn interrupted by a hard kill"}]
+      last_pending = false
     }
   }
   let whole = if last_pending and last_messages.len() >= committed.len() { last_messages } else { committed }
-  let entries = entries_of(whole, committed.len(), last_stamp)
-  let tool_calls = tool_calls_of(whole, committed.len(), {})
-  let lifecycle: List[Any] = if last_pending { [{kind: "interrupted", turn_id: turn, timestamp: last_stamp, class: null, detail: "pending turn in session log"}] } else { [] }
+  let entries = [@entries_of(whole, committed.len(), last_stamp), @interrupted_entries]
+  let committed_calls = tool_calls_of(whole, committed.len(), {})
+  let tool_calls = [@committed_calls, @interrupted_calls]
+  var lifecycle: List[Any] = [@interrupted_lifecycle]
+  if last_pending {
+    lifecycle += [{kind: "interrupted", turn_id: turn, timestamp: last_stamp, class: null, detail: "pending turn in session log"}]
+  }
+  let _ = interrupted_turns
   Ok(document(home, session, "legacy", cwd, created_at, last_stamp, entries, usage_rows, tool_calls, lifecycle, xd, xd_error))
 }
 

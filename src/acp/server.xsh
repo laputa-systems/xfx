@@ -297,7 +297,7 @@ proc resume_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     Ok(_) => ()
     Err(problem) => { return Err(RequestError.InvalidCause(problem.message, cause: problem)) }
   }
-  match store.begin(cfg.home, cwd, id, cfg.provider, cfg.model, true) {
+  match store.begin(cfg.home, cwd, id, cfg.provider, cfg.model, true, true) {
     Ok(_) => ()
     Err(problem) => {
       return Err(RequestError.Invalid("session not found")) when problem is NotFound

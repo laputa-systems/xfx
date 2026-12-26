@@ -60,6 +60,23 @@ modes are `ask` and `deny`; `/bin/bash` is preferred for shell when available,
 else `/bin/sh`; and EOF or a signal removes the control directory and settles
 active sessions.
 
+Resume after a hard kill: if the previous `xfx acp` process was killed while a
+turn was pending (a trailing `turn_pending` or `effect_pending` journal record
+with no commit or abort), `session/resume` for that session id succeeds on the
+same session with the same settings. XFX appends one `turn_interrupted` record
+carrying the abandoned turn and its uncommitted messages, resumes deterministically
+from the last committed prefix and never replays the interrupted provider request
+or tool effect. A following `session/prompt` starts a fresh turn with the
+committed history only, and `xfx observe --json` reports the abandoned turn's
+entries with `committed: false` plus a `lifecycle` entry
+`{kind: "interrupted", turn_id, detail}` (legacy `provenance`). Clients do not
+need to start a new session or a new turn on resume; the explicit cancel path
+keeps its own abort behavior. The headless CLI `xfx ask --resume` keeps its
+frozen X3 contract of refusing a pending journal without writing or sending
+anything (`turn:unknown-effect-no-replay`, exit 1), so only the ACP/TUI
+interactive resume path recovers. `tests/acp-resume.xsh` exercises this over
+stdio with a session seeded from hard-kill pending records.
+
 ## usr-side opt-in change (not yet landed in usr)
 
 The current usr `fx_worker.xsh` always pins the FX binary and digest, launches

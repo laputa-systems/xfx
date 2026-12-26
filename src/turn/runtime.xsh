@@ -243,7 +243,7 @@ export proc session_turn(cmd: identity.Ask, hooks: Hooks, servers: List[children
   children.bounded(servers, cmd.mcp_limit) ?? { |cause| return Err(TurnError.Config(cause)) }
   let _writer = fs.lock(cmd.home / f"writer-{id}.lock", nonblocking: true, mode: 0o600) ?? { |cause| return Err(TurnError.Session(cause)) }
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
-  let state = store.begin(cmd.home, workspace, id, cmd.provider, cmd.model, true) ?? { |cause| return Err(TurnError.Session(cause)) }
+  let state = store.begin(cmd.home, workspace, id, cmd.provider, cmd.model, true, true) ?? { |cause| return Err(TurnError.Session(cause)) }
   let outer = within cmd.timeout { p_execute(cmd, id, state, hooks, servers, control, deadline) }
   match outer {
     Ok(inner) => inner

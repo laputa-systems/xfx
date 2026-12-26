@@ -3,15 +3,19 @@
 ##! The log is newline-terminated JSONL with a 524288-byte bound. `session_created`
 ##! records `v:1, seq, ts, kind, id, workspace, role:"root", provider, model`.
 ##! Journal records carry `v:1, seq, ts, kind, turn, messages`; kinds are
-##! `turn_pending`, `effect_pending`, and `turn_committed`. A torn tail, missing
-##! final newline, oversized file, foreign version, unknown kind, mismatched
-##! identity, or trailing pending/effect journal fails closed. Every update replaces
+##! `turn_pending`, `effect_pending`, `turn_interrupted`, and `turn_committed`. A
+##! torn tail, missing final newline, oversized file, foreign version, unknown
+##! kind, or mismatched identity fails closed. `begin(..., resume: true)` still
+##! refuses a pending journal for the headless CLI contract; `begin(..., resume:
+##! true, recover: true)` appends one `turn_interrupted` record carrying the
+##! abandoned turn and its uncommitted messages, then resumes from the committed
+##! prefix without replaying effects (used by ACP resume). Every update replaces
 ##! the log atomically with mode 0600.
 
 const MAX_LOG = 524288
 
 enum Phase { Ready, Pending, Effect }
-enum Entry { Submission, Action, Commit }
+enum Entry { Submission, Action, Interrupted, Commit }
 
 proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   match kind {
@@ -23,6 +27,10 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
       fail "effect without submission" if phase == Ready
       Ok(Effect)
     }
+    Interrupted => {
+      fail "interruption without pending turn" if phase == Ready
+      Ok(Ready)
+    }
     Commit => {
       fail "commit without submission" unless phase == Pending
       Ok(Ready)
@@ -30,7 +38,7 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   }
 }
 
-type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any]}
+type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any], pending_messages: List[Any]}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
@@ -79,6 +87,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   var phase = Ready
   var committed = []
   var committed_end = 0
+  var pending_messages = []
   var first = true
   for index in range(parts.len()) {
     let line = parts[index]
@@ -108,6 +117,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
     let entry = match kind {
       "turn_pending" => Submission
       "effect_pending" => Action
+      "turn_interrupted" => Interrupted
       "turn_committed" => Commit
       else => { fail "unknown session record" }
     }
@@ -116,15 +126,20 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
     fail "mismatched session turn" unless record_turn == expected_turn
     let messages = if let found = as_list(record.get("messages") ?? null) { found } else { fail "missing session messages" }
     phase = transition(phase, entry)?
+    if entry is Submission or entry is Action {
+      pending_messages = messages
+    }
     if phase == Ready {
       turn += 1
-      committed = messages
-      committed_end = index
+      if entry is Commit {
+        committed = messages
+        committed_end = index
+      }
     }
   }
   fail "empty session log" if seq == 0
   let committed_raw = parts[0..committed_end + 1].join("\n") + "\n"
-  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed))
+  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed, pending_messages:))
 }
 
 proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
@@ -135,6 +150,7 @@ proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] =
   let label = match kind {
     Submission => "turn_pending"
     Action => "effect_pending"
+    Interrupted => "turn_interrupted"
     Commit => "turn_committed"
   }
   var record: Map[Any] = {
@@ -158,7 +174,7 @@ proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] =
 }
 
 ## Open a new session log or resume a committed root session bound to its identity.
-export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str, resume: Bool) -> Result[Store, Error] {
+export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str, resume: Bool, recover = false) -> Result[Store, Error] {
   fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
   fail "missing workspace" if workspace.is_empty()
   fail "missing provider" if provider.is_empty()
@@ -168,7 +184,22 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
   let store = Store(home:, id:, workspace:, provider:, model:)
   if resume {
     let state = read_state(root, store)?
-    fail "pending session state" unless state.phase == Ready
+    fail "pending session state" when state.phase != Ready and !recover
+    if state.phase != Ready {
+      let record: Map[Any] = {
+        v: 1,
+        seq: state.seq + 1,
+        ts: time.now(),
+        kind: "turn_interrupted",
+        turn: state.turn + 1,
+        messages: state.pending_messages,
+        reason: "interrupted",
+      }
+      let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages", "reason"])?
+      let text = state.raw + line + "\n"
+      fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
+      root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
+    }
     return Ok(store)
   }
   fail "session already exists" if root.exists(path)
