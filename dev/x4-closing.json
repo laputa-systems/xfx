@@ -451,6 +451,24 @@
       "profile": "process",
       "test": "tests/review.xsh::review_verifier_rejects_invalid_muse_transcripts",
       "note": "Review verifier rejects invalid Muse transcripts"
+    },
+    {
+      "id": "x4:status-doctor-profile",
+      "profile": "cli",
+      "test": "tests/status.xsh::status_and_doctor_report_the_profile_without_a_model_call",
+      "note": "status and doctor report the selected profile without a model call; doctor lists all checks"
+    },
+    {
+      "id": "x4:status-doctor-invalid",
+      "profile": "cli",
+      "test": "tests/status.xsh::status_and_doctor_report_invalid_settings_and_exit_nonzero",
+      "note": "invalid settings make status report valid=false and doctor fail with exit 1; unknown options exit 2; --profile selects the profile"
+    },
+    {
+      "id": "x4:status-mcp-trust",
+      "profile": "cli",
+      "test": "tests/status.xsh::status_reports_mcp_servers_and_awaits_trust",
+      "note": "status lists configured MCP servers and reports whether project servers await folder trust"
     }
   ],
   "unmet": [
@@ -469,10 +487,6 @@
     {
       "id": "x4:usr-agent-mail-hooks",
       "reason": "FX-17 usr producer request: shared agent-mail MCP, usr-hook hooks and .agents/instructions exposure; not implemented as an XFX producer row yet"
-    },
-    {
-      "id": "x4:usr-status-doctor",
-      "reason": "FX-22 usr producer request: read-only xfx status/doctor equivalents; not implemented yet"
     }
   ]
 }

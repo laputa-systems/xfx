@@ -1,6 +1,6 @@
 # X4 closing set (proposal — freeze requires coordinator and owner approval)
 
-Status: **proposed**, not yet admitted. The X4 closing set extends the frozen X3 denominator (100 rows in [dev/units.json](../dev/units.json) run by [dev/grade.xsh](../dev/grade.xsh)) with **74 X4 cases** bound to exact native tests in [dev/x4-closing.json](../dev/x4-closing.json) and run by [dev/closing.xsh](../dev/closing.xsh). A passing subset cannot qualify X4; X4 is not complete until this closing set passes natively at the exact candidate and is independently reviewed.
+Status: **proposed**, not yet admitted. The X4 closing set extends the frozen X3 denominator (100 rows in [dev/units.json](../dev/units.json) run by [dev/grade.xsh](../dev/grade.xsh)) with **77 X4 cases** bound to exact native tests in [dev/x4-closing.json](../dev/x4-closing.json) and run by [dev/closing.xsh](../dev/closing.xsh). A passing subset cannot qualify X4; X4 is not complete until this closing set passes natively at the exact candidate and is independently reviewed.
 
 ## Scope
 
@@ -16,7 +16,7 @@ make x4-closing
 # or: X1_ROOT=$PWD TMPDIR=$PWD/.work/tmp .work/tmp/xsh/target/debug/xsh dev/closing.xsh -- x4 "$PWD" "$(git rev-parse HEAD)" "" full
 ```
 
-The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject` (the exact Git head), `evaluator` and `corpus` digests over the runner, manifest, prior grade and all `tests/*.xsh`, the prior grade rows, the 74 X4 rows, `unmet` rows and `closing: {cases, native, test_status}`.
+The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject` (the exact Git head), `evaluator` and `corpus` digests over the runner, manifest, prior grade and all `tests/*.xsh`, the prior grade rows, the 77 X4 rows, `unmet` rows and `closing: {cases, native, test_status}`.
 
 ## X4 cases
 
@@ -96,6 +96,9 @@ The runner writes one JSON report with `version: 1`, `milestone: "x4"`, `subject
 | `x4:review-river-invalid` | process | `tests/review.xsh::review_verifier_rejects_invalid_river_records` | Review verifier rejects invalid River records |
 | `x4:review-muse-valid` | process | `tests/review.xsh::review_verifier_accepts_valid_muse_transcript` | Review verifier accepts a valid Muse transcript |
 | `x4:review-muse-invalid` | process | `tests/review.xsh::review_verifier_rejects_invalid_muse_transcripts` | Review verifier rejects invalid Muse transcripts |
+| `x4:status-doctor-profile` | cli | `tests/status.xsh::status_and_doctor_report_the_profile_without_a_model_call` | status and doctor report the selected profile without a model call; doctor lists all checks |
+| `x4:status-doctor-invalid` | cli | `tests/status.xsh::status_and_doctor_report_invalid_settings_and_exit_nonzero` | invalid settings make status report valid=false and doctor fail with exit 1; unknown options exit 2; --profile selects the profile |
+| `x4:status-mcp-trust` | cli | `tests/status.xsh::status_reports_mcp_servers_and_awaits_trust` | status lists configured MCP servers and reports whether project servers await folder trust |
 
 ## Unmet rows and debt
 
@@ -105,8 +108,7 @@ These rows are recorded honestly and are not counted as native in the report (`u
 - `x4:native-linux` — native Linux amd64/arm64 qualification is X5 scope; Darwin arm64 run only
 - `x4:usr-settings-gen` — FX-06 usr producer request: XFX settings and agent profiles generated from shared typed policy; not implemented yet
 - `x4:usr-agent-mail-hooks` — FX-17 usr producer request: shared agent-mail MCP, usr-hook hooks and .agents/instructions exposure; not implemented as an XFX producer row yet
-- `x4:usr-status-doctor` — FX-22 usr producer request: read-only xfx status/doctor equivalents; not implemented yet
 
 ## Freeze and review
 
-Per the roadmap scoring contract, this set changes the admitted denominator (100 -> 100 + 74) and needs a documented coordinator proposal and owner checkpoint; the freeze is only valid after independent review (River DeepSeek reviewer record) approves this manifest, the runner and the report at the exact candidate head. Until then X4 is "implementation landed, closing set proposed, not yet qualified". The run report digests recorded in the roadmap Status entry are for the exact subject SHA named there.
+Per the roadmap scoring contract, this set changes the admitted denominator (100 -> 100 + 77) and needs a documented coordinator proposal and owner checkpoint; the freeze is only valid after independent review (River DeepSeek reviewer record) approves this manifest, the runner and the report at the exact candidate head. Until then X4 is "implementation landed, closing set proposed, not yet qualified". The run report digests recorded in the roadmap Status entry are for the exact subject SHA named there.
