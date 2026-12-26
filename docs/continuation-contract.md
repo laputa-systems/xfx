@@ -128,7 +128,12 @@ provider submit or tool call is a `Perform` intent with a stable key and replay
 class; `turn_pending`/`effect_pending` checkpoints correspond to a started
 attempt; `turn_committed` corresponds to a settled checkpoint; findings are
 reported back without duplicating provider, permission or tool semantics.
-`step.State` contains no paths, handles or credentials; the checkpoint holds
-only hashes and compact scalars. No xd import, runtime dependency, consumer
-integration or alternate xd driver is added here; D4 remains gated on
-independent review and X3–X5 closure.
+`step.State` carries no host handles or credentials. Its serialized config
+identity includes the workspace path, loopback URL, model/provider pins,
+tool list and permission policy, all trusted settings rather than model- or
+workspace-supplied values. `checkpoint.json` stores only hashes, counters,
+ids and compact flags (messages, arguments and reply text live in
+content-addressed transcripts/blobs), so no credentials or handles appear
+there either. No xd import, runtime dependency, consumer integration or
+alternate xd driver is added here; D4 remains gated on independent review and
+X3–X5 closure.
