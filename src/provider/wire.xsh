@@ -12,7 +12,7 @@ export enum Stop { Cancelled, TimedOut }
 export error StreamError = Interrupted(why: Stop)
 
 ## One completed model reply with optional accounting and provider identity.
-export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null}
+export type Reply = {text: Str, calls: List[Tool], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null, effort_observed: Str? = null}
 
 type UsageCounts = {inputs: Int, outputs: Int, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null}
 type UsageTotals = {inputs: Int, outputs: Int, reasoning: Int?, cache_read: Int?, cache_write: Int?}
@@ -174,6 +174,29 @@ export proc watch(cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result
     return Err(StreamError.Interrupted(.TimedOut)) when now >= deadline
   }
   Ok(())
+}
+
+proc count_field(object: Map[Any], key: Str) -> Result[Int?, Error] {
+  if let Ok(value) = object.get(key) {
+    return Ok(as_nonnegative(value)?) when value != null
+  }
+  Ok(null)
+}
+
+proc parse_responses_usage(usage: Map[Any]) -> Result[UsageCounts, Error] {
+  let inputs = as_nonnegative(field(usage, "input_tokens")?)?
+  let outputs = as_nonnegative(field(usage, "output_tokens")?)?
+  var reasoning = null
+  let output_details = optional_section(usage, "output_tokens_details")?
+  if !output_details.is_empty() { reasoning = count_field(output_details, "reasoning_tokens")? }
+  var cache_read = null
+  var cache_write = null
+  let input_details = optional_section(usage, "input_tokens_details")?
+  if !input_details.is_empty() {
+    cache_read = count_field(input_details, "cached_tokens")?
+    cache_write = count_field(input_details, "cache_write_tokens")?
+  }
+  Ok(UsageCounts(inputs:, outputs:, reasoning:, cache_read:, cache_write:))
 }
 
 ## Decode one bounded model response from an open HTTP stream.
@@ -572,5 +595,206 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
   fail "missing finish" unless finished
   let calls = build_calls(call_ids, call_names, call_args, call_types)?
   fail "missing usage" unless accounted or !calls.is_empty()
-  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:, model_observed:))
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:, model_observed:, effort_observed: null))
+}
+
+
+proc map_of_value(value: Any) -> Map[Any] {
+  if let Ok(found) = value.require(Map[Any]) { found } else { {} }
+}
+
+proc text_of_value(value: Any) -> Str? {
+  if let Ok(found) = value.require(Str) { found } else { null }
+}
+
+proc responses_effort(response: Map[Any]) -> Str? {
+  if let Ok(value) = response.get("reasoning_effort") {
+    let found = text_of_value(value)
+    return found when found != null
+  }
+  if let Ok(value) = response.get("reasoning") {
+    if value != null {
+      if let Ok(fields) = value.require(Map[Any]) {
+        if let Ok(effort) = fields.get("effort") {
+          return text_of_value(effort) when effort != null
+        }
+      }
+    }
+  }
+  null
+}
+
+type ResponseIdentity = {request_id: Str?, model_observed: Str?}
+
+proc note_response_identity(response: Map[Any], model: Str, request_id: Str?, model_observed: Str?) -> Result[ResponseIdentity, Error] {
+  var seen_id = request_id
+  if let Ok(id_value) = response.get("id") { seen_id = record_request_id(seen_id, id_value)? }
+  var seen_model = model_observed
+  let checked = check_model(response, model)?
+  if checked != null { seen_model = checked }
+  Ok({request_id: seen_id, model_observed: seen_model})
+}
+
+## Decode one Responses API event stream from an open HTTP stream.
+export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[Reply, Error] {
+  fail "empty model" if model.is_empty()
+  var pending = b""
+  var event_data = ""
+  var has_event_data = false
+  var event_count = 0
+  var total_bytes = 0
+  var text = ""
+  var totals = UsageTotals(inputs: 0, outputs: 0, reasoning: null, cache_read: null, cache_write: null)
+  var accounted = false
+  var request_id: Str? = null
+  var model_observed: Str? = null
+  var effort_observed: Str? = null
+  var limited = false
+  var finished = false
+  var complete = false
+  var eof = false
+  var call_ids: Map[Int, Str] = {}
+  var call_names: Map[Int, Str] = {}
+  var call_args: Map[Int, Str] = {}
+  var call_types: Map[Int, Str] = {}
+  var seen_calls = set.empty()
+  var next_call = 0
+
+  while !complete and !eof {
+    var incoming = null
+    if cancel != null or deadline != null or global_cancel != null {
+      watch(cancel, deadline, global_cancel)
+      match response.read(8192, timeout: 50ms) {
+        Ok(bytes) => { incoming = bytes }
+        Err(.Timeout {..}) => { continue }
+        Err(problem) => { return Err(problem) }
+      }
+    } else {
+      incoming = response.read(8192)?
+    }
+    if let part = incoming {
+      total_bytes += part.len()
+      fail "response too large" if total_bytes > MAX_BYTES
+      pending = bytes.concat([pending, part])
+      while !complete {
+        guard let offset = pending.find(b"\n") else { break }
+        let line_text = pending[..offset].utf8()?.trim()
+        pending = pending[offset + 1..]
+        if line_text.is_empty() {
+          if has_event_data {
+            let data = event_data
+            event_data = ""
+            has_event_data = false
+            event_count += 1
+            fail "too many stream events" if event_count > MAX_EVENTS
+            if data == "[DONE]" {
+              fail "missing response completion" unless finished
+              complete = true
+            } else {
+              let root = as_object(json.decode(data)?)?
+              let kind = as_str(field(root, "type")?)?
+              if kind == "response.output_text.delta" {
+                text += as_str(field(root, "delta")?)?
+              } else if kind == "response.output_item.done" {
+                fail "event after finish" if finished
+                let item = as_object(field(root, "item")?)?
+                let item_type = as_str(field(item, "type")?)?
+                if item_type == "function_call" {
+                  let call_id = as_str(field(item, "call_id")?)?
+                  let name = as_str(field(item, "name")?)?
+                  let arguments = text_of_value(item.get("arguments") ?? null) ?? ""
+                  fail "empty tool call id" if call_id.is_empty()
+                  fail "empty tool call name" if name.is_empty()
+                  fail "duplicate tool call id" if call_id in seen_calls
+                  fail "too many tool calls" if next_call >= MAX_TOOL_CALLS
+                  fail "tool arguments too large" if arguments.byte_len() > MAX_ARGUMENT_BYTES
+                  call_ids[next_call] = call_id
+                  call_names[next_call] = name
+                  call_args[next_call] = arguments
+                  call_types[next_call] = "function"
+                  seen_calls = seen_calls.add(call_id)
+                  next_call += 1
+                } else if item_type != "message" and item_type != "reasoning" {
+                  fail f"unsupported response output item: {item_type}"
+                }
+              } else if kind == "response.completed" or kind == "response.incomplete" {
+                fail "event after finish" if finished
+                let answer = as_object(field(root, "response")?)?
+                let identity = note_response_identity(answer, model, request_id, model_observed)?
+                request_id = identity.request_id
+                model_observed = identity.model_observed
+                effort_observed = responses_effort(answer)
+                let status = as_str(field(answer, "status")?)?
+                if let Ok(details_value) = answer.get("incomplete_details") {
+                  if details_value != null {
+                    let details = as_object(details_value)?
+                    let reason = as_str(field(details, "reason")?)?
+                    fail f"incomplete response: {reason}" unless reason == "max_output_tokens"
+                    fail "incomplete response status" unless status == "incomplete"
+                    limited = true
+                  }
+                }
+                if status == "failed" {
+                  let error = map_of_value(answer.get("error") ?? null)
+                  let code = text_of_value(error.get("code") ?? null) ?? "unknown_error"
+                  fail f"provider response failed: {code}"
+                }
+                fail "unexpected response status" unless status == "completed" or status == "incomplete"
+                fail "incomplete response status" unless status == "completed" or limited
+                if let Ok(usage_value) = answer.get("usage") {
+                  if usage_value != null {
+                    let counts = parse_responses_usage(as_object(usage_value)?)?
+                    let merged = merge_usage(accounted, totals, counts)?
+                    totals = merged
+                    accounted = true
+                  }
+                }
+                for item in as_list(answer.get("output") ?? [])? {
+                  let fields = map_of_value(item)
+                  if text_of_value(fields.get("type") ?? null) == "function_call" {
+                    let call_id = text_of_value(fields.get("call_id") ?? null) ?? ""
+                    fail "unhandled function call" unless call_id in seen_calls
+                  }
+                }
+                finished = true
+                complete = true
+              } else if kind == "response.failed" {
+                fail "event after finish" if finished
+                let answer = as_object(field(root, "response")?)?
+                let error = map_of_value(answer.get("error") ?? null)
+                let code = text_of_value(error.get("code") ?? null) ?? "unknown_error"
+                fail f"provider response failed: {code}"
+              } else if kind == "error" {
+                let code = text_of_value(root.get("code") ?? null) ?? "stream_error"
+                fail f"provider stream error: {code}"
+              } else if kind == "response.created" or kind == "response.in_progress" {
+                fail "event after finish" if finished
+                let answer = map_of_value(root.get("response") ?? null)
+                let identity = note_response_identity(answer, model, request_id, model_observed)?
+                request_id = identity.request_id
+                model_observed = identity.model_observed
+              }
+            }
+          }
+        } else if line_text.starts_with(":") {
+        } else if line_text.starts_with("data:") {
+          let value = line_text.byte_slice(5).trim()
+          if has_event_data { event_data += "\n" }
+          event_data += value
+          has_event_data = true
+        } else if line_text.starts_with("event:") or line_text.starts_with("id:") or line_text.starts_with("retry:") {
+        } else {
+          fail "malformed event stream"
+        }
+      }
+    } else {
+      eof = true
+    }
+  }
+
+  fail "missing response completion" unless complete and finished
+  let calls = build_calls(call_ids, call_names, call_args, call_types)?
+  fail "missing usage" unless accounted or !calls.is_empty()
+  let {inputs, outputs, reasoning, cache_read, cache_write, ..} = totals
+  Ok(Reply(text:, calls:, inputs:, outputs:, accounted:, limited:, request_id:, reasoning:, cache_read:, cache_write:, model_observed:, effort_observed:))
 }

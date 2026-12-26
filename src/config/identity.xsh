@@ -2,8 +2,8 @@
 
 use permission.rules as permission
 
-## Only local keyless proxy connections are admitted.
-export enum Route { Local, Go, Router, Gateway, Configured }
+## Local keyless proxies plus the loopback broker route for the ChatGPT subscription provider.
+export enum Route { Local, Go, Router, Gateway, Configured, Responses }
 ## Accepted effort levels.
 export enum Effort { Low, Medium, High, ExtraHigh, Maximum }
 ## Safe descriptions for rejected command arguments.
@@ -93,7 +93,7 @@ export proc global_options_schema() -> Map[OptionSpec] {
 ## Options shared by ask and acp.
 export proc command_options_schema() -> Map[OptionSpec] {
   {
-    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter, gateway or an approved configured name"),
+    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter, gateway, subscription or an approved configured name"),
     "--model": OptionSpec(operand: "ID", description: "configured model for the selected provider"),
     "--effort": OptionSpec(operand: "LEVEL", description: "low (default), medium, high, xhigh or max"),
     "--timeout": OptionSpec(operand: "SECONDS", description: "deadline 1 to 300 seconds; ask default 10, acp default one hour"),
@@ -169,6 +169,7 @@ export pure route_name(route: Route) -> Str {
     Router => "router"
     Gateway => "gateway"
     Configured => "configured"
+    Responses => "responses"
   }
 }
 
@@ -180,6 +181,7 @@ export proc route_of_name(name: Str) -> Result[Route, Error] {
     "router" => Ok(Router)
     "gateway" => Ok(Gateway)
     "configured" => Ok(Configured)
+    "responses" => Ok(Responses)
     else => Err(InputError.Invalid("unknown route"))
   }
 }
@@ -190,17 +192,22 @@ proc route_of(provider: Str) -> Route {
     "opencode-go" => Go
     "openrouter" => Router
     "gateway" => Gateway
+    "subscription" => Responses
     else => Configured
   }
 }
 
 proc connection_ok(route: Route, protocol: Str, auth: Str, endpoint: Str) -> Bool {
+  let loopback = rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
+  if route == Responses {
+    return protocol == "openai-responses" and auth == "broker" and loopback
+  }
   let expected = if route == Gateway { "vercel-ai-gateway" } else { "openai-chat-completions" }
-  protocol == expected and auth == "none" and rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
+  protocol == expected and auth == "none" and loopback
 }
 
 proc url_for(route: Route, endpoint: Str) -> Str {
-  if route == Gateway { endpoint.byte_slice(0, length: endpoint.byte_len() - 3) + "/v4/ai/language-model" } else { endpoint + "/chat/completions" }
+  if route == Gateway { endpoint.byte_slice(0, length: endpoint.byte_len() - 3) + "/v4/ai/language-model" } else if route == Responses { endpoint + "/responses" } else { endpoint + "/chat/completions" }
 }
 
 proc number(raw: Str, bound: Int) -> Result[Int] {

@@ -1,5 +1,6 @@
 ##! Loopback transports and route-specific request framing.
 use config.identity
+use json
 use provider.wire
 use tools.edit
 use tools.read
@@ -10,6 +11,93 @@ export type Header = {name: Str, value: Str}
 ## Encoded provider submission.
 export type Request = {headers: List[Header], body: Str}
 type Plain = {role: Str, content: Str}
+type ResponsesInput = {instructions: Str, input: List[Any]}
+
+
+proc text_field(fields: Map[Any], key: Str) -> Str? {
+  if let Ok(value) = fields.get(key) {
+    if let Ok(found) = value.require(Str) { return found }
+  }
+  null
+}
+
+proc responses_tool(schema: Any) -> Result[Map[Any], Error] {
+  let fields = schema.require(Map[Any])?
+  let function = fields.get("function")?.require(Map[Any])?
+  let name = function.get("name")?.require(Str)?
+  var out: Map[Any] = {type: "function", name: name}
+  if let Ok(desc) = function.get("description") {
+    if desc != null { out["description"] = desc }
+  }
+  if let Ok(params) = function.get("parameters") {
+    if params != null { out["parameters"] = params }
+  }
+  Ok(out)
+}
+
+proc responses_input(messages: List[Any]) -> Result[ResponsesInput, Error] {
+  var instructions = []
+  var items: List[Any] = []
+  for message in messages {
+    let fields = message.require(Map[Any])?
+    let role = fields.get("role")?.require(Str)?
+    let content = text_field(fields, "content") ?? ""
+    if role == "system" {
+      instructions += [content]
+    } else if role == "user" {
+      items += [{role: "user", content: content}]
+    } else if role == "assistant" {
+      if !content.is_empty() { items += [{role: "assistant", content: content}] }
+      if let Ok(value) = fields.get("tool_calls") {
+        if let Ok(calls) = value.require(List[Any]) {
+          for entry in calls {
+            let call = entry.require(Map[Any])?
+            let function = call.get("function")?.require(Map[Any])?
+            items += [{type: "function_call", call_id: call.get("id")?.require(Str)?, name: function.get("name")?.require(Str)?, arguments: function.get("arguments")?.require(Str)?}]
+          }
+        }
+      }
+    } else if role == "tool" {
+      items += [{type: "function_call_output", call_id: fields.get("tool_call_id")?.require(Str)?, output: content}]
+    } else {
+      fail f"unsupported message role: {role}"
+    }
+  }
+  Ok({instructions: instructions.join("\n\n"), input: items})
+}
+
+proc responses_request(cmd: identity.Ask, messages: List[Any], tools: List[Any]) -> Result[Request, Error] {
+  let effort_name = identity.effort_name(cmd.effort)
+  fail "unsupported effort for the subscription route" if effort_name == "max"
+  let translated = responses_input(messages)?
+  let schemas = [responses_tool(tool)? for tool in tools]
+  var body: Map[Any] = {model: cmd.model, input: translated.input, store: false, stream: true, reasoning: {effort: effort_name}}
+  if !translated.instructions.is_empty() { body["instructions"] = translated.instructions }
+  if !schemas.is_empty() { body["tools"] = schemas }
+  let headers = [Header(name: "Content-Type", value: "application/json")]
+  Ok(Request(headers, json.encode(body)?))
+}
+
+proc broker_authorization() -> Result[Header, Error] {
+  guard let key = e"XFX_BROKER_KEY" else { fail "missing broker key" }
+  fail "missing broker key" if key.is_empty()
+  Ok(Header(name: "Authorization", value: f"Bearer {key}"))
+}
+
+proc failure_code(text: Str) -> Str {
+  if let Ok(decoded) = json.decode(text) {
+    if let Ok(fields) = decoded.require(Map[Any]) {
+      if let Ok(error) = fields.get("error") {
+        if let Ok(error_fields) = error.require(Map[Any]) {
+          if let Ok(code) = error_fields.get("code")?.require(Str) { return code }
+        }
+      }
+      if let Ok(code) = fields.get("code")?.require(Str) { return code }
+      if let Ok(detail) = fields.get("detail")?.require(Str) { return detail }
+    }
+  }
+  ""
+}
 
 ## Encode history using the selected protocol.
 export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_tools: List[Any] = []) -> Result[Request, Error] {
@@ -27,6 +115,7 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
     }
   }
   for extra in extra_tools { tools += [extra] }
+  return responses_request(cmd, messages, tools) when cmd.route == .Responses
   if cmd.route == .Gateway {
     let prompt = collect {
       for message in messages {
@@ -50,7 +139,10 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
 }
 
 ## Send one encoded provider submission with the serialized route and model identity.
-export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
+export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, responses: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
+  if responses {
+    return exchange_responses(url, timeout, model, outbound, cancel, deadline, global_cancel)
+  }
   for attempt in range(2) {
     match wire.watch(cancel, deadline, global_cancel) {
       Ok(_) => ()
@@ -69,4 +161,27 @@ export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: B
     return Ok(reply)
   }
   fail "retry limit"
+}
+
+proc exchange_responses(url: Str, timeout: Duration, model: Str, outbound: Request, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[wire.Reply, Error] {
+  fail "subscription route requires a loopback broker" unless rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1/responses$".matches(url)
+  let auth = broker_authorization()?
+  match wire.watch(cancel, deadline, global_cancel) {
+    Ok(_) => ()
+    Err(cause) => { return Err(cause) }
+  }
+  let headers = [@outbound.headers, auth]
+  let response = net.open({method: "POST", url: url, headers: headers, body: bytes.from_text(outbound.body), redirects: 0, timeout: timeout, max_body_bytes: 1048576})?
+  if response.status != 200 {
+    var detail = ""
+    if let Ok(bytes) = response.read(4096, timeout: 200ms) {
+      if let part = bytes { detail = part.utf8() ?? "" }
+    }
+    let code = failure_code(detail)
+    fail f"subscription route rejected ({response.status}): {code}" unless code.is_empty()
+    fail f"subscription route rejected ({response.status})"
+  }
+  let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
+  fail "expected event stream" unless types == ["text/event-stream"]
+  wire.receive_responses(response, model, cancel, deadline, global_cancel)
 }

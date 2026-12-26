@@ -45,7 +45,7 @@ export type ToolCall = {id: Str, name: Str, arguments: Str}
 ## One provider reply, as recorded by the reply boundary.
 export type ReplyCall = {id: Str, name: Str, arguments: Str}
 ## Provider reply fields with usage accounting, limit flags and provider identity.
-export type Reply = {text: Str, calls: List[ReplyCall], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null}
+export type Reply = {text: Str, calls: List[ReplyCall], inputs: Int, outputs: Int, accounted: Bool, limited: Bool, request_id: Str? = null, reasoning: Int? = null, cache_read: Int? = null, cache_write: Int? = null, model_observed: Str? = null, effort_observed: Str? = null}
 
 ## One tool result supplied to the tool boundary.
 export type ToolOutcome = {arguments: Map[Any], success: Bool, text: Str}
@@ -170,7 +170,7 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   unknown = optional_unknown(unknown, "cache_read_tokens", reply.cache_read)
   unknown = optional_unknown(unknown, "cache_write_tokens", reply.cache_write)
   unknown = optional_unknown(unknown, "model_observed", reply.model_observed)
-  unknown = [@unknown, "effort_observed"]
+  unknown = optional_unknown(unknown, "effort_observed", reply.effort_observed)
   var uncached = reply.inputs
   if let reads = reply.cache_read {
     fail "cache reads exceed prompt tokens" when reads > reply.inputs
@@ -181,7 +181,7 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
     model: config.model,
     model_observed: reply.model_observed,
     effort: config.effort,
-    effort_observed: null,
+    effort_observed: reply.effort_observed,
     purpose: "primary",
     turn_id: null,
     timestamp: null,
@@ -215,7 +215,7 @@ export proc decode(text: Str) -> Result[State, Error] {
 ## The canonical reply record a provider executor reports as Applied.
 export pure reply_record(reply: wire.Reply) -> Reply {
   let calls = [ReplyCall(id: call.id, name: call.function.name, arguments: call.function.arguments) for call in reply.calls]
-  Reply(text: reply.text, calls:, inputs: reply.inputs, outputs: reply.outputs, accounted: reply.accounted, limited: reply.limited, request_id: reply.request_id, reasoning: reply.reasoning, cache_read: reply.cache_read, cache_write: reply.cache_write, model_observed: reply.model_observed)
+  Reply(text: reply.text, calls:, inputs: reply.inputs, outputs: reply.outputs, accounted: reply.accounted, limited: reply.limited, request_id: reply.request_id, reasoning: reply.reasoning, cache_read: reply.cache_read, cache_write: reply.cache_write, model_observed: reply.model_observed, effort_observed: reply.effort_observed)
 }
 
 ## Record an explicit cancellation input before asking for the next action.
@@ -330,6 +330,7 @@ proc submit_effect(state: State) -> Result[Effect, Error] {
     retryable: state.step == 0,
     model: state.config.model,
     gateway: state.config.route == "gateway",
+    responses: state.config.route == "responses",
   }
   effect(state.config.session, f"submit:{state.step}", "provider.submit", .Once, payload)
 }

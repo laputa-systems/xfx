@@ -37,21 +37,23 @@ export proc run_submit(effect: step.Effect, cancel: Path?, deadline: Int?, globa
   let model = payload.get("model")?.require(Str)?
   let gateway_value = payload.get("gateway") ?? false
   let retryable_value = payload.get("retryable") ?? false
+  let responses_value = payload.get("responses") ?? false
   let is_gateway = gateway_value.require(Bool) ?? false
   let retry_value = retryable_value.require(Bool) ?? false
-  let reply = execute_request(url, timeout_ms, model, is_gateway, outbound, retry_value, cancel, deadline, global_cancel)?
+  let is_responses = responses_value.require(Bool) ?? false
+  let reply = execute_request(url, timeout_ms, model, is_gateway, is_responses, outbound, retry_value, cancel, deadline, global_cancel)?
   Ok(.Applied(step.reply_record(reply)))
 }
 
-proc execute_request(url: Str, timeout_ms: Int, model: Str, gateway: Bool, outbound: client.Request, retryable: Bool, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[wire.Reply, Error] {
+proc execute_request(url: Str, timeout_ms: Int, model: Str, gateway: Bool, responses: Bool, outbound: client.Request, retryable: Bool, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[wire.Reply, Error] {
   if cancel == null and deadline == null and global_cancel == null {
-    return client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, null, null, null)
+    return client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, null, null, null)
   }
   var outcome: Result[wire.Reply, Error] = Ok(wire.Reply(text: "", calls: [], inputs: 0, outputs: 0, accounted: false, limited: false))
   let work = [0, 1].to_queue()
   for result in work |> par-map(jobs: 2) { |index|
     if index == 0 {
-      client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, cancel, deadline, global_cancel)
+      client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, cancel, deadline, global_cancel)
     } else {
       await_cancel(cancel, deadline, global_cancel)
     }
