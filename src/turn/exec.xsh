@@ -94,10 +94,8 @@ export proc run_tool(effect: step.Effect, host: children.Host) -> Result[step.To
   let reason = payload.get("reason")?.require(Str) ?? ""
   let parsed = payload_map(payload)
   if kind == "read" {
-    guard decision == "allow" else {
-      return Ok(step.ToolOutcome(arguments: parsed, success: false, text: denied_text(name)))
-    }
-    let rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
+    let declared = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
+    let rules = if decision == "allow" { declared } else { permission.Scope(false, []) }
     let call = read.perform(call_id, name, arguments, rules)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
