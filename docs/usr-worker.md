@@ -251,3 +251,13 @@ Built with `dev/artifact.xsh` from `f19b5de` (FX-16 `xfx mcp call` bridge fix; t
 | linux-x64 | 10,620,960 | `ae1055e916c35ea1db2989692d2bbc09fb8a2e0b09a58d4d9ba082618228384a` |
 
 Built with `dev/artifact.xsh` from main `d88a92e` (`f19b5de` bridge fix, `56c34ce` hook events, `d88a92e` `additionalContext`). Relocated darwin archive under `env -i PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `fx`/`pi`/`codex` are not found. Proposed tag `release-d88a92e…`; publication is owner-gated.
+
+## Artifacts at `39e4096` (crypto migration + common XSH pin `7ba9a9736`; supersedes `d88a92e`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,090,484 | `54bdf63a2e513c2f847726f8ce155c79c464d55f7fdcde8b09b462907a5cdce2` |
+| linux-arm64 | 8,812,800 | `9b7c3ba44583ef05a5b8f9d36f257659a13680c5bffd22ecf9a4f4ad860b1e0f` |
+| linux-x64 | 10,378,084 | `0ea12fe528125318c14b8d39928261a45132de3581cdcc8fe1c22f9c28e525e7` |
+
+Built with `dev/artifact.xsh` from main `39e4096` with the XSH runtime `release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd` (`7ba9a9736` carries the Graviola crypto wrappers from #1705 and the macOS prepared-cache changes). Relocated darwin archive under `env -i PATH=<empty stub dir>`: `xfx --version` prints `0.0.21`, `xfx status --json` runs with no `fx`/`pi`/`codex` on PATH. The archives are smaller than the `d88a92e` set because `src/subscription/rs256.xsh` dropped its pure-XSH big-integer code (355 → 118 lines). Release tag publication stays owner-gated.
