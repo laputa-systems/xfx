@@ -261,3 +261,13 @@ Built with `dev/artifact.xsh` from main `d88a92e` (`f19b5de` bridge fix, `56c34c
 | linux-x64 | 10,378,084 | `0ea12fe528125318c14b8d39928261a45132de3581cdcc8fe1c22f9c28e525e7` |
 
 Built with `dev/artifact.xsh` from main `39e4096` with the XSH runtime `release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd` (`7ba9a9736` carries the Graviola crypto wrappers from #1705 and the macOS prepared-cache changes). Relocated darwin archive under `env -i PATH=<empty stub dir>`: `xfx --version` prints `0.0.21`, `xfx status --json` runs with no `fx`/`pi`/`codex` on PATH. The archives are smaller than the `d88a92e` set because `src/subscription/rs256.xsh` dropped its pure-XSH big-integer code (355 → 118 lines). Release tag publication stays owner-gated.
+
+## Artifacts at `c165696` (common XSH pin `12ec751eb`; supersedes `39e4096`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,094,752 | `53ac0854bb974760fba9e972de06261fbe64e9d1189221379da52c23bf832b68` |
+| linux-arm64 | 8,815,464 | `544c325e5a14fac3260ed69eb345877f0af00404d70190ef75040f0f27dafd4e` |
+| linux-x64 | 10,382,048 | `4f0e7af86f939b9280b93212ac6f60ef92471abf5085f3c527c1e078de92cbaa` |
+
+Built with `dev/artifact.xsh` from main `c165696` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` (contains #1736 dense all-null optional-list fix, #1734 set-associative accepted cache, #1735, #1731, and the #1705/#1706/#1707 crypto wrapper ancestors). The archives carry 702f780 (ACP profile-home context composition, CX-02), 94647cf (PI-05 `subagent` tool), a70232d (PI-12 Stop-hook `usage` + goal mapping), 73ff183 (xd driver fixture `step.config_of`) and c165696 (pin bump). Relocated darwin archive under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `xfx status --json` works with no `XSH_MODULE_PATH`. Archives are rebuilt per target from the same tree; xz block layout can differ between builds, so take the sizes and SHA-256 above as the pinned set.
