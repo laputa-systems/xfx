@@ -33,6 +33,18 @@ Captured from the public Sign in with ChatGPT documentation for OSS/local-hosted
 - Broker (`xfx subscription broker`): per-launch loopback-only HTTP proxy, ephemeral `127.0.0.1` port, dies with the launch, no durable conversation history. It authenticates every request with a per-launch random broker key (`--key-file` path or startup line chosen with usr; key never printed by the worker), attaches the OpenAI access token only on the upstream hop, permits only `POST /v1/responses` and `GET /v1/models`, refreshes when needed, and returns upstream failures as status plus error code and request id.
 - Worker: usr launches `xfx acp` (or CLI) with a profile whose subscription provider entry is `{protocol: "openai-responses", base_url: "http://127.0.0.1:<port>/v1", auth: {type: "broker"}}` and environment `XFX_BROKER_KEY` (usr sets it). XFX sends the key only as the `Authorization: Bearer` header to the loopback broker; it never logs, prints, persists or includes it in transcripts, checkpoints, XD stores, receipts, telemetry or tool scope. Non-loopback base URLs and a missing key are refused. `XFX_BROKER_KEY` is accepted by usr as the env var name.
 
+### Residual boundary: the credential store on disk
+
+The keyless worker boundary covers the environment, the broker key, session logs and observation output. It does not
+make `$XFX_STATE_HOME/subscription/credentials.json` unreadable to a process that runs as the same Unix user without a
+filesystem sandbox: usr's supervisor unlinks the per-launch `XFX_BROKER_KEY` before the worker starts, but a
+deliberately hostile shell tool could still read the credential file under `$HOME/.local/state/xfx` (mode 0600 does
+not separate one user from itself). XFX cannot close that from inside the XSH process; it needs the OS boundary:
+run the worker (and its shell tool) under `sbx` on macOS or as a distinct low-privileged user on Linux, and give the
+broker its own `XFX_STATE_HOME` that the worker cannot reach (Boss's `[workers] sandbox` and
+`sandbox-boundary.md` are the same boundary for Boss's workers). Until then the credential file is flagged in usr's
+CG-03 note as readable by a same-uid worker.
+
 ## Implemented in this slice
 
 - Route `responses`: provider name `subscription` maps to it (`identity.route_of("subscription")`); settings must declare `protocol: "openai-responses"`, `auth: {type: "broker"}` and a loopback `base_url` `http://127.0.0.1:<port>/v1`.
