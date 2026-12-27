@@ -396,8 +396,8 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
   let deadline = now + cfg.deadline_ms * 1000000
   let timeout = time.millis(cfg.deadline_ms)
   let rules = permission.decode(cfg.permission.get("read") ?? "deny")
-  let system = context.profile_context(fp"{info.cwd}", cfg.home) ?? { |cause|
-    eprint f"xfx acp: profile context unavailable ({truncate_text(cause.message)})"
+  let system = context.profile_context(fp"{info.cwd}", cfg.home) ?? {
+    eprint f"xfx acp: profile context unavailable ({truncate_text(.message)})"
     ""
   }
   let ask: identity.Ask = {
