@@ -278,6 +278,7 @@ pure permission_key(kind: Str, name: Str) -> Str {
   return "edit" when kind == "edit"
   return "shell" when kind == "shell"
   return "toolbox" when kind == "toolbox"
+  return "subagent" when kind == "subagent"
   name
 }
 
@@ -293,6 +294,7 @@ pure tool_class(config: Config, name: Str) -> Str {
   return "edit" when (name == "write_file" or name == "edit_file") and name in config.tools
   return "shell" when name == "shell" and name in config.tools
   return "toolbox" when name == "toolbox" and name in config.tools
+  return "subagent" when name == "subagent" and name in config.tools
   return "mcp" when name in mcp_names(config.extra_tools)
   "unknown"
 }
@@ -302,7 +304,7 @@ pure permission_fields(kind: Str, parsed: ParsedArgs) -> Map[Any] {
     if let candidate = read_candidate(parsed.map) { return {path: candidate} }
     return {}
   }
-  if kind == "shell" or kind == "toolbox" {
+  if kind == "shell" or kind == "toolbox" or kind == "subagent" {
     return parsed.map when parsed.valid_json and parsed.is_object
     return {}
   }

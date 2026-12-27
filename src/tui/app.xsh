@@ -99,6 +99,7 @@ proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, syste
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms, timeout_ms: cfg.deadline_ms,
     rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:, tools: cfg.tools, auth_path: cfg.auth_path,
+    subagent: cfg.subagent,
   ))
 }
 

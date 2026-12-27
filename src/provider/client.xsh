@@ -1,4 +1,5 @@
 ##! Loopback transports and route-specific request framing.
+use composition.subagent as subagent
 use composition.toolbox
 use config.identity
 use config.secrets as secrets
@@ -126,6 +127,8 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
       tools += [shell.schema()]
     } else if name == "toolbox" {
       tools += [toolbox.schema()]
+    } else if name == "subagent" {
+      tools += [subagent.schema()]
     }
   }
   for extra in extra_tools { tools += [extra] }

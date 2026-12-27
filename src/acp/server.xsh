@@ -421,6 +421,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     system: system,
     tools: cfg.tools,
     auth_path: cfg.auth_path,
+    subagent: cfg.subagent,
   }
   let hooks = hooks.project_hooks()
   let outcome = match runtime.session_turn(ask, hooks, info.servers, control, deadline) {

@@ -60,7 +60,11 @@ export type Ask = {
   system: Str,
   tools: List[Str],
   auth_path: Str? = null,
+  subagent: Subagent? = null,
 }
+
+## Pinned child model and effort with step and time budget for the subagent tool.
+export type Subagent = {model: Str, effort: Effort, steps: Int, timeout_ms: Int}
 
 ## Validated ACP server settings.
 export type AcpConfig = {
@@ -77,6 +81,7 @@ export type AcpConfig = {
   mcp_limit: Int,
   tools: List[Str],
   auth_path: Str? = null,
+  subagent: Subagent? = null,
 }
 
 type Auth = {type: Str, path: Str? = null}
@@ -266,7 +271,7 @@ proc mcp_limit_of(raw: Map[Any]) -> Result[Int, Error] {
 }
 
 proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
-  let known = ["read_file", "write_file", "edit_file", "shell", "toolbox"]
+  let known = ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
   return Ok(["read_file"]) when "tools" not in raw
   let value = raw.get("tools") ?? null
   var items: List[Any] = []
@@ -333,6 +338,41 @@ proc approval(model: Str, effort: Effort, route: Route, credential_file: Bool) -
   let pinned = route == Router or (route == Gateway and credential_file)
   return Err(InputError.Invalid("unapproved --model or --effort")) when pinned and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
   Ok(())
+}
+
+proc subagent_of(raw: Map[Any], parent_model: Str, parent_effort: Effort, route: Route, credential_file: Bool) -> Result[Subagent, Error] {
+  var model = parent_model
+  var effort = parent_effort
+  var steps = 8
+  var timeout_ms = 600000
+  if "subagent" in raw {
+    guard let fields = (raw.get("subagent") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid subagent settings")) }
+    for {key, value} in fields {
+      let _ = value
+      return Err(InputError.Invalid("unknown subagent setting")) unless key in ["model", "effort", "max_steps", "timeout_seconds"]
+    }
+    if "model" in fields {
+      guard let text = (fields.get("model") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent model")) }
+      return Err(InputError.Invalid("empty subagent model")) if text.trim().is_empty()
+      model = text.trim()
+    }
+    if "effort" in fields {
+      guard let text = (fields.get("effort") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent effort")) }
+      effort = effort_of(text)?
+    }
+    if "max_steps" in fields {
+      guard let value = (fields.get("max_steps") ?? null).require(Int) else { return Err(InputError.Invalid("invalid subagent max_steps")) }
+      return Err(InputError.Invalid("invalid subagent max_steps")) unless value >= 1 and value <= 200
+      steps = value
+    }
+    if "timeout_seconds" in fields {
+      guard let value = (fields.get("timeout_seconds") ?? null).require(Int) else { return Err(InputError.Invalid("invalid subagent timeout_seconds")) }
+      return Err(InputError.Invalid("invalid subagent timeout_seconds")) unless value >= 1 and value <= 3600
+      timeout_ms = value * 1000
+    }
+  }
+  approval(model, effort, route, credential_file)?
+  Ok(Subagent(model:, effort:, steps:, timeout_ms:))
 }
 
 ## Reject unknown options, ambiguous selection and any credential-bearing configuration.
@@ -411,7 +451,8 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
   let tools = tools_of(raw)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path))
+  let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
+  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
@@ -482,7 +523,8 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if "--log-file" in values { log_file = values["--log-file"] }
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:, auth_path: target.auth_path))
+  let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:, auth_path: target.auth_path, subagent: subagent))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.
