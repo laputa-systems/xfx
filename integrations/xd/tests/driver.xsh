@@ -231,7 +231,7 @@ proc read_shell_input(port: Int, work: Path, home: Path) -> Result[xd_driver.Tur
   let policy: Map[Any] = {read: "allow", shell: "allow", "*": "deny"}
   let ask = make_ask(port, f"{work}", home, policy, ["read_file", "shell"], 4, "read and run")?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   Ok(xd_driver.turn_input(SESSION, "read and run", home, config)?)
 }
@@ -240,7 +240,7 @@ proc read_ask_input(port: Int, work: Path, home: Path, prompt: Str) -> Result[xd
   let policy: Map[Any] = {read: "ask", "*": "deny"}
   let ask = make_ask(port, f"{work}", home, policy, ["read_file"], 4, prompt)?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   Ok(xd_driver.turn_input(SESSION, prompt, home, config)?)
 }
@@ -249,7 +249,7 @@ proc shell_ask_input(port: Int, work: Path, home: Path, prompt: Str) -> Result[x
   let policy: Map[Any] = {shell: "ask", "*": "deny"}
   let ask = make_ask(port, f"{work}", home, policy, ["shell"], 4, prompt)?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   Ok(xd_driver.turn_input(SESSION, prompt, home, config)?)
 }
@@ -262,7 +262,7 @@ proc marked_input(port: Int, work: Path, home: Path) -> Result[xd_driver.TurnInp
     prompt: PROMPT_MARKER, mode: identity.Acp, resume: SESSION, save: false, steps: 4, timeout: 10s, timeout_ms: 10000,
     rules:, policy:, workspace: f"{work}", mcp_limit: 8, system: SYSTEM_MARKER, tools: ["read_file"])
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), SYSTEM_MARKER)?
   children.close(host)
   Ok(xd_driver.turn_input(SESSION, PROMPT_MARKER, home, config)?)
 }
@@ -271,7 +271,7 @@ proc multi_input(port: Int, work: Path, home: Path) -> Result[xd_driver.TurnInpu
   let policy: Map[Any] = {read: "allow", edit: "allow", shell: "deny", "*": "deny"}
   let ask = make_ask(port, f"{work}", home, policy, ["read_file", "write_file", "shell"], 4, "multi turn")?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   Ok(xd_driver.turn_input(SESSION, "multi turn", home, config)?)
 }
@@ -415,7 +415,7 @@ proc scenario_parity(port: Int, dir: Path, work: Path) -> Result[Str, Error] {
   home_j.mkdir()
   let ask = make_ask(port, f"{work}", home_j, policy, ["read_file"], 4, "read note")?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   let control = dir / "control"
   control.mkdir()
@@ -664,7 +664,7 @@ proc scenario_parity_multi(port: Int, dir: Path, work: Path) -> Result[Str, Erro
   let policy: Map[Any] = {read: "allow", edit: "allow", shell: "deny", "*": "deny"}
   let ask = make_ask(port, f"{work}", home_j, policy, ["read_file", "write_file", "shell"], 4, "multi turn")?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   let control = dir / "control"
   control.mkdir()
@@ -939,7 +939,7 @@ proc scenario_limit(port: Int, dir: Path, work: Path, steps: Int, expected_stop:
   home_j.mkdir()
   let ask = make_ask(port, f"{work}", home_j, policy, ["read_file"], steps, prompt)?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   let control = dir / "control"
   control.mkdir()
@@ -1037,7 +1037,7 @@ proc scenario_parity_permission(port: Int, dir: Path, work: Path) -> Result[Str,
   home_j.mkdir()
   let ask = make_ask(port, f"{work}", home_j, policy, ["read_file"], 4, prompt)?
   let host = children.prepare([], 8)?
-  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host))?
+  let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), "")?
   children.close(host)
   let control = dir / "control"
   control.mkdir()
