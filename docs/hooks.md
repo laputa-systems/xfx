@@ -58,7 +58,7 @@ against `tool_name` as for `PreToolUse`; the other events have no tool, so only 
 | `SessionStart` | once at the start of a turn (`source: "startup"`) | `source` | ignored (side effects only) | `[SessionStart hook: ...]` as a leading user message |
 | `UserPromptSubmit` | after the prompt is accepted, before the first provider request | `prompt` | stops the turn with `a UserPromptSubmit hook blocked the prompt: <reason>` | `[UserPromptSubmit hook: ...]` as a user message before the first request |
 | `PostToolUse` | after a tool call returns, before the model sees the result | `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (`{text, success}`) | appends `[PostToolUse hook: <reason>]` to the tool result text the model reads | same appended text |
-| `Stop` | when the model ends the turn (not on refusal, cancellation or limits) | `stop_hook_active`, `last_assistant_message` | blocks stopping: `[Stop hook: <reason>]` is added as a user message and the turn makes another provider request within the step budget; `stop_hook_active` is true on that next Stop | same continue behavior |
+| `Stop` | when the model ends the turn (not on refusal, cancellation or limits) | `stop_hook_active`, `last_assistant_message`, `usage` (`{input_tokens, output_tokens, total_tokens}` for the turn so far) | blocks stopping: `[Stop hook: <reason>]` is added as a user message and the turn makes another provider request within the step budget; `stop_hook_active` is true on that next Stop | same continue behavior |
 
 Common fields on every event: `session_id`, `transcript_path` (null), `cwd`, `permission_mode` (`auto`),
 `hook_event_name` (the event name), `fx_surface` (`ask`/`acp`/`interactive`). Exit 2 blocks (the first stderr line is
@@ -68,3 +68,25 @@ usr-hook handlers emit). Plain stdout text adds context for `SessionStart` and `
 other JSON or other exit codes proceed unless `on_failure` is `block` (then the first stderr line is the reason).
 `hookSpecificOutput.permissionDecision` is read for `PreToolUse` only. `updatedPrompt` and `updatedToolOutput` are not
 applied yet (ignored); `SessionStart` never blocks a turn.
+
+## Goal mode without a native goal tool (Pi `pi-goal` mapping)
+
+Pi's goal mode (`create_goal`, `get_goal`, `update_goal` tools plus a `/goal` command and automatic continuation) has no
+built-in XFX equivalent. Its behavior can be provided by a caller-owned goal state file, scoped MCP tools (`mcp.json`)
+and a `Stop` hook:
+
+- **Tools.** A small stdio MCP server (or hook) in the profile's `mcp.json` exposes `create_goal(objective,
+  tokenBudget?)`, `get_goal()` and `update_goal(status: "complete")`, storing one goal record per session under
+  `<FX_HOME>`: `objective`, `status` (`active`/`paused`/`complete`/`budget_limited`), `token_budget`, `tokens_used`,
+  `accounted_total` (the last Stop `usage.total_tokens` the hook already counted).
+- **Continuation (`Stop` hook).** On every `Stop` event the hook reads the session's goal record. While the goal is
+  `active`: it adds the turn's token delta — `usage` is cumulative for the whole turn (including earlier Stop-hook
+  re-asks), so `delta = usage.total_tokens - accounted_total`, update `tokens_used` and `accounted_total` — and, if the
+  budget is not exhausted, prints `{"decision":"block","reason":"Continue pursuing the goal: <objective>. …"}`. XFX
+  then appends `[Stop hook: <reason>]` as a user message and asks the model again within the step budget
+  (`max_agent_steps`). When the budget is exhausted the hook marks the goal `budget_limited` and exits 0 without
+  blocking, so the turn ends. `stop_hook_active` is true from the second Stop on.
+- **Pause/resume/clear.** Owner-side commands edit the record (`status: "paused"|"active"`, or remove it); the next
+  Stop event sees the change.
+- **Limits.** Continuation stays inside one turn's `max_agent_steps`; a fresh turn continues again from the record.
+  The goal record is the caller's state, not part of the XFX session log or `xfx observe` output.

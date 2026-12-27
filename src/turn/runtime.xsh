@@ -348,6 +348,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
         if outcome.stop == .EndTurn {
           let stop = hook_event(cmd, workspace, id, "Stop", {
             stop_hook_active: stop_blocked, last_assistant_message: outcome.text,
+            usage: {input_tokens: outcome.inputs, output_tokens: outcome.outputs, total_tokens: outcome.inputs + outcome.outputs},
           })
           let stop_reason = if stop.block != "" { stop.block } else { stop.context }
           if stop_reason != "" {

@@ -290,3 +290,77 @@ test later_hook_events_parse_run_and_block {
     assert hooks.verdict(home, f"{workspace}", "ask", "s1", "shell", {command: "x"}, "c1") == "proceed"
   }
 }
+
+test stop_hook_receives_turn_usage_and_continues_once {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir dir {
+    cd (dir) {
+      let work = dir / "work"
+      work.mkdir()
+      let home = dir / "home"
+      home.mkdir()
+      let fx_home = home / ".fx"
+      fx_home.mkdir()
+      let trace = dir / "stop-trace.jsonl"
+      let stop_script = dir / "stop.sh"
+      stop_script.write("#!/bin/sh\nbody=$(cat)\nprintf '%s\\n' \"$body\" >> \"$TRACE\"\nlines=$(wc -l < \"$TRACE\")\nif [ \"$lines\" -eq 1 ]; then printf '%s' '{\"decision\":\"block\",\"reason\":\"continue with the goal: check tests\"}'; fi\nexit 0\n", mode: 0o700)
+      let stop_hooks = [{hooks: [{type: "command", command: f"TRACE='{trace}' '{stop_script}'", timeout: 5}]}]
+      (fx_home / "hooks.json").write(json.encode({hooks: {Stop: stop_hooks}})?, mode: 0o600)
+      assert hooks.approve(fx_home, "profile", f"{work}")?
+      let listener = net.listen("127.0.0.1", 0)?
+      let settings = {permission: {"*": "deny", read: "allow"}, tools: ["read_file"], provider: "omlx", models: {omlx: "local-model"}, providers: {omlx: {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}}}}
+      (fx_home / "settings.json").write(json.encode(settings)?)
+      let first = sse([
+        {id: "c1", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "first answer"}, finish_reason: null}]},
+        {id: "c1", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+        {id: "c1", model: "local-model", choices: [], usage: {prompt_tokens: 12, completion_tokens: 3, total_tokens: 15}},
+      ])
+      let second = sse([
+        {id: "c2", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "final answer"}, finish_reason: null}]},
+        {id: "c2", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+        {id: "c2", model: "local-model", choices: [], usage: {prompt_tokens: 20, completion_tokens: 5, total_tokens: 25}},
+      ])
+      let jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let bodies = collect {
+            for payload in [first, second] {
+              let conn = listener.accept(timeout: 25s)?
+              let body = read_body(conn)?
+              let _ = conn.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"))
+              let _ = conn.send(bytes.from_text(payload))
+              let _ = conn.close()
+              yield body
+            }
+          }
+          json.encode({bodies})?
+        } else {
+          let command = f"cd '{work}' && env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{xsh}' '{root}/src/main.xsh' ask --provider omlx --model local-model --effort low --no-save --json -- 'do it'"
+          let result = run.capture --text --timeout=90s sh -c $command
+          let finished = result?
+          assert finished.status.ok, finished.stderr
+          finished.stdout
+        }
+      }
+      let _ = listener.close()
+      let receipt = json.decode(jobs[1])?.require(Map[Any])?
+      assert receipt.get("output")? == "final answer"
+      let upstream = json.decode(jobs[0])?.require(Map[Any])?
+      let bodies = upstream.get("bodies")?.require(List[Any])?
+      assert bodies.len() == 2
+      assert "[Stop hook: continue with the goal: check tests]" in bodies[1].require(Str)?
+      let lines = (trace.read_text() ?? "").trim().lines()
+      assert lines.len() == 2, f"stop hooks ran {lines.len()} times"
+      let first_input = json.decode(lines[0])?.require(Map[Any])?
+      assert first_input.get("hook_event_name")? == "Stop"
+      assert first_input.get("stop_hook_active")? == false
+      let first_usage = first_input.get("usage")?.require(Map[Any])?
+      assert first_usage.get("input_tokens")? == 12 and first_usage.get("output_tokens")? == 3 and first_usage.get("total_tokens")? == 15
+      let second_input = json.decode(lines[1])?.require(Map[Any])?
+      assert second_input.get("stop_hook_active")? == true
+      let second_usage = second_input.get("usage")?.require(Map[Any])?
+      assert second_usage.get("input_tokens")? == 32 and second_usage.get("output_tokens")? == 8 and second_usage.get("total_tokens")? == 40
+    }
+  }
+}
