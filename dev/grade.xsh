@@ -40,7 +40,7 @@ cli main(tree: Path, head: Str, focus: Str) {
   } else {
     fail f"unsupported host for grading: {uname.sysname} {uname.machine}"
   }
-  let runtime_path = fp"{root}/.work/tmp/xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-{target}".resolve()?
+  let runtime_path = fp"{root}/.work/tmp/xsh-release-12ec751eb459b63b7dc98f3336f4f07507a530ba-{target}".resolve()?
   let immutable = hash.sha256(runtime_path)?.hex()
   let runtime_name = runtime_path.name()
   var runtime_sha = ""
