@@ -22,7 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-XSH = os.path.join(ROOT, ".work/tmp/xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-apple-darwin")
+XSH = os.path.join(ROOT, ".work/tmp/xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-aarch64-apple-darwin")
 FX = os.path.expanduser("~/.local/bin/fx")
 MODULES = os.path.join(ROOT, ".work/tmp/x3-modules-cache/buildlib-xsh/buildlib-5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb")
 

@@ -53,6 +53,7 @@ Then the applications shrink:
 
 ## Sequencing
 
-- The XSH addition is a new runtime capability (module functions, SPEC, tests with Graviola vectors) and ships in a new XSH release. XFX pins `52c07fac` for the frozen X4/X6 qualification, so the pin bump and the Boss/XFX deletions wait for that release and a re-qualification; performance work on it is not a goal (the pure-XSH code is correct today and covered by vectors).
-- No Boss architectural change is needed before then. The boundary work (approval and credential separation, `tests/boundary.xsh`) is independent of this audit.
-- Until the XSH functions land, the two files (`boss/p256.xsh`, `boss/gcm.xsh`, `src/subscription/rs256.xsh`) are the only application crypto in the fleet, listed here so no third copy starts.
+- The XSH addition is a runtime capability (Graviola-backed `crypto` functions: `p256_*`, `aes128_gcm_*`, `hkdf_sha256_*`, `rsa_verify_pkcs1_sha256`) and shipped in XSH PR #1705. The migration followed: Boss `boss/p256.xsh` and `boss/gcm.xsh` now wrap `crypto.p256_public`/`p256_ecdsa_sign`/`p256_ecdsa_verify`/`p256_ecdh`, `crypto.aes128_gcm_seal`/`open` and `crypto.hkdf_sha256_extract`/`expand` and keep only DER encoding, low-S normalization and RFC 8291 framing; XFX `src/subscription/rs256.xsh` keeps JWKS parsing, key selection and the PKCS#1 RSA public-key DER build while verifying through `crypto.rsa_verify_pkcs1_sha256`. Both deleted their big-integer / block-cipher code.
+- The common XSH pin was bumped to the release carrying #1705 (see [roadmap](roadmap.md)). The X4/X6 closing sets stay recorded at their frozen tree `1027a7a`; the new pin is qualified separately.
+- No Boss architectural change was needed. The boundary work (approval and credential separation, `tests/boundary.xsh`; OS sandbox, `tests/sandbox.xsh`) is independent of this audit.
+- The published vectors in `tests/push.xsh` (RFC 6979, RFC 5903, NIST GCM, RFC 8291) and `tests/subscription-auth.xsh` stay as the regression suite over the wrappers.

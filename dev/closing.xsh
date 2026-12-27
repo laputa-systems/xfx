@@ -100,7 +100,7 @@ cli main(milestone: Str, tree: Path, head: Str, focus: Str, mode: Str) {
   } else {
     fail f"unsupported host for closing set: {uname.sysname} {uname.machine}"
   }
-  let runtime_path = fp"{root}/.work/tmp/xsh-release-52c07face589edfd1638557c3671e714f11185bc-{target}".resolve()?
+  let runtime_path = fp"{root}/.work/tmp/xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-{target}".resolve()?
   let module_script = here / "modules.xsh"
   let builder = run.text --timeout=120s $runtime_path $module_script -- $tree $archive $runtime_path $cache
   let modules = fp"{builder.trim()}"

@@ -336,7 +336,7 @@ function diskFull() {
   mkdirSync(profile)
   chmodSync(profile,0o777)
   configure("omlx",model,"deny","http://127.0.0.1:1/v1","none",profile)
-  const linux = join(text(process.env.TMPDIR),"xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-linux-musl")
+  const linux = join(text(process.env.TMPDIR),"xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-aarch64-linux-musl")
   assert.equal(createHash("sha256").update(readFileSync(linux)).digest("hex"),"f7e933e228237c5c8c472cb55653560a4ee592ac7de20c128001cd17c18005f6")
   const moduleTree = realpathSync(modules)
   const result = spawnSync("docker",["--context","ctrs","run","--rm","--network","none","--read-only","--user","65534:65534",

@@ -29,7 +29,7 @@ Pins: XFX `main` `a64cc959481cc648df865717b2847699ba67d21cf` (branch `feat/xd-dr
 
 ## Run
 
-XFX and xd share the common XSH pin `52c07face589edfd1638557c3671e714f11185bc` (it carries `unix.listen_stream`/`unix.accept_stream` for xd `gate.xsh` and the verifier fix `52c07fac`), so the fixture runs under the xfx-pinned pair with no fixture-only runtime difference. `xsht check src tests dev bootstrap dev` and `lint` exit 0; `xsh integrations/xd/tests/driver.xsh` prints the 28 `D4 ... ok` lines below.
+XFX pins `7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd` (it carries `unix.listen_stream`/`unix.accept_stream` for xd `gate.xsh` and the verifier fix `52c07fac`); xd still pins `52c07face589edfd1638557c3671e714f11185bc`, and the fixture runs under the xfx-pinned pair with no fixture-only runtime difference. `xsht check src tests dev bootstrap dev` and `lint` exit 0; `xsh integrations/xd/tests/driver.xsh` prints the 28 `D4 ... ok` lines below.
 
 Clean-clone reproduction (verified on macOS arm64; digests are pinned in `sources.lock.json` and `bootstrap/buildlib-tasks.lock`; pick the host `target`):
 
@@ -38,9 +38,9 @@ cd <xfx checkout>
 XD=${XD:-$HOME/repos/laputa-systems/xd}   # xd checkout at eafe3ac
 export PATH="$(cd "$XD" && dev/acquire):$PATH"
 target=aarch64-apple-darwin                # or aarch64-linux-musl, x86_64-linux-musl
-release=xsh-release-52c07face589edfd1638557c3671e714f11185bc-$target
+release=xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-$target
 mkdir -p .work/tmp
-curl -fL -o ".work/tmp/$release" "https://github.com/laputa-systems/xsh/releases/download/release-52c07face589edfd1638557c3671e714f11185bc/$release"
+curl -fL -o ".work/tmp/$release" "https://github.com/laputa-systems/xsh/releases/download/release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd/$release"
 chmod +x ".work/tmp/$release"
 TMPDIR="$PWD/.work/tmp" ".work/tmp/$release" dev/modules.xsh -- "$PWD" "$PWD/conformance/x3/xmcp-modules.zip" "$PWD/.work/tmp/$release" "$PWD/.work/tmp/x3-modules-cache"
 MOD="$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb"

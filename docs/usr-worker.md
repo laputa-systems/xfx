@@ -147,7 +147,7 @@ pinned XSH runtime and the pinned XMCP module closure:
 XSH_MODULE_PATH="$PWD/.work/tmp/x3-modules-cache/..." \
 TMPDIR="$PWD/.work/tmp" \
   .work/tmp/xsh/target/debug/xsh dev/artifact.xsh -- "$PWD" darwin-arm64 \
-  .work/tmp/xsh-release-52c07face589edfd1638557c3671e714f11185bc-aarch64-apple-darwin \
+  .work/tmp/xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-aarch64-apple-darwin \
   out/xfx-darwin-arm64.tar.xz
 ```
 
