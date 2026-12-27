@@ -8,7 +8,7 @@
 | `hooks.json` | FX-compatible hooks (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `Stop`): profile and workspace layers | no (profile layer needs only an approved hash) |
 | `hooks-trust.json` | folder trust list and approved hook file hashes | n/a (must be mode 0600) |
 | `mcp.json` | profile MCP servers | no |
-| `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt | no (labeled trusted) |
+| `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt (ACP profile home; TUI uses `$HOME`) | no (labeled trusted) |
 
 `xfx status --json` reports the loaded servers (`mcp_servers`), `mcp_awaits_trust`, `hooks_approved` and `trusted` without making a model call or network request (see [status-doctor.md](status-doctor.md)).
 
@@ -48,4 +48,4 @@ Mode 0600 (group- or other-writable, linked or malformed files are refused). It 
 
 ## `.agents/instructions`
 
-XFX reads `AGENTS.md` in each trusted home root: `<FX_HOME>/.agents/instructions/AGENTS.md` and `<FX_HOME>/.fx/AGENTS.md` (bounded to 64 KiB each). Other file names in those directories are not read. `AGENTS.md` files from the workspace ancestors are added as untrusted guidance. Nothing in these files is persisted into the session log.
+`acp` composes the context for every prompt from the profile home (`<FX_HOME>`, or `<FX_HOME>/profiles/<name>` with `--profile NAME`): `AGENTS.md` in `<profile home>/.agents/instructions/AGENTS.md` and `<profile home>/.fx/AGENTS.md` (bounded to 64 KiB each), workspace `AGENTS.md` files (untrusted guidance), and the skill list from `<profile home>/.agents/skills` plus workspace `.agents/skills`/`.fx/skills`, with explicit-only skill bodies left out. The composed text is the request's system message; when the roots give nothing, the request carries no system message. `tui` composes the same blocks from `$HOME` instead. Other file names in those directories are not read. Nothing in these files is persisted into the session log.

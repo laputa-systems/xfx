@@ -3,6 +3,7 @@
 use acp.hooks
 use acp.protocol
 use bytes
+use composition.context
 use config.identity
 use fs
 use io
@@ -395,6 +396,10 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
   let deadline = now + cfg.deadline_ms * 1000000
   let timeout = time.millis(cfg.deadline_ms)
   let rules = permission.decode(cfg.permission.get("read") ?? "deny")
+  let system = context.profile_context(fp"{info.cwd}", cfg.home) ?? { |cause|
+    eprint f"xfx acp: profile context unavailable ({truncate_text(cause.message)})"
+    ""
+  }
   let ask: identity.Ask = {
     home: cfg.home,
     provider: cfg.provider,
@@ -413,7 +418,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     policy: cfg.permission,
     workspace: info.cwd,
     mcp_limit: cfg.mcp_limit,
-    system: "",
+    system: system,
     tools: cfg.tools,
     auth_path: cfg.auth_path,
   }
