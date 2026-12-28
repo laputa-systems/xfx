@@ -295,3 +295,13 @@ Built with `dev/artifact.xsh` from main `6e86745` with the XSH runtime `release-
 | linux-x64 | 10,383,044 | `2ba908bbdfda942ec12e82781e5f516496a0ab2389301a1ee3addeed82136c1b` |
 
 Built with `dev/artifact.xsh` from main `4b47241` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`. Source changes over the `6e86745` archives: `4b47241` (`xfx tui --resume <id>` continues a committed session in the same workspace; `store.committed` sums committed usage; `tui --help` lists `--resume`); the other commits above `6e86745` are docs/tests only (`b24a4f3` TUI qualification, `8d30f00`/`a938e97` Linux runner). Relocated darwin archive under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx tui --help` prints usage, bundled `modules/mcp/client.xsh` matches the lock row. The table is the exact file set in `out/`: xz block layout varies between builds of the same tree (a first build of the two Linux targets gave 8,816,460 `6c9b8c71…` and 10,383,152 `c21d8ba6…`), so pin these digests, not rebuilds.
+
+## Artifacts at `695c8c0` (src `e4a465b`: TUI compaction + session navigation + live-qual lane + Linux x64 runner; on the `12ec751eb` runtime; supersedes `4b47241`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,100,588 | `2dfe600090e8662777723d1b731fbe4ae72b437685e1d2b108bb5c881eb46586` |
+| linux-arm64 | 8,821,428 | `e11e1f814e00b703177c0c7f67793030935126cefa4d00437d57250c58b35cbd` |
+| linux-x64 | 10,387,976 | `2d20df323f537fde3e6c4884c510bef4050e9c2c4a047caa9aa1217d9892114b` |
+
+Built with `dev/artifact.xsh` from main `695c8c0` (src tree `e4a465b`) with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`. The files in `out/` are this set (the earlier `4b47241`/`6dc10ba` files were replaced). Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands: /sessions lists committed sessions in this workspace; /resume <number|id> switches; /new starts a fresh session.` and `--resume ID`. As before, xz block layout differs between rebuilds of the same tree, so pin these exact digests and files.
