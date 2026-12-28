@@ -27,6 +27,8 @@ Reproduce at the graded commit (later docs-only commits leave the evaluator/corp
 git checkout 05c982b0664bf31ec6f41a42eca6ef772def7573 && dev/linux/run-grade-linux.sh
 ```
 
+Re-verified on the merge commit `36aac50d039023206b598c53896bd7df45dfc0b3` (rebased over `6dc10ba`; only `dev/linux/` and docs differ from the graded commit): `dev/linux/run-grade-linux.sh` → `evaluator=e912073e… corpus=ab2fbd98… cases=100 native=100`, report sha256 `65b75327aaebe27c2653f85780f637e65b7df784ce3e79227457dd1726abe60f`, report `outcome: native` / `observed: matched` for all 100 rows, zero artifact≠reference, zero reasons.
+
 The runner stages `git archive HEAD` into `.work/tmp/linux-prior-grade/aarch64-linux-musl/tree`, mounts a private `.work` carrying the pinned XSH runtime, the static Linux FX oracle, node/usr and gcc, builds `dev/linux/sandbox-exec-linux` via `dev/linux/build-sandbox.sh`, and runs `dev/linux/verify-linux.xsh` -> `dev/linux/grade-linux.xsh` in `alpine:3` with `--security-opt seccomp=unconfined`. The grader output is `grade-report.json` (`sha256 6d4afb693944…`), `grade.err` holds the loopback timing lines only. `run-grade-linux.sh` is invocation plumbing and is not hashed into the evaluator/corpus digests, mirroring `dev/linux-qual.sh`.
 
 ## Variant files (all additive; frozen files untouched)
