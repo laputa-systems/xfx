@@ -9,13 +9,14 @@ use mcp.children
 use permission.rules as permission
 use provider.wire
 use random
+use session.compact
 use session.store
 use tools.shell
 use turn.exec
 use turn.step
 
 ## Causes kept internally while public diagnostics expose only the phase.
-export error TurnError = Session(cause: Error) | Write(cause: Error) | Provider(cause: Error) | Tool(cause: Error) | Hook(cause: Error) | Config(cause: Error)
+export error TurnError = Session(cause: Error) | Write(cause: Error) | Provider(cause: Error) | Tool(cause: Error) | Hook(cause: Error) | Config(cause: Error) | Compaction(cause: Error)
 
 ## Terminal state of one turn.
 export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens }
@@ -96,13 +97,15 @@ proc child_hooks() -> Hooks {
   Hooks(emit: child_emit, decide: cli_decide, cancelled: child_cancelled)
 }
 
-proc turn_failure_text(problem: Error) -> Str {
+## Underlying failure text of a turn error for CLI, ACP and TUI diagnostics.
+export proc turn_failure_text(problem: Error) -> Str {
   if let TurnError.Session {cause} = problem { return cause.message }
   if let TurnError.Write {cause} = problem { return cause.message }
   if let TurnError.Provider {cause} = problem { return cause.message }
   if let TurnError.Tool {cause} = problem { return cause.message }
   if let TurnError.Hook {cause} = problem { return cause.message }
   if let TurnError.Config {cause} = problem { return cause.message }
+  if let TurnError.Compaction {cause} = problem { return cause.message }
   problem.message
 }
 
@@ -149,7 +152,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,
     steps: settings.steps, timeout: time.millis(settings.timeout_ms), timeout_ms: settings.timeout_ms,
     rules: cmd.rules, policy: child_policy, workspace:, mcp_limit: 0, system: cmd.system,
-    tools: child_tools, auth_path: cmd.auth_path, subagent: null,
+    tools: child_tools, auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
   )
   let child_state = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, resume_flag, resume_flag) ?? { |cause|
     return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({cause.message})")))
@@ -230,17 +233,45 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
   let menu = toolbox.system_text(host, cmd.policy, cmd.tools)
   let system = if menu.is_empty() { cmd.system } else if cmd.system.is_empty() { menu } else { f"{cmd.system}\n{menu}" }
   let config = step.config_of(cmd, id, workspace, children.schemas(host), system) ?? { |cause| return Err(TurnError.Config(cause)) }
-  var history: List[Any] = []
+  var history = []
+  var compaction_inputs = 0
+  var compaction_outputs = 0
+  var compaction_rounds: List[compact.Outcome] = []
+  let cancel_file: Path? = if control != null { control / f"cancel-{id}" } else { null }
+  let global_cancel: Path? = if control != null { control / "signal" } else { null }
   if state != null {
-    history = store.history(state) ?? { |cause| return Err(TurnError.Session(cause)) }
+    let committed = store.committed(state) ?? { |cause| return Err(TurnError.Session(cause)) }
+    history = committed.history
+    if cmd.compaction.auto and !history.is_empty() {
+      match compact.auto_before_turn(cmd, id, workspace, history, system, cmd.prompt, cancel_file, global_cancel, deadline) {
+        Ok(value) => {
+          history = value.history
+          compaction_inputs = value.inputs
+          compaction_outputs = value.outputs
+          compaction_rounds = value.rounds
+        }
+        Err(cause) => {
+          if interactive and (cause is wire.StreamError.Interrupted or cause is Timeout) {
+            return stop_outcome(.Cancelled, state, 0, 0, [], 0, id, "")
+          }
+          return Err(TurnError.Compaction(cause))
+        }
+      }
+    }
   }
   emit(hooks, control, id, cmd.mode, {kind: "turn_start", session_id: id, model: cmd.model, provider: cmd.provider})
+  for round in compaction_rounds {
+    emit(hooks, control, id, cmd.mode, {kind: "compacted", count: round.summarized})
+  }
   # SessionStart hooks run for their side effects and added context; a block is ignored.
   let session = hook_event(cmd, workspace, id, "SessionStart", {source: "startup"})
   if session.context != "" {
     history += [{role: "user", content: f"[SessionStart hook: {session.context}]"}]
   }
   var current = step.begin(config, history, cmd.prompt) ?? { |cause| return Err(TurnError.Config(cause)) }
+  if !compaction_rounds.is_empty() {
+    current = {...current, inputs: compaction_inputs, outputs: compaction_outputs}
+  }
   let prompt_hook = hook_event(cmd, workspace, id, "UserPromptSubmit", {prompt: cmd.prompt})
   if prompt_hook.block != "" {
     return Err(TurnError.Hook(error.failure(f"a UserPromptSubmit hook blocked the prompt: {prompt_hook.block}")))
@@ -249,8 +280,6 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
     current = {...current, messages: [@current.messages, {role: "user", content: f"[UserPromptSubmit hook: {prompt_hook.context}]"}]}
   }
   var stop_blocked = false
-  let cancel_file: Path? = if control != null { control / f"cancel-{id}" } else { null }
-  let global_cancel: Path? = if control != null { control / "signal" } else { null }
   var announced: List[Str] = []
   loop {
     if hooks.cancelled(control, id) {

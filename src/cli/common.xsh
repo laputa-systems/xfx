@@ -34,6 +34,11 @@ export proc diagnostic(problem: Error) -> Str {
     if let typed = provider_stop(problem) { return typed }
     return "provider exchange failed"
   }
+  if let runtime.TurnError.Compaction {cause} = problem {
+    let text = cause.message
+    return text when text in ["compaction reply had tool calls", "compaction reply incomplete", "compaction reply was empty", "compaction summary too large", "session log exceeds limit"]
+    return "automatic compaction failed"
+  }
   return "deadline exceeded" when problem is Timeout
   return "permission denied" when problem is PermissionDenied
   return "file missing" when problem is NotFound

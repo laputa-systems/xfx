@@ -4,7 +4,7 @@
 
 | File | Purpose | Loaded under folder trust? |
 | --- | --- | --- |
-| `settings.json` | provider, models, providers (connections), effort, tools, permission, `subagent` child settings | no |
+| `settings.json` | provider, models, providers (connections), effort, tools, permission, `compaction` thresholds, `subagent` child settings | no |
 | `hooks.json` | FX-compatible hooks (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `Stop`): profile and workspace layers | no (profile layer needs only an approved hash) |
 | `hooks-trust.json` | folder trust list and approved hook file hashes | n/a (must be mode 0600) |
 | `mcp.json` | profile MCP servers (CLI `ask`, ACP sessions and TUI all start them; ACP adds any `mcpServers` the client supplied) | no |

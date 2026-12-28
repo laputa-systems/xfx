@@ -123,6 +123,12 @@ proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
   if kind == "tool_end" {
     return screen.apply(current, .ToolEnd(field_text(event, "name"), field_text(event, "status"), clip_text(field_text(event, "text"), 120)))
   }
+  if kind == "compacted" {
+    let raw = event.get("count") ?? null
+    let count = if let Ok(found) = raw.require(Int) { found } else { 0 }
+    let message = if count == 1 { "compacted 1 message into a summary; conversation continues" } else { f"compacted {count} messages into a summary; conversation continues" }
+    return screen.apply(current, .Notice(message))
+  }
   current
 }
 
@@ -161,7 +167,7 @@ proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, syste
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms, timeout_ms: cfg.deadline_ms,
     rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:, tools: cfg.tools, auth_path: cfg.auth_path,
-    subagent: cfg.subagent,
+    subagent: cfg.subagent, compaction: cfg.compaction,
   ))
 }
 
@@ -264,7 +270,7 @@ proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done,
     Turn(ask, turn_dir) => {
       match turn_worker(ask, turn_dir) {
         Ok(outcome) => Ok(Turned(outcome)),
-        Err(cause) => Ok(TurnFailed(clip_text(cause.message, 160))),
+        Err(cause) => Ok(TurnFailed(clip_text(runtime.turn_failure_text(cause), 160))),
       }
     }
     Compact(job) => {

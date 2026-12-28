@@ -17,7 +17,8 @@
 ##! atomically with mode 0600. `inspect` reads one log without writing or repairing
 ##! it and reports its lifecycle for session navigation.
 
-const MAX_LOG = 524288
+## Maximum byte length of one session journal.
+export const MAX_LOG = 524288
 
 ## Prefix of the synthetic context message rebuilt from a compaction summary.
 export const SUMMARY_PREFIX = "Conversation summary (compacted context):\n"
@@ -55,8 +56,8 @@ type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, commits: Int, ph
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
 
-## Committed conversation history with accumulated prompt and output token totals.
-export type Committed = {history: List[Any], inputs: Int, outputs: Int}
+## Committed conversation history with accumulated prompt/output token totals and log size.
+export type Committed = {history: List[Any], inputs: Int, outputs: Int, bytes: Int}
 
 ## Lifecycle classification of a session log for read-only navigation.
 export enum Life { Settled, Awaiting, Empty }
@@ -212,36 +213,62 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   parse_state(s, text)
 }
 
+proc submission_line(state: Snapshot, messages: List[Any]) -> Result[Str, Error] {
+  let record: Map[Any] = {
+    v: 1,
+    seq: state.seq + 1,
+    ts: time.now(),
+    kind: "turn_pending",
+    turn: state.turn + 1,
+    messages: messages,
+  }
+  json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages"])
+}
+
 proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
   let root = fs.open_root(s.home)?
   let path = log_path(s.id)?
   let state = read_state(root, s)?
   let _ = transition(state.phase, kind)?
-  let label = match kind {
-    Submission => "turn_pending"
-    Action => "effect_pending"
-    Interrupted => "turn_interrupted"
-    Compaction => { fail "compaction record requires store.compact" }
-    Commit => "turn_committed"
+  let line = if kind is Submission {
+    submission_line(state, messages)?
+  } else {
+    let label = match kind {
+      Submission => "turn_pending"
+      Action => "effect_pending"
+      Interrupted => "turn_interrupted"
+      Compaction => { fail "compaction record requires store.compact" }
+      Commit => "turn_committed"
+    }
+    var record: Map[Any] = {
+      v: 1,
+      seq: state.seq + 1,
+      ts: time.now(),
+      kind: label,
+      turn: state.turn + 1,
+      messages: messages,
+    }
+    var order = ["v", "seq", "ts", "kind", "turn", "messages"]
+    if kind is Commit {
+      record["usage"] = usage
+      order += ["usage"]
+    }
+    json.encode(record, field_order: order)?
   }
-  var record: Map[Any] = {
-    v: 1,
-    seq: state.seq + 1,
-    ts: time.now(),
-    kind: label,
-    turn: state.turn + 1,
-    messages: messages,
-  }
-  var order = ["v", "seq", "ts", "kind", "turn", "messages"]
-  if kind is Commit {
-    record["usage"] = usage
-    order += ["usage"]
-  }
-  let line = json.encode(record, field_order: order)?
   let text = state.raw + line + "\n"
   fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
   root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
   Ok(())
+}
+
+## Project the session log byte length after a submission record with these messages.
+## Fails when the session is not settled, so a caller can decide to compact first.
+export proc project_submit(s: Store, messages: List[Any]) -> Result[Int, Error] {
+  let root = fs.open_root(s.home)?
+  let state = read_state(root, s)?
+  fail "cannot project a pending session" unless state.phase == Ready
+  let line = submission_line(state, messages)?
+  Ok(state.raw.byte_len() + line.byte_len() + 1)
 }
 
 ## Open a new session log or resume a committed root session bound to its identity.
@@ -307,7 +334,7 @@ export proc committed(s: Store) -> Result[Committed, Error] {
     inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
   }
-  Ok(Committed(history: state.history, inputs:, outputs:))
+  Ok(Committed(history: state.history, inputs:, outputs:, bytes: state.raw.byte_len()))
 }
 
 proc first_prompt(messages: List[Any]) -> Str {

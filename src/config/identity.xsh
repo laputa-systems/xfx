@@ -2,6 +2,7 @@
 
 use config.secrets as secrets
 use permission.rules as permission
+use session.store
 
 ## Local keyless proxies plus the loopback broker route for the ChatGPT subscription provider.
 export enum Route { Local, Go, Router, Gateway, Configured, Responses }
@@ -38,6 +39,13 @@ export proc effort_of(name: Str) -> Result[Effort, Error] {
 
 ## Projection of a completed turn.
 export enum Mode { Text, Json, Events, Acp, Interactive }
+## Automatic compaction settings: enabled by default with token and journal-size thresholds.
+## `threshold_tokens` is an estimate (history, system and prompt bytes divided by four); when
+## omitted it is three quarters of the selected model's `model_metadata.context_window` when
+## that metadata is present. `threshold_bytes` bounds the projected journal after the next
+## submission; the default is three quarters of the 524288-byte session log limit.
+export type Compaction = {auto: Bool, threshold_tokens: Int?, threshold_bytes: Int?}
+const DEFAULT_COMPACTION = Compaction(auto: true, threshold_tokens: null, threshold_bytes: 393216)
 ## Validated command with provider identity and finite resource bounds.
 export type Ask = {
   home: Path,
@@ -61,6 +69,7 @@ export type Ask = {
   tools: List[Str],
   auth_path: Str? = null,
   subagent: Subagent? = null,
+  compaction: Compaction = DEFAULT_COMPACTION,
 }
 
 ## Pinned child model and effort with step and time budget for the subagent tool.
@@ -83,6 +92,7 @@ export type AcpConfig = {
   auth_path: Str? = null,
   subagent: Subagent? = null,
   resume: Str? = null,
+  compaction: Compaction = DEFAULT_COMPACTION,
 }
 
 type Auth = {type: Str, path: Str? = null}
@@ -384,6 +394,52 @@ proc subagent_of(raw: Map[Any], parent_model: Str, parent_effort: Effort, route:
   Ok(Subagent(model:, effort:, steps:, timeout_ms:))
 }
 
+proc context_window_of(raw: Map[Any], provider: Str, model: Str) -> Result[Int?, Error] {
+  guard let providers = (raw.get("providers") ?? null).require(Map[Any]) else { return Ok(null) }
+  guard let connection = (providers.get(provider) ?? null).require(Map[Any]) else { return Ok(null) }
+  guard let metadata = (connection.get("model_metadata") ?? null).require(Map[Any]) else { return Ok(null) }
+  return Ok(null) unless model in metadata
+  guard let fields = (metadata.get(model) ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid model_metadata context_window")) }
+  return Ok(null) unless "context_window" in fields
+  guard let window = (fields.get("context_window") ?? null).require(Int) else { return Err(InputError.Invalid("invalid model_metadata context_window")) }
+  return Err(InputError.Invalid("invalid model_metadata context_window")) unless window >= 1
+  Ok(window)
+}
+
+proc compaction_of(raw: Map[Any], provider: Str, model: Str) -> Result[Compaction, Error] {
+  var auto = true
+  var threshold_tokens = null
+  var threshold_bytes: Int? = store.MAX_LOG * 3 / 4
+  if "compaction" in raw {
+    guard let fields = (raw.get("compaction") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid compaction settings")) }
+    for {key, value} in fields {
+      let _ = value
+      return Err(InputError.Invalid("unknown compaction setting")) unless key in ["auto", "threshold_tokens", "threshold_bytes"]
+    }
+    if "auto" in fields {
+      guard let flag = (fields.get("auto") ?? null).require(Bool) else { return Err(InputError.Invalid("invalid compaction auto")) }
+      auto = flag
+    }
+    if "threshold_tokens" in fields {
+      guard let tokens = (fields.get("threshold_tokens") ?? null).require(Int) else { return Err(InputError.Invalid("invalid compaction threshold_tokens")) }
+      return Err(InputError.Invalid("invalid compaction threshold_tokens")) unless tokens >= 1 and tokens <= 10000000
+      threshold_tokens = tokens
+    }
+    if "threshold_bytes" in fields {
+      guard let count = (fields.get("threshold_bytes") ?? null).require(Int) else { return Err(InputError.Invalid("invalid compaction threshold_bytes")) }
+      return Err(InputError.Invalid("invalid compaction threshold_bytes")) unless count >= 1 and count <= store.MAX_LOG
+      threshold_bytes = count
+    }
+  }
+  if threshold_tokens == null {
+    if let window = context_window_of(raw, provider, model)? {
+      threshold_tokens = window * 3 / 4
+      if threshold_tokens == 0 { threshold_tokens = 1 }
+    }
+  }
+  Ok(Compaction(auto:, threshold_tokens:, threshold_bytes:))
+}
+
 ## Reject unknown options, ambiguous selection and any credential-bearing configuration.
 export proc parse(words: List[Str]) -> Result[Ask, Error] {
   return Err(InputError.Invalid("missing ask command")) if words.is_empty()
@@ -461,7 +517,8 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let mcp_limit = mcp_limit_of(raw)?
   let tools = tools_of(raw)?
   let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent))
+  let compaction = compaction_of(raw, provider, model)?
+  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent, compaction:))
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
@@ -539,7 +596,8 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
   let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:))
+  let compaction = compaction_of(raw, provider, model)?
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

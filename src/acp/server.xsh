@@ -429,6 +429,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     tools: cfg.tools,
     auth_path: cfg.auth_path,
     subagent: cfg.subagent,
+    compaction: cfg.compaction,
   }
   let hooks = hooks.project_hooks()
   let outcome = match runtime.session_turn(ask, hooks, info.servers, control, deadline) {
@@ -441,7 +442,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
         Ok(_) => ()
         Err(cause) => { eprint f"xfx acp: cannot reset session {id} ({truncate_text(cause.message)})" }
       }
-      let detail = if let typed = provider_stop_text(problem) { typed } else { problem.message }
+      let detail = if let typed = provider_stop_text(problem) { typed } else { runtime.turn_failure_text(problem) }
       eprint f"xfx acp: turn stopped before a reply ({truncate_text(detail)})"
       var refusal: Map[Any] = {stopReason: "refusal"}
       if let typed = provider_stop_text(problem) { refusal["errorCode"] = typed }

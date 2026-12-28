@@ -52,7 +52,7 @@ Provider routes: `omlx`, `opencode-go`, `openrouter` (protocol `openai-chat-comp
 
 - Worker permissions: `scout` denies `edit`, `bash`, `shell` and `terminal`; `mechanic` and `worker` allow `edit` and ask for `bash`, `shell` and `terminal`; `toolbox` and `subagent` stay denied (the generator never adds the `subagent` tool; a profile that opts in adds `"subagent"` to `tools`, allows the `subagent` permission and pins the child with a `subagent` settings block — see [subagent.md](subagent.md)).
 - `--interactive` adds `toolbox` to `tools` and to the permission map as `allow`, makes `edit`, `bash`, `shell` and `terminal` `ask`, and sets `interactive: true`.
-- `schema` and `interactive` are metadata for the caller; `ask`, `acp` and `tui` ignore keys they do not read.
+- `schema` and `interactive` are metadata for the caller; `ask`, `acp` and `tui` ignore keys they do not read. The generator does not emit a `compaction` block: automatic compaction is on by default using `model_metadata.context_window` and the journal limit; see [compaction.md](compaction.md) for the optional `compaction` settings block.
 
 ## Profile files
 
