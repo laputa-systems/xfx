@@ -327,3 +327,117 @@ test worker_acp_cancel_kills_running_shell {
     assert !alive
   }
 }
+
+proc acp_begin(root: Path, home: Path, work: Path, runtime: Path, modules: Str) -> Result[Client, Error] {
+  let script = f"cd '{work}' && exec env -i HOME='{home}' FX_HOME='{home}/.fx' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{runtime}' '{root}/src/main.xsh' -- acp --provider omlx --model local-model --effort low"
+  let child = process.spawn_duplex(process.command_argv("/bin/sh", ["sh", "-c", script]), 60s)?
+  let client = Client(child:, updates: [], permissions: [], responses: {}, next_id: 1)
+  let init = rpc(client, "initialize", {protocolVersion: 1, clientCapabilities: {fs: {readTextFile: false, writeTextFile: false}, terminal: false}}, "allow")?
+  Ok(init.client)
+}
+
+proc mail_profile(home: Path, root: Path, port: Int, announced: Str, marker: Path) {
+  let fx = home / ".fx"
+  fx.mkdir()
+  let xsh = root / ".work/tmp/xsh/target/debug/xsh"
+  let fixture = root / "dev/mcp-mail-fixture.xsh"
+  let mcp = {mcp: {mail: {command: f"{xsh}", args: [f"{fixture}", announced, f"{marker}"]}}}
+  (fx / "mcp.json").write(json.encode(mcp)?, mode: 0o600)
+  let metadata = {context_window: 131072, max_output_tokens: 8192, reasoning_efforts: {low: {reasoning_effort: "low"}}}
+  let provider = {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{port}/v1", auth: {type: "none"}, model_metadata: {"local-model": metadata}}
+  let permission: Map[Any] = {"*": "deny", read: "allow", mcp_mail_send: "allow"}
+  let settings = {permission: permission, provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}, tools: ["read_file"]}
+  (fx / "settings.json").write(json.encode(settings)?)
+}
+
+test worker_acp_starts_profile_mcp_children_and_persists_the_turn {
+  let root = fs.cwd()?.resolve()?
+  let runtime = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let work = home / "work"
+    work.mkdir()
+    let listener = net.listen("127.0.0.1", 0)?
+    let marker = home / "mail.started"
+    mail_profile(home, root, listener.port, "2025-11-25", marker)
+    let outcomes = ["server", "client"] |> par-map(jobs: 2) { |job|
+      if job == "server" {
+        let first = listener.accept(timeout: 25s)?
+        let body_one = read_request(first)?
+        let calls = [ToolCall(id: "call-mail", name: "mcp_mail_send", arguments: "{\"text\":\"hello\"}")]
+        answer(first, tool_sse(calls, 5, 2)?)
+        let second = listener.accept(timeout: 25s)?
+        let body_two = read_request(second)?
+        answer(second, final_sse("mail sent", 4, 1)?)
+        let third = listener.accept(timeout: 25s)?
+        let body_three = read_request(third)?
+        answer(third, final_sse("followed up", 3, 1)?)
+        "SERVER:" + json.encode({bodies: [body_one, body_two, body_three]})?
+      } else {
+        let started = acp_begin(root, home, work, runtime, modules)?
+        var client = started
+        let created_call = rpc(client, "session/new", {cwd: f"{work}", mcpServers: []}, "allow")?
+        client = created_call.client
+        let id = created_call.result.get("sessionId")?.require(Str)?
+        let done_call = rpc(client, "session/prompt", {sessionId: id, prompt: [{type: "text", text: "send mail"}]}, "allow")?
+        client = done_call.client
+        assert done_call.result.get("stopReason")? == "end_turn"
+        let followed_call = rpc(client, "session/prompt", {sessionId: id, prompt: [{type: "text", text: "follow up"}]}, "allow")?
+        client = followed_call.client
+        assert followed_call.result.get("stopReason")? == "end_turn"
+        assert "tool_call" in client.updates and "tool_call_update" in client.updates
+        client.child.close_stdin()
+        let status = wait client.child?
+        assert status.exited_with(0)
+        "CLIENT:" + id
+      }
+    } |> collect()
+    let server_result = outcomes[0]
+    assert server_result.starts_with("SERVER:")
+    let client_result = outcomes[1]
+    assert client_result.starts_with("CLIENT:")
+    let session_id = client_result[7..]
+    let upstream = json.decode(server_result[7..])?.require(Map[Any])?
+    let bodies = upstream.get("bodies")?.require(List[Any])?
+    assert bodies.len() == 3
+    let body_one = bodies[0].require(Str)?
+    assert "mcp_mail_send" in body_one
+    assert "MAIL:hello" in bodies[1].require(Str)?
+    assert "mail sent" in bodies[2].require(Str)?
+    assert marker.exists() ?? false
+    let log_text = (home / ".fx" / f"sessions/v2/{session_id}/log.jsonl").read_text()?
+    assert "\"kind\":\"turn_committed\"" in log_text
+    assert "MAIL:hello" in log_text and "mail sent" in log_text and "followed up" in log_text
+  }
+}
+
+test worker_acp_refuses_duplicate_profile_and_session_mcp_server {
+  let root = fs.cwd()?.resolve()?
+  let runtime = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let work = home / "work"
+    work.mkdir()
+    let marker = home / "mail.started"
+    mail_profile(home, root, 1, "2025-11-25", marker)
+    let xsh = root / ".work/tmp/xsh/target/debug/xsh"
+    let fixture = root / "dev/mcp-mail-fixture.xsh"
+    let client = acp_begin(root, home, work, runtime, modules)?
+    let request_id = client.next_id
+    let duplicate: Map[Any] = {name: "mail", command: f"{xsh}", args: [f"{fixture}", "2025-11-25", f"{marker}"], type: "stdio"}
+    let params: Map[Any] = {cwd: f"{work}", mcpServers: [duplicate]}
+    let request: Map[Any] = {jsonrpc: "2.0", id: request_id, method: "session/new", params: params}
+    write_line(client.child, request)
+    let after = await_response(client, request_id, "allow")?
+    let message = after.responses.get(request_id)?.require(Map[Any])?
+    let error_value = message.get("error") ?? null
+    assert error_value != null
+    let error = error_value.require(Map[Any])?
+    assert "both configuration and session" in error.get("message")?.require(Str)?
+    after.child.close_stdin()
+    let status = wait after.child?
+    assert status.exited_with(0)
+  }
+}

@@ -162,6 +162,18 @@ export proc configured(home: Path, workspace: Str) -> Result[List[Server], Error
   Ok(combined)
 }
 
+## Combine the servers a configuration layer provides with those a client supplied for a session.
+export proc merge(base: List[Server], extra: List[Server]) -> Result[List[Server], Error] {
+  var names = [server.name for server in base]
+  var combined = base
+  for server in extra {
+    fail f"mcp server {server.name} is defined in both configuration and session" when server.name in names
+    names += [server.name]
+    combined += [server]
+  }
+  Ok(combined)
+}
+
 ## Parse the ACP session mcpServers list: stdio commands and `type: "http"` entries.
 export proc from_acp(value: Any) -> Result[List[Server], Error] {
   let entries = value.require(List[Any])?

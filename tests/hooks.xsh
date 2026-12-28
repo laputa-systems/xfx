@@ -364,3 +364,101 @@ test stop_hook_receives_turn_usage_and_continues_once {
     }
   }
 }
+
+test stop_hook_continuation_persists_a_saved_session {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = modules_path(root)
+  tempdir dir {
+    cd (dir) {
+      let work = dir / "work"
+      work.mkdir()
+      let home = dir / "home"
+      home.mkdir()
+      let fx_home = home / ".fx"
+      fx_home.mkdir()
+      let trace = dir / "stop-trace.jsonl"
+      let stop_script = dir / "stop.sh"
+      stop_script.write("#!/bin/sh\nbody=\$(cat)\nprintf '%s\\n' \"\$body\" >> \"\$TRACE\"\nlines=\$(wc -l < \"\$TRACE\")\nif [ \"\$lines\" -eq 1 ]; then printf '%s' '{\"decision\":\"block\",\"reason\":\"continue with the goal: check tests\"}'; fi\nexit 0\n", mode: 0o700)
+      let stop_hooks = [{hooks: [{type: "command", command: f"TRACE='{trace}' '{stop_script}'", timeout: 5}]}]
+      (fx_home / "hooks.json").write(json.encode({hooks: {Stop: stop_hooks}})?, mode: 0o600)
+      assert hooks.approve(fx_home, "profile", f"{work}")?
+      let listener = net.listen("127.0.0.1", 0)?
+      let settings = {permission: {"*": "deny", read: "allow"}, tools: ["read_file"], provider: "omlx", models: {omlx: "local-model"}, providers: {omlx: {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}}}}
+      (fx_home / "settings.json").write(json.encode(settings)?)
+      let first = sse([
+        {id: "c1", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "first answer"}, finish_reason: null}]},
+        {id: "c1", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+        {id: "c1", model: "local-model", choices: [], usage: {prompt_tokens: 12, completion_tokens: 3, total_tokens: 15}},
+      ])
+      let second = sse([
+        {id: "c2", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "final answer"}, finish_reason: null}]},
+        {id: "c2", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+        {id: "c2", model: "local-model", choices: [], usage: {prompt_tokens: 20, completion_tokens: 5, total_tokens: 25}},
+      ])
+      let third = sse([
+        {id: "c3", model: "local-model", choices: [{index: 0, delta: {role: "assistant", content: "second turn"}, finish_reason: null}]},
+        {id: "c3", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "stop"}]},
+        {id: "c3", model: "local-model", choices: [], usage: {prompt_tokens: 30, completion_tokens: 4, total_tokens: 34}},
+      ])
+      let prefix = f"cd '{work}' && env -i HOME='{home}' FX_HOME='{fx_home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}' '{xsh}' '{root}/src/main.xsh' ask --provider omlx --model local-model --effort low --json"
+      let jobs = [0, 1] |> par-map(jobs: 2) { |index|
+        if index == 0 {
+          let bodies = collect {
+            for payload in [first, second, third] {
+              let conn = listener.accept(timeout: 25s)?
+              let body = read_body(conn)?
+              let _ = conn.send(bytes.from_text("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"))
+              let _ = conn.send(bytes.from_text(payload))
+              let _ = conn.close()
+              yield body
+            }
+          }
+          json.encode({bodies})?
+        } else {
+          let command_one = f"{prefix} -- 'do it'"
+          let result_one = run.capture --text --timeout=90s sh -c $command_one
+          let finished_one = result_one?
+          assert finished_one.status.ok, finished_one.stderr
+          let first_receipt = json.decode(finished_one.stdout)?.require(Map[Any])?
+          let session_id = first_receipt.get("session_id")?.require(Str)?
+          let command_two = f"{prefix} --resume {session_id} -- 'second prompt'"
+          let result_two = run.capture --text --timeout=90s sh -c $command_two
+          let finished_two = result_two?
+          assert finished_two.status.ok, finished_two.stderr
+          let second_receipt = json.decode(finished_two.stdout)?.require(Map[Any])?
+          json.encode({first: first_receipt, second: second_receipt})?
+        }
+      }
+      let _ = listener.close()
+      let client = json.decode(jobs[1])?.require(Map[Any])?
+      let first_receipt = client.get("first")?.require(Map[Any])?
+      assert first_receipt.get("output")? == "final answer"
+      let first_usage = first_receipt.get("usage")?.require(Map[Any])?
+      assert first_usage.get("input_tokens")? == 32 and first_usage.get("output_tokens")? == 8
+      let second_receipt = client.get("second")?.require(Map[Any])?
+      assert second_receipt.get("output")? == "second turn"
+      let session_id = first_receipt.get("session_id")?.require(Str)?
+      assert session_id == second_receipt.get("session_id")?.require(Str)?
+      let upstream = json.decode(jobs[0])?.require(Map[Any])?
+      let bodies = upstream.get("bodies")?.require(List[Any])?
+      assert bodies.len() == 3
+      let second_body = bodies[1].require(Str)?
+      assert "[Stop hook: continue with the goal: check tests]" in second_body and "first answer" in second_body
+      let third_body = bodies[2].require(Str)?
+      assert "final answer" in third_body and "[Stop hook: continue with the goal: check tests]" in third_body
+      let log_path = fx_home / f"sessions/v2/{session_id}/log.jsonl"
+      let log_text = log_path.read_text()?
+      let kinds = collect {
+        for line in log_text.trim().lines() {
+          let record = json.decode(line)?.require(Map[Any])?
+          yield record.get("kind")?.require(Str)?
+        }
+      }
+      assert kinds == ["session_created", "turn_pending", "effect_pending", "turn_pending", "turn_committed", "turn_pending", "turn_committed"]
+      assert "final answer" in log_text and "[Stop hook: continue with the goal: check tests]" in log_text
+      let trace_lines = (trace.read_text() ?? "").trim().lines()
+      assert trace_lines.len() == 3
+    }
+  }
+}

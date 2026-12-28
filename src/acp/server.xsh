@@ -228,13 +228,19 @@ proc update_control_mode(control: Path, id: Str, mode: identity.SessionMode) {
   path.write_atomic(json.encode(data)?)
 }
 
+proc session_servers(cfg: identity.AcpConfig, cwd: Str, raw_servers: Any) -> Result[List[children.Server], Error] {
+  let configured = children.configured(cfg.home, cwd)?
+  let supplied = children.from_acp(raw_servers)?
+  children.merge(configured, supplied)
+}
+
 proc load_session_info(cfg: identity.AcpConfig, control: Path, id: Str) -> Result[SessionInfo, Error] {
   let path = session_path(control, id)
   if path.exists() ?? false {
     let decoded = json.decode(path.read_text()?)?.require(Map[Any])?
     let cwd = decoded.get("cwd")?.require(Str)?
     let raw_servers: Any = decoded.get("mcpServers") ?? []
-    let servers = children.from_acp(raw_servers)?
+    let servers = session_servers(cfg, cwd, raw_servers)?
     return Ok(SessionInfo(cwd:, servers:, raw_servers:))
   }
   let root = fs.open_root(cfg.home)?
@@ -245,7 +251,8 @@ proc load_session_info(cfg: identity.AcpConfig, control: Path, id: Str) -> Resul
   let first = if ! lines.is_empty() { lines[0] } else { "" }
   let record = json.decode(first)?.require(Map[Any])?
   let cwd = record.get("workspace")?.require(Str)?
-  Ok(SessionInfo(cwd:, servers: [], raw_servers: []))
+  let servers = session_servers(cfg, cwd, [])?
+  Ok(SessionInfo(cwd:, servers:, raw_servers: []))
 }
 
 proc session_exists(cfg: identity.AcpConfig, id: Str) -> Bool {
@@ -276,7 +283,7 @@ proc new_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) -> Re
   return Err(RequestError.Invalid("invalid cwd")) unless valid_cwd(cwd)
   return Err(RequestError.Invalid("missing mcpServers")) when "mcpServers" not in params
   let raw_servers: Any = params.get("mcpServers") ?? []
-  let servers = children.from_acp(raw_servers) ?? { return Err(RequestError.InvalidCause(.message, cause: .)) }
+  let servers = session_servers(cfg, cwd, raw_servers) ?? { return Err(RequestError.InvalidCause(.message, cause: .)) }
   match children.bounded(servers, cfg.mcp_limit) {
     Ok(_) => ()
     Err(problem) => { return Err(RequestError.InvalidCause(problem.message, cause: problem)) }
@@ -300,7 +307,7 @@ proc resume_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
   return Err(RequestError.Invalid("invalid cwd")) unless valid_cwd(cwd)
   return Err(RequestError.Invalid("missing mcpServers")) when "mcpServers" not in params
   let raw_servers: Any = params.get("mcpServers") ?? []
-  let servers = children.from_acp(raw_servers) ?? { return Err(RequestError.InvalidCause(.message, cause: .)) }
+  let servers = session_servers(cfg, cwd, raw_servers) ?? { return Err(RequestError.InvalidCause(.message, cause: .)) }
   match children.bounded(servers, cfg.mcp_limit) {
     Ok(_) => ()
     Err(problem) => { return Err(RequestError.InvalidCause(problem.message, cause: problem)) }

@@ -232,8 +232,15 @@ export proc history(s: Store) -> Result[List[Any], Error] {
   Ok(state.history)
 }
 
-## Journal the conversation before a provider submission.
+## Journal the conversation before a provider submission. A turn already pending a
+## submission (Stop-hook re-ask after a final reply) records the re-ask as an effect
+## first, so the journal keeps alternating pending and effect records to its commit.
 export proc pending(s: Store, messages: List[Any]) -> Result[Unit, Error] {
+  let root = fs.open_root(s.home)?
+  let state = read_state(root, s)?
+  if state.phase == Pending {
+    append_state(s, Action, messages)
+  }
   append_state(s, Submission, messages)
 }
 

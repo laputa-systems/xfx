@@ -7,7 +7,7 @@
 | `settings.json` | provider, models, providers (connections), effort, tools, permission, `subagent` child settings | no |
 | `hooks.json` | FX-compatible hooks (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `Stop`): profile and workspace layers | no (profile layer needs only an approved hash) |
 | `hooks-trust.json` | folder trust list and approved hook file hashes | n/a (must be mode 0600) |
-| `mcp.json` | profile MCP servers | no |
+| `mcp.json` | profile MCP servers (CLI `ask`, ACP sessions and TUI all start them; ACP adds any `mcpServers` the client supplied) | no |
 | `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt (ACP profile home; TUI uses `$HOME`) | no (labeled trusted) |
 
 `xfx status --json` reports the loaded servers (`mcp_servers`), `mcp_awaits_trust`, `hooks_approved` and `trusted` without making a model call or network request (see [status-doctor.md](status-doctor.md)).
