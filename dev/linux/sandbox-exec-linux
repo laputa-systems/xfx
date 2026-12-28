@@ -1,0 +1,19 @@
+#!/bin/sh
+##! Linux sandbox-exec replacement launcher for the XFX Linux evaluator variant.
+##!
+##! Resolves the compiled helper next to this tree at .work/tmp/sandbox-exec-linux.
+##! Build it first with dev/linux/build-sandbox.sh.
+set -eu
+self=$0
+case "$self" in
+  */*) here=${self%/*} ;;
+  *) here=. ;;
+esac
+here=$(CDPATH= cd -- "$here" && pwd -P)
+tree=$(CDPATH= cd -- "$here/../.." && pwd -P)
+helper=$tree/.work/tmp/sandbox-exec-linux
+if [ ! -x "$helper" ]; then
+  echo "sandbox-exec-linux: missing helper $helper (run dev/linux/build-sandbox.sh)" >&2
+  exit 127
+fi
+exec "$helper" "$@"
