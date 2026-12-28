@@ -12,6 +12,7 @@ use time
 use tui.editor
 use tui.input
 use tui.screen
+use tui.sessions
 use tui.term
 use turn.runtime
 use unix
@@ -436,13 +437,75 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           let typed = line.text.trim()
           line = input.submit(line)
           if !typed.is_empty() {
-            let text = explicit_prompt(skill_listing, typed) ?? typed
-            if active {
-              queued_prompt = text
-              current = screen.apply(current, .Notice(f"queued: {typed}"))
+            if let command = sessions.command(typed) {
+              let busy = active or pending_prompt != null or queued_prompt != null
+              match command {
+                sessions.List => {
+                  match sessions.list(cfg.home, workspace) {
+                    Ok(listing) => {
+                      let lines = sessions.render(listing, session_id)
+                      current = screen.apply(current, .Notice(lines.join("\n")))
+                    }
+                    Err(cause) => {
+                      current = screen.apply(current, .Failed(f"session listing failed: {clip_text(cause.message, 160)}"))
+                    }
+                  }
+                }
+                sessions.Resume(argument) => {
+                  if busy {
+                    current = screen.apply(current, .Notice("cannot switch sessions while a turn is running; cancel it first"))
+                  } else {
+                    match sessions.resume(cfg.home, workspace, cfg.provider, cfg.model, session_id, argument) {
+                      Ok(choice) => {
+                        match choice {
+                          sessions.Switched(id, history, inputs, outputs) => {
+                            session_id = id
+                            session_ready = true
+                            current = screen.restore(history_lines(history), screen.Usage(inputs:, outputs:))
+                            current = screen.apply(current, .Notice(f"resumed session {sessions.short_id(id)}"))
+                          }
+                          sessions.Same(id) => {
+                            current = screen.apply(current, .Notice(f"already in session {sessions.short_id(id)}"))
+                          }
+                          sessions.Refused(reason) => {
+                            current = screen.apply(current, .Notice(reason))
+                          }
+                        }
+                      }
+                      Err(cause) => {
+                        current = screen.apply(current, .Failed(f"session navigation failed: {clip_text(cause.message, 160)}"))
+                      }
+                    }
+                  }
+                }
+                sessions.New => {
+                  if busy {
+                    current = screen.apply(current, .Notice("cannot start a new session while a turn is running; cancel it first"))
+                  } else {
+                    match random.secure_bytes(16) {
+                      Ok(bytes) => {
+                        let fresh = bytes.hex()
+                        session_id = fresh
+                        session_ready = false
+                        current = screen.empty()
+                        current = screen.apply(current, .Notice(f"new session {sessions.short_id(fresh)}"))
+                      }
+                      Err(cause) => {
+                        current = screen.apply(current, .Failed(f"new session failed: {clip_text(cause.message, 160)}"))
+                      }
+                    }
+                  }
+                }
+              }
             } else {
-              pending_prompt = text
-              current = screen.apply(current, .Prompt(typed))
+              let text = explicit_prompt(skill_listing, typed) ?? typed
+              if active {
+                queued_prompt = text
+                current = screen.apply(current, .Notice(f"queued: {typed}"))
+              } else {
+                pending_prompt = text
+                current = screen.apply(current, .Prompt(typed))
+              }
             }
           }
           dirty = true

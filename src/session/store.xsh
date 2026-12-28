@@ -10,7 +10,8 @@
 ##! true, recover: true)` appends one `turn_interrupted` record carrying the
 ##! abandoned turn and its uncommitted messages, then resumes from the committed
 ##! prefix without replaying effects (used by ACP resume). Every update replaces
-##! the log atomically with mode 0600.
+##! the log atomically with mode 0600. `inspect` reads one log without writing
+##! or repairing it and reports its lifecycle for session navigation.
 
 const MAX_LOG = 524288
 
@@ -38,13 +39,30 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   }
 }
 
-type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any], pending_messages: List[Any], usage: List[Any]}
+type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, commits: Int, phase: Phase, history: List[Any], pending_messages: List[Any], usage: List[Any], created: Int, updated: Int}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
 
 ## Committed conversation history with accumulated prompt and output token totals.
 export type Committed = {history: List[Any], inputs: Int, outputs: Int}
+
+## Lifecycle classification of a session log for read-only navigation.
+export enum Life { Settled, Awaiting, Empty }
+
+## Read-only summary of one session log for listing and selecting sessions.
+export type Summary = {
+  id: Str,
+  workspace: Str,
+  provider: Str,
+  model: Str,
+  created: Int,
+  updated: Int,
+  turns: Int,
+  messages: Int,
+  prompt: Str,
+  life: Life,
+}
 
 proc as_text(value: Any) -> Str? {
   if value is Str {
@@ -75,24 +93,20 @@ proc log_path(id: Str) -> Result[RelPath, Error] {
   fp"sessions/v2/{id}/log.jsonl".require()?
 }
 
-proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
-  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(s.id)
-  fail "missing workspace" if s.workspace.is_empty()
-  fail "missing provider" if s.provider.is_empty()
-  fail "missing model" if s.model.is_empty()
-  let path = log_path(s.id)?
-  let snapshot = root.read_regular(path, max_bytes: MAX_LOG)?
-  let text = snapshot.data.utf8() ?? { |_| fail "session log is not UTF-8" }
+proc parse_state(s: Store, text: Str) -> Result[Snapshot, Error] {
   fail "torn session log" unless text.ends_with("\n")
   let parts = text.split(separator: "\n")
   var seq = 0
   var turn = 0
+  var commits = 0
   var phase = Ready
   var committed_messages = []
   var committed_end = 0
   var pending_messages = []
   var usage = []
   var first = true
+  var created = 0
+  var updated = 0
   for index in range(parts.len()) {
     let line = parts[index]
     continue when index == parts.len() - 1 and line.is_empty()
@@ -115,9 +129,12 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
       fail "mismatched session provider" unless (as_text(record.get("provider") ?? null) ?? "") == s.provider
       fail "mismatched session model" unless (as_text(record.get("model") ?? null) ?? "") == s.model
       first = false
+      created = stamp
+      updated = stamp
       committed_end = index
       continue
     }
+    updated = stamp
     let entry = match kind {
       "turn_pending" => Submission
       "effect_pending" => Action
@@ -136,6 +153,7 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
     if phase == Ready {
       turn += 1
       if entry is Commit {
+        commits += 1
         committed_messages = messages
         committed_end = index
         let rows = as_list(record.get("usage") ?? null) ?? []
@@ -145,7 +163,18 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   }
   fail "empty session log" if seq == 0
   let committed_raw = parts[0..committed_end + 1].join("\n") + "\n"
-  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed_messages, pending_messages:, usage:))
+  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, commits:, phase:, history: committed_messages, pending_messages:, usage:, created:, updated:))
+}
+
+proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(s.id)
+  fail "missing workspace" if s.workspace.is_empty()
+  fail "missing provider" if s.provider.is_empty()
+  fail "missing model" if s.model.is_empty()
+  let path = log_path(s.id)?
+  let snapshot = root.read_regular(path, max_bytes: MAX_LOG)?
+  let text = snapshot.data.utf8() ?? { |_| fail "session log is not UTF-8" }
+  parse_state(s, text)
 }
 
 proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
@@ -243,6 +272,40 @@ export proc committed(s: Store) -> Result[Committed, Error] {
     outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
   }
   Ok(Committed(history: state.history, inputs:, outputs:))
+}
+
+proc first_prompt(messages: List[Any]) -> Str {
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      if (as_text(fields.get("role") ?? null) ?? "") == "user" {
+        return as_text(fields.get("content") ?? null) ?? ""
+      }
+    }
+  }
+  ""
+}
+
+## Read one session log without modifying it and classify its committed content.
+export proc inspect(home: Path, id: Str) -> Result[Summary, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
+  let root = fs.open_root(home)?
+  let path = log_path(id)?
+  let snapshot = root.read_regular(path, max_bytes: MAX_LOG)?
+  let text = snapshot.data.utf8() ?? { |_| fail "session log is not UTF-8" }
+  fail "torn session log" unless text.ends_with("\n")
+  let head_line = text.split(separator: "\n")[0]
+  let decoded = json.decode(head_line) ?? { |_| fail "malformed session record" }
+  let record = if let found = as_fields(decoded) { found } else { fail "session record is not an object" }
+  guard let workspace = as_text(record.get("workspace") ?? null) else { fail "missing workspace" }
+  guard let provider = as_text(record.get("provider") ?? null) else { fail "missing provider" }
+  guard let model = as_text(record.get("model") ?? null) else { fail "missing model" }
+  fail "missing workspace" if workspace.is_empty()
+  fail "missing provider" if provider.is_empty()
+  fail "missing model" if model.is_empty()
+  let s = Store(home:, id:, workspace:, provider:, model:)
+  let state = parse_state(s, text)?
+  let life = if state.phase != Ready { Awaiting } else if state.commits == 0 { Empty } else { Settled }
+  Ok(Summary(id:, workspace:, provider:, model:, created: state.created, updated: state.updated, turns: state.commits, messages: state.history.len(), prompt: first_prompt(state.history), life:))
 }
 
 ## Return the committed conversation history of a settled session.
