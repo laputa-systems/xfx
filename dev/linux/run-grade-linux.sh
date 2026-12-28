@@ -213,10 +213,13 @@ else
 fi
 
 status=0
+# The container runs as root over a staged tree owned by the invoking user; tell git
+# the bind-mounted tree is safe so the grader's `git -C /tree ls-tree` can read it.
 docker_run --rm --init --security-opt seccomp=unconfined \
   -v "$tree:/tree" -v "$work:/tree/.work" -v "$out:/out" -v "$usr:/tree/.work/home/usr:ro" \
   -w /tree -e TMPDIR=/tmp -e X1_ROOT=/tree -e OUT=/out \
   -e HEAD="$head" -e STAGED="$staged" -e PIN="$pin" -e TARGET="$target" -e VERIFY="$verify_script" \
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$tree" \
   "$image" sh /tree/.work/run-grade.sh || status=$?
 
 echo "tree: $tree ($staged)"
