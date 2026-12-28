@@ -187,6 +187,13 @@ apk add --no-cache bash git nodejs procps strace gcc musl-dev linux-headers tar 
   echo "apk add failed" >&2
   exit 1
 }
+# The container runs as root over bind mounts owned by the invoking user (the staged tree
+# and the usr checkout the supervisor archives). System-wide, so every child process
+# (xsh, node, git) trusts them regardless of how it scrubs its environment.
+git config --system --add safe.directory '*' || {
+  echo "git config failed" >&2
+  exit 1
+}
 ln -sf "$(command -v node)" "$work/home/.local/bin/node"
 helper=$(sh "$root/dev/linux/build-sandbox.sh") || {
   echo "sandbox helper build failed" >&2
@@ -213,14 +220,10 @@ else
 fi
 
 status=0
-# The container runs as root over bind mounts owned by the invoking user (the staged
-# tree and the usr checkout the supervisor archives); tell git every bind-mounted path
-# is safe so `git -C /tree ls-tree` and `git -C ... archive` can read them.
 docker_run --rm --init --security-opt seccomp=unconfined \
   -v "$tree:/tree" -v "$work:/tree/.work" -v "$out:/out" -v "$usr:/tree/.work/home/usr:ro" \
   -w /tree -e TMPDIR=/tmp -e X1_ROOT=/tree -e OUT=/out \
   -e HEAD="$head" -e STAGED="$staged" -e PIN="$pin" -e TARGET="$target" -e VERIFY="$verify_script" \
-  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
   "$image" sh /tree/.work/run-grade.sh || status=$?
 
 echo "tree: $tree ($staged)"
