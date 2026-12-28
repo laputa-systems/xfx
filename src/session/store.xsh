@@ -3,20 +3,27 @@
 ##! The log is newline-terminated JSONL with a 524288-byte bound. `session_created`
 ##! records `v:1, seq, ts, kind, id, workspace, role:"root", provider, model`.
 ##! Journal records carry `v:1, seq, ts, kind, turn, messages`; kinds are
-##! `turn_pending`, `effect_pending`, `turn_interrupted`, and `turn_committed`. A
-##! torn tail, missing final newline, oversized file, foreign version, unknown
-##! kind, or mismatched identity fails closed. `begin(..., resume: true)` still
-##! refuses a pending journal for the headless CLI contract; `begin(..., resume:
-##! true, recover: true)` appends one `turn_interrupted` record carrying the
-##! abandoned turn and its uncommitted messages, then resumes from the committed
-##! prefix without replaying effects (used by ACP resume). Every update replaces
-##! the log atomically with mode 0600. `inspect` reads one log without writing
-##! or repairing it and reports its lifecycle for session navigation.
+##! `turn_pending`, `effect_pending`, `turn_interrupted`, and `turn_committed`.
+##! Compaction records carry `v:1, seq, ts, kind:"turn_compacted", summarized,
+##! through_seq, summary, model, provider, usage` and are only valid between
+##! turns; they replace the summarized leading history with a synthetic context
+##! message while the original committed messages remain in the log. A torn tail,
+##! missing final newline, oversized file, foreign version, unknown kind, or
+##! mismatched identity fails closed. `begin(..., resume: true)` still refuses a
+##! pending journal for the headless CLI contract; `begin(..., resume: true,
+##! recover: true)` appends one `turn_interrupted` record carrying the abandoned
+##! turn and its uncommitted messages, then resumes from the committed prefix
+##! without replaying effects (used by ACP resume). Every update replaces the log
+##! atomically with mode 0600. `inspect` reads one log without writing or repairing
+##! it and reports its lifecycle for session navigation.
 
 const MAX_LOG = 524288
 
+## Prefix of the synthetic context message rebuilt from a compaction summary.
+export const SUMMARY_PREFIX = "Conversation summary (compacted context):\n"
+
 enum Phase { Ready, Pending, Effect }
-enum Entry { Submission, Action, Interrupted, Commit }
+enum Entry { Submission, Action, Interrupted, Compaction, Commit }
 
 proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   match kind {
@@ -30,6 +37,10 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
     }
     Interrupted => {
       fail "interruption without pending turn" if phase == Ready
+      Ok(Ready)
+    }
+    Compaction => {
+      fail "compaction during pending turn" unless phase == Ready
       Ok(Ready)
     }
     Commit => {
@@ -62,6 +73,14 @@ export type Summary = {
   messages: Int,
   prompt: Str,
   life: Life,
+}
+
+## One durable compaction: summary text replacing the leading committed messages.
+export type CompactionRecord = {summary: Str, summarized: Int, model: Str, provider: Str, usage: List[Any]}
+
+## Build the synthetic context message that replaces summarized history.
+export proc summary_message(summary: Str) -> Any {
+  {role: "user", content: SUMMARY_PREFIX + summary}
 }
 
 proc as_text(value: Any) -> Str? {
@@ -100,7 +119,7 @@ proc parse_state(s: Store, text: Str) -> Result[Snapshot, Error] {
   var turn = 0
   var commits = 0
   var phase = Ready
-  var committed_messages = []
+  var effective = []
   var committed_end = 0
   var pending_messages = []
   var usage = []
@@ -139,8 +158,24 @@ proc parse_state(s: Store, text: Str) -> Result[Snapshot, Error] {
       "turn_pending" => Submission
       "effect_pending" => Action
       "turn_interrupted" => Interrupted
+      "turn_compacted" => Compaction
       "turn_committed" => Commit
       else => { fail "unknown session record" }
+    }
+    if entry is Compaction {
+      phase = transition(phase, entry)?
+      let summary = if let found = as_text(record.get("summary") ?? null) { found } else { fail "missing compaction summary" }
+      fail "empty compaction summary" when summary.trim().is_empty()
+      let summarized = as_int(record.get("summarized") ?? null) ?? -1
+      fail "invalid compaction count" unless summarized >= 1 and summarized <= effective.len()
+      if let through = as_int(record.get("through_seq") ?? null) {
+        fail "invalid compaction sequence" unless through >= 1 and through <= seq - 1
+      }
+      effective = [@[summary_message(summary)], @effective[summarized..effective.len()]]
+      committed_end = index
+      let rows = as_list(record.get("usage") ?? null) ?? []
+      usage = [@usage, @rows]
+      continue
     }
     let expected_turn = turn + 1
     let record_turn = as_int(record.get("turn") ?? null) ?? 0
@@ -154,7 +189,7 @@ proc parse_state(s: Store, text: Str) -> Result[Snapshot, Error] {
       turn += 1
       if entry is Commit {
         commits += 1
-        committed_messages = messages
+        effective = messages
         committed_end = index
         let rows = as_list(record.get("usage") ?? null) ?? []
         usage = [@usage, @rows]
@@ -163,7 +198,7 @@ proc parse_state(s: Store, text: Str) -> Result[Snapshot, Error] {
   }
   fail "empty session log" if seq == 0
   let committed_raw = parts[0..committed_end + 1].join("\n") + "\n"
-  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, commits:, phase:, history: committed_messages, pending_messages:, usage:, created:, updated:))
+  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, commits:, phase:, history: effective, pending_messages:, usage:, created:, updated:))
 }
 
 proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
@@ -186,6 +221,7 @@ proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] =
     Submission => "turn_pending"
     Action => "effect_pending"
     Interrupted => "turn_interrupted"
+    Compaction => { fail "compaction record requires store.compact" }
     Commit => "turn_committed"
   }
   var record: Map[Any] = {
@@ -334,6 +370,37 @@ export proc effect(s: Store, messages: List[Any]) -> Result[Unit, Error] {
 ## Commit the conversation as a durable turn and clear pending state.
 export proc finish(s: Store, messages: List[Any], usage: List[Any] = []) -> Result[Unit, Error] {
   append_state(s, Commit, messages, usage)
+}
+
+## Append a durable compaction record between committed turns. The effective history
+## becomes the summary context plus the messages after the summarized prefix; the
+## original committed records stay in the log for audit.
+export proc compact(s: Store, record: CompactionRecord) -> Result[Unit, Error] {
+  let root = fs.open_root(s.home)?
+  let path = log_path(s.id)?
+  let state = read_state(root, s)?
+  fail "cannot compact a pending session" unless state.phase == Ready
+  fail "nothing to compact" when state.history.is_empty()
+  fail "invalid compaction count" unless record.summarized >= 1 and record.summarized <= state.history.len()
+  fail "empty compaction summary" when record.summary.trim().is_empty()
+  let row: Map[Any] = {
+    v: 1,
+    seq: state.seq + 1,
+    ts: time.now(),
+    kind: "turn_compacted",
+    summarized: record.summarized,
+    through_seq: state.seq,
+    summary: record.summary,
+    model: record.model,
+    provider: record.provider,
+    usage: record.usage,
+  }
+  let order = ["v", "seq", "ts", "kind", "summarized", "through_seq", "summary", "model", "provider", "usage"]
+  let line = json.encode(row, field_order: order)?
+  let text = state.raw + line + "\n"
+  fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
+  root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
+  Ok(())
 }
 
 ## Abort an uncommitted turn for one session id from its own journal header.

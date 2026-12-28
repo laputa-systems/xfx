@@ -217,6 +217,13 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   })
 }
 
+## Build one usage row with an explicit purpose for a non-turn request such as compaction.
+export proc usage_for(config: Config, reply: Reply, purpose: Str) -> Result[Map[Any], Error] {
+  var row = usage_row(config, reply)?
+  row["purpose"] = purpose
+  Ok(row)
+}
+
 ## Encode the continuation state as canonical JSON.
 export pure encode(state: State) -> Result[Str, Error] {
   json.encode(state)

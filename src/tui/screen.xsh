@@ -12,6 +12,7 @@ export enum Event {
   ToolStart(Str, Str),
   ToolEnd(Str, Str, Str),
   Settled(Stop, Int, Int),
+  Compacted(Int, Int, Int),
   Failed(Str),
   Notice(Str),
   Permission(Str, Str, Str),
@@ -84,6 +85,15 @@ export pure apply(screen: Screen, event: Event) -> Screen {
     Settled(stop, inputs, outputs) => {
       let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs)
       state(screen.transcript, stop_label(stop), usage, screen.scroll, false, null)
+    }
+    Compacted(count, inputs, outputs) => {
+      let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs)
+      let message = if count == 1 {
+        "~ compacted 1 message into a summary; conversation continues"
+      } else {
+        f"~ compacted {count} messages into a summary; conversation continues"
+      }
+      state(push(screen.transcript, [message]), "ready", usage, screen.scroll, false, null)
     }
     Failed(text) => {
       state(push(screen.transcript, text_lines("! ", text)), "error", screen.usage, screen.scroll, false, null)

@@ -8,6 +8,7 @@ use hash
 use json
 use process
 use session.checkpoint
+use session.store as log_store
 use turn.step
 
 ## Top-level schema label of the observation document.
@@ -304,6 +305,9 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
   var interrupted_entries: List[Any] = []
   var interrupted_calls: List[Any] = []
   var interrupted_lifecycle = []
+  var saw_compaction = false
+  var audit_entries = []
+  var audit_calls = []
   for line in text.split(separator: "\n") {
     continue when line.is_empty()
     let decoded = json.decode(line) ?? { |_| return Err(error.failure("malformed session log record")) }
@@ -321,9 +325,35 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
     let number = int_of(record.get("turn") ?? null) ?? 0
     last_messages = messages
     if kind == "turn_committed" {
+      let previous_len = committed.len()
+      let start = if messages.len() >= previous_len { previous_len } else { 0 }
+      let delta = messages[start..messages.len()]
+      audit_entries = [@audit_entries, @entries_of(delta, delta.len(), stamp)]
+      audit_calls = [@audit_calls, @tool_calls_of(delta, delta.len(), {})]
       committed = messages
       let turn_rows = list_of(record.get("usage") ?? null)
       usage_rows = [@usage_rows, @turn_rows]
+      last_pending = false
+    } else if kind == "turn_compacted" {
+      saw_compaction = true
+      let summary_text = text_of(record.get("summary") ?? null) ?? ""
+      let summarized = int_of(record.get("summarized") ?? null) ?? 0
+      let cut = if summarized < 0 { 0 } else if summarized > committed.len() { committed.len() } else { summarized }
+      let marker_text = if summarized == 1 { "compacted 1 message into a summary" } else { f"compacted {summarized} messages into a summary" }
+      let marker_bounded = clip(marker_text)
+      let marker_entry = entry(null, "compaction", marker_bounded.text, marker_bounded.truncated, digest(marker_text), stamp, null, null, null, "system", true)
+      let bounded = clip(summary_text)
+      let summary_entry = entry(null, "summary", bounded.text, bounded.truncated, digest(summary_text), stamp, null, null, null, "model", true)
+      audit_entries = [@audit_entries, @[marker_entry, summary_entry]]
+      committed = [@[log_store.summary_message(summary_text)], @committed[cut..committed.len()]]
+      let compact_rows = collect {
+        for value in list_of(record.get("usage") ?? null) {
+          var row = map_of(value)
+          row["purpose"] = "compaction"
+          yield row
+        }
+      }
+      usage_rows = [@usage_rows, @compact_rows]
       last_pending = false
     } else if kind == "turn_pending" or kind == "effect_pending" {
       turn = number
@@ -339,10 +369,24 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
       last_pending = false
     }
   }
-  let whole = if last_pending and last_messages.len() >= committed.len() { last_messages } else { committed }
-  let entries = [@entries_of(whole, committed.len(), last_stamp), @interrupted_entries]
-  let committed_calls = tool_calls_of(whole, committed.len(), {})
-  let tool_calls = [@committed_calls, @interrupted_calls]
+  var entries = []
+  var tool_calls = []
+  if saw_compaction {
+    var tail_entries = []
+    var tail_calls = []
+    if last_pending and last_messages.len() >= committed.len() {
+      let tail = last_messages[committed.len()..last_messages.len()]
+      tail_entries = entries_of(tail, 0, last_stamp)
+      tail_calls = tool_calls_of(tail, 0, {})
+    }
+    entries = [@audit_entries, @tail_entries, @interrupted_entries]
+    tool_calls = [@audit_calls, @tail_calls, @interrupted_calls]
+  } else {
+    let whole = if last_pending and last_messages.len() >= committed.len() { last_messages } else { committed }
+    entries = [@entries_of(whole, committed.len(), last_stamp), @interrupted_entries]
+    let committed_calls = tool_calls_of(whole, committed.len(), {})
+    tool_calls = [@committed_calls, @interrupted_calls]
+  }
   var lifecycle: List[Any] = [@interrupted_lifecycle]
   if last_pending {
     lifecycle += [{kind: "interrupted", turn_id: turn, timestamp: last_stamp, class: null, detail: "pending turn in session log"}]

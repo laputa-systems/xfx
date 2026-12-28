@@ -6,6 +6,7 @@ use config.identity
 use json
 use mcp.children
 use permission.rules as permission
+use session.compact
 use session.store
 use skills.load as skills
 use time
@@ -20,16 +21,20 @@ use unix
 const POLL_MS = 25
 
 type EventBatch = {events: List[Map[Any]], seen: Int}
+type CompactionWork = {session: Str, workspace: Str, instructions: Str}
 
 enum Work {
   Poll(Str),
   Turn(identity.Ask, Path),
+  Compact(CompactionWork),
 }
 
 enum Done {
   Ticked(List[input.Key], Str, Bool, term.Size),
   Turned(runtime.Outcome),
   TurnFailed(Str),
+  Compacted(compact.Outcome),
+  CompactFailed(Str),
 }
 
 proc field_text(fields: Map[Any], key: Str) -> Str {
@@ -165,6 +170,12 @@ proc explicit_prompt(listing: skills.Listing, text: Str) -> Result[Str, Error] {
   skills.invocation_prompt(found, rest)
 }
 
+proc compact_command(text: Str) -> Str? {
+  return null unless text == "/compact" or text.starts_with("/compact ")
+  return "" when text == "/compact"
+  text[9..text.count_chars()].trim()
+}
+
 proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
@@ -231,8 +242,6 @@ proc turn_worker(ask: identity.Ask, turn_dir: Path) -> Result[runtime.Outcome, E
 }
 
 proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done, Error] {
-  let _ = cfg
-  let _ = control
   match work {
     Poll(pending) => {
       let size = term.window(1)
@@ -251,6 +260,12 @@ proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done,
       match turn_worker(ask, turn_dir) {
         Ok(outcome) => Ok(Turned(outcome)),
         Err(cause) => Ok(TurnFailed(clip_text(cause.message, 160))),
+      }
+    }
+    Compact(job) => {
+      match compact.summarize(cfg, job.session, job.workspace, job.instructions, control / "cancel", control / "signal") {
+        Ok(outcome) => Ok(Compacted(outcome)),
+        Err(cause) => Ok(CompactFailed(clip_text(cause.message, 160))),
       }
     }
   }
@@ -302,6 +317,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var stop_signal = null
   var pending_prompt = null
   var queued_prompt = null
+  var pending_compact = null
   var event_file = control / "unused.jsonl"
   var event_seen = 0
   var turn_seq = 0
@@ -366,6 +382,24 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let batch = new_events(event_file, event_seen)
         event_seen = batch.seen
         for event in batch.events { current = fold(current, event) }
+        current = screen.apply(current, .Failed(message))
+        active = false
+        active_dir = null
+        let _ = (control / "cancel").remove()
+        dirty = true
+      }
+      Compacted(outcome) => {
+        current = screen.apply(current, .Compacted(outcome.summarized, outcome.inputs, outcome.outputs))
+        active = false
+        active_dir = null
+        let _ = (control / "cancel").remove()
+        if queued_prompt != null {
+          pending_prompt = queued_prompt
+          queued_prompt = null
+        }
+        dirty = true
+      }
+      CompactFailed(message) => {
         current = screen.apply(current, .Failed(message))
         active = false
         active_dir = null
@@ -498,13 +532,24 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                 }
               }
             } else {
-              let text = explicit_prompt(skill_listing, typed) ?? typed
-              if active {
-                queued_prompt = text
-                current = screen.apply(current, .Notice(f"queued: {typed}"))
+              let compact_tail = compact_command(typed)
+              if compact_tail != null {
+                if active {
+                  current = screen.apply(current, .Notice("cannot compact while a turn is running"))
+                } else if !session_ready {
+                  current = screen.apply(current, .Notice("nothing to compact"))
+                } else {
+                  pending_compact = compact_tail
+                }
               } else {
-                pending_prompt = text
-                current = screen.apply(current, .Prompt(typed))
+                let text = explicit_prompt(skill_listing, typed) ?? typed
+                if active {
+                  queued_prompt = text
+                  current = screen.apply(current, .Notice(f"queued: {typed}"))
+                } else {
+                  pending_prompt = text
+                  current = screen.apply(current, .Prompt(typed))
+                }
               }
             }
           }
@@ -570,6 +615,28 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
       }
+    }
+
+    if !active and running and pending_compact != null {
+      let instructions = pending_compact
+      pending_compact = null
+      let s = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: cfg.model)
+      match store.history(s) {
+        Ok(history) => {
+          if history.is_empty() {
+            current = screen.apply(current, .Notice("nothing to compact"))
+          } else {
+            active = true
+            active_dir = null
+            current = screen.apply(current, .Notice("compacting conversation"))
+            queue.push(Compact(CompactionWork(session: session_id, workspace:, instructions:)))
+          }
+        }
+        Err(cause) => {
+          current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+        }
+      }
+      dirty = true
     }
 
     if !active and running and pending_prompt != null {
