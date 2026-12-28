@@ -275,3 +275,13 @@ Built with `dev/artifact.xsh` from main `39e4096` with the XSH runtime `release-
 | linux-x64 | 10,382,048 | `4f0e7af86f939b9280b93212ac6f60ef92471abf5085f3c527c1e078de92cbaa` |
 
 Built with `dev/artifact.xsh` from main `c165696` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` (contains #1736 dense all-null optional-list fix, #1734 set-associative accepted cache, #1735, #1731, and the #1705/#1706/#1707 crypto wrapper ancestors). The archives carry 702f780 (ACP profile-home context composition, CX-02), 94647cf (PI-05 `subagent` tool), a70232d (PI-12 Stop-hook `usage` + goal mapping), 73ff183 (xd driver fixture `step.config_of`) and c165696 (pin bump). Relocated darwin archive under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx -h` prints usage, `xfx status --json` works with no `XSH_MODULE_PATH`. Archives are rebuilt per target from the same tree; xz block layout can differ between builds, so take the sizes and SHA-256 above as the pinned set.
+
+## Artifacts at `6e86745` (PI-12 fixes on the `12ec751eb` runtime; supersedes `c165696`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,095,076 | `f2fc5389cdcdd649b0193727130d848e279d6aa8fff4a4e77573dd5a0eed8884` |
+| linux-arm64 | 8,815,852 | `9e2ad430cc9f94ea913b8207c0be1d956d78cf327ceb486c07bb7e014d0e1cdf` |
+| linux-x64 | 10,382,408 | `c4320dd0acd880236fa21e56090d321de2bbdbd0567ed3955bd64851b9087e8f` |
+
+Built with `dev/artifact.xsh` from main `6e86745` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a` (release `release-49899bf…-modules`, from `laputa-systems/xmcp#24` merged at `49899bf`). Contents on top of the `c165696` archives: `e594696` (saved-session Stop-hook re-asks journal `effect_pending` before the next `turn_pending`; ACP sessions start profile `mcp.json` children alongside client-supplied `mcpServers`) and `6e86745` (XMCP client accepts servers announcing the older `2025-06-18` revision, restated as the new modules archive). Relocated darwin archive under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`, `xfx --help` prints usage, and the bundled `modules/mcp/legacy.xsh` / `modules/mcp/client.xsh` digests match the lock rows.
