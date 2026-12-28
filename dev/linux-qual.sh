@@ -12,13 +12,15 @@
 ##! default ctrs). The staged tree is `git archive HEAD`; nothing in the checkout is modified.
 ##!
 ##! --grade additionally stages a Linux FX oracle binary (--fx PATH), the usr repository (--usr PATH,
-##! default ~/repos/usr) and node, then runs dev/grade.xsh. The frozen evaluator is Darwin-only today
-##! (macOS FX/node digests, /usr/bin/sandbox-exec, in-container docker --context ctrs), so on Linux the
-##! step records that failure unchanged; no frozen evaluator file is edited here.
+##! default ~/repos/usr) and node, then runs the frozen dev/grade.xsh. The frozen evaluator is
+##! Darwin-only (macOS FX/node digests, /usr/bin/sandbox-exec, in-container docker --context ctrs), so
+##! on Linux the step records that failure unchanged; the Linux prior grade is
+##! dev/linux/run-grade-linux.sh (aarch64: dev/linux/grade-linux.xsh, x86_64:
+##! dev/linux/grade-linux-x64.xsh). No frozen evaluator file is edited here.
 
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 target=aarch64-linux-musl
 stage=
 out=
@@ -29,7 +31,7 @@ context="${DOCKER_CONTEXT:-ctrs}"
 asset_dir="${ASSET_DIR:-$root/.work/tmp}"
 
 usage() {
-  sed -n '2,18s/^##! \{0,1\}//p' "$0"
+  sed -n '2,19s/^##! \{0,1\}//p' "$0"
 }
 
 while [ $# -gt 0 ]; do

@@ -1,32 +1,43 @@
 #!/bin/sh
-##! Run the Linux-adapted 100-case prior grade in the ctrs Linux aarch64 container.
+##! Run the Linux-adapted 100-case prior grade in an alpine:3 container for the host architecture.
 ##!
-##! Usage: dev/linux/run-grade-linux.sh [--stage DIR] [--out DIR] [--fx PATH] [--usr PATH]
-##!                                     [--context CTX] [--image IMAGE] [--no-build]
+##! Usage: dev/linux/run-grade-linux.sh [--arch auto|aarch64|x86_64] [--stage DIR] [--out DIR]
+##!                                     [--fx PATH] [--usr PATH] [--context CTX] [--image IMAGE]
 ##!
-##! Stages `git archive HEAD` into .work/tmp/linux-prior-grade/aarch64-linux-musl/tree with a
-##! private .work carrying the pinned XSH runtime (release-12ec751eb aarch64-linux-musl), the
-##! static Linux FX oracle (sha256 264d3149...), nodejs, procps, strace, gcc and the sandbox
-##! helper compiled by dev/linux/build-sandbox.sh, then runs dev/linux/grade-linux.xsh through
-##! dev/linux/verify-linux.xsh. The container needs `--security-opt seccomp=unconfined` so the
-##! sandbox helper can create unprivileged user and mount namespaces.
+##! --arch defaults to the host machine (`uname -m`: arm64/aarch64 selects aarch64, x86_64 selects
+##! x86_64). Per architecture the runner picks TARGET (`<arch>-linux-musl`), the pinned XSH runtime
+##! digest from bootstrap/buildlib-tasks.lock, the static Linux FX oracle digest and the evaluator
+##! scripts (`verify-linux.xsh` for aarch64, `verify-linux-x64.xsh` for x86_64). It stages
+##! `git archive HEAD` into .work/tmp/linux-prior-grade/<target>/tree with a private .work carrying
+##! the pinned XSH runtime (release-12ec751eb), the static FX oracle, nodejs, procps, strace, gcc
+##! and the sandbox helper compiled by dev/linux/build-sandbox.sh, then runs the architecture's
+##! verify script in alpine:3 with `--security-opt seccomp=unconfined`. The container has to match
+##! the target architecture; on an x86_64 host `alpine:3` pulls the x86_64 image. --context defaults
+##! to $DOCKER_CONTEXT, else `ctrs` on aarch64 and the current docker context on x86_64.
+##!
+##! FX oracle digests (static musl builds of fx 0db4188985 with zig 0.17.1, see
+##! docs/x5-linux-prior-grade.md):
+##!   aarch64: 264d3149fb27f51eda8274bcca3e8280b6803f36d9abae4a431930da4f8fe8cd
+##!   x86_64:  4671032e17054153e7bef80e51d191e8f3994d35c156d9d4a5e158825f853cc5
 set -eu
 unset CDPATH
 
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+arch=auto
 stage=
 out=
 fx=
 usr="${HOME}/repos/usr"
-context="${DOCKER_CONTEXT:-ctrs}"
+context=
 image=alpine:3
 
 usage() {
-  sed -n '2,13s/^##! \{0,1\}//p' "$0"
+  sed -n '2,21s/^##! \{0,1\}//p' "$0"
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --arch) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }; arch=$2; shift 2 ;;
     --stage) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }; stage=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }; out=$2; shift 2 ;;
     --fx) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }; fx=$2; shift 2 ;;
@@ -38,10 +49,43 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$arch" = auto ]; then
+  case "$(uname -m)" in
+    arm64|aarch64) arch=aarch64 ;;
+    x86_64|amd64) arch=x86_64 ;;
+    *) echo "unsupported host architecture: $(uname -m) (pass --arch aarch64 or --arch x86_64)" >&2; exit 2 ;;
+  esac
+fi
+
+case "$arch" in
+  aarch64)
+    target=aarch64-linux-musl
+    lock_target=aarch64-unknown-linux-musl
+    fx_sha=264d3149fb27f51eda8274bcca3e8280b6803f36d9abae4a431930da4f8fe8cd
+    verify_script=verify-linux.xsh
+    default_context=ctrs
+    ;;
+  x86_64)
+    target=x86_64-linux-musl
+    lock_target=x86_64-unknown-linux-musl
+    fx_sha=4671032e17054153e7bef80e51d191e8f3994d35c156d9d4a5e158825f853cc5
+    verify_script=verify-linux-x64.xsh
+    default_context=
+    ;;
+  *) echo "unsupported arch: $arch (use aarch64 or x86_64)" >&2; exit 2 ;;
+esac
+
 pin=12ec751eb459b63b7dc98f3336f4f07507a530ba
-target=aarch64-linux-musl
-fx_sha=264d3149fb27f51eda8274bcca3e8280b6803f36d9abae4a431930da4f8fe8cd
 xsh_asset="$root/.work/tmp/xsh-release-$pin-$target"
+lock="$root/bootstrap/buildlib-tasks.lock"
+
+if [ -z "$context" ]; then
+  if [ -n "${DOCKER_CONTEXT:-}" ]; then
+    context=$DOCKER_CONTEXT
+  else
+    context=$default_context
+  fi
+fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -53,15 +97,31 @@ sha256() {
 }
 
 [ -f "$xsh_asset" ] || { echo "missing pinned runtime asset: $xsh_asset" >&2; exit 1; }
-if [ -z "$fx" ]; then
-  for candidate in "$root/.work/tmp/linux-x5/grade/work/home/.local/bin/fx" "$root/.work/tmp/linux-x5/fx-linux/bin/fx"; do
-    if [ -f "$candidate" ]; then fx=$candidate; break; fi
-  done
+lock_sha=$(awk -v t="$lock_target" '$1 == t { print $4 }' "$lock")
+[ -n "$lock_sha" ] || { echo "cannot read runtime digest for $lock_target from $lock" >&2; exit 1; }
+xsh_digest=$(sha256 "$xsh_asset") || exit 1
+if [ "$xsh_digest" != "$lock_sha" ]; then
+  echo "pinned runtime asset digest mismatch: $xsh_asset" >&2
+  exit 1
 fi
-[ -n "$fx" ] && [ -f "$fx" ] || { echo "missing Linux FX oracle binary: pass --fx PATH" >&2; exit 1; }
+
+if [ -z "$fx" ]; then
+  case "$arch" in
+    aarch64)
+      for candidate in "$root/.work/tmp/linux-x5/grade/work/home/.local/bin/fx" "$root/.work/tmp/linux-x5/fx-linux/bin/fx" "$root/.work/tmp/linux-x5/aarch64-linux-musl/fx-linux/bin/fx"; do
+        if [ -f "$candidate" ]; then fx=$candidate; break; fi
+      done
+      ;;
+    x86_64)
+      candidate="$root/.work/tmp/linux-x5/x86_64-linux-musl/fx-linux/bin/fx"
+      if [ -f "$candidate" ]; then fx=$candidate; fi
+      ;;
+  esac
+fi
+[ -n "$fx" ] && [ -f "$fx" ] || { echo "missing Linux FX oracle binary for $arch: pass --fx PATH" >&2; exit 1; }
 fx_digest=$(sha256 "$fx") || exit 1
 if [ "$fx_digest" != "$fx_sha" ]; then
-  echo "Linux FX oracle digest mismatch: $fx" >&2
+  echo "Linux $arch FX oracle digest mismatch: $fx (expected $fx_sha)" >&2
   exit 1
 fi
 [ -d "$usr/.git" ] || { echo "--usr must be a git repository: $usr" >&2; exit 2; }
@@ -111,7 +171,7 @@ chmod 755 "$work/wt/fx/zig-out/bin/fx" "$work/home/.local/bin/fx"
 cat > "$work/run-grade.sh" <<'SCRIPT'
 #!/bin/sh
 set -u
-: "${X1_ROOT:?}" "${OUT:?}" "${HEAD:?}" "${STAGED:?}" "${PIN:?}" "${TARGET:?}"
+: "${X1_ROOT:?}" "${OUT:?}" "${HEAD:?}" "${STAGED:?}" "${PIN:?}" "${TARGET:?}" "${VERIFY:?}"
 root=$X1_ROOT
 work=$root/.work
 export XSH_PREPARED_CACHE=off
@@ -135,7 +195,7 @@ helper=$(sh "$root/dev/linux/build-sandbox.sh") || {
 echo "sandbox helper: $helper"
 cd "$root"
 # STAGED is the committed staged tree subject; HEAD is the source revision recorded in the report.
-"$work/tmp/xsh/target/debug/xsh" "$root/dev/linux/verify-linux.xsh" -- "$root" "$HEAD" "" > "$OUT/grade-report.json" 2> "$OUT/grade.err"
+"$work/tmp/xsh/target/debug/xsh" "$root/dev/linux/$VERIFY" -- "$root" "$HEAD" "" > "$OUT/grade-report.json" 2> "$OUT/grade.err"
 rc=$?
 if [ "$rc" = 0 ]; then
   echo "grade-linux: ok"
@@ -146,11 +206,17 @@ exit "$rc"
 SCRIPT
 chmod 755 "$work/run-grade.sh"
 
+if [ -n "$context" ]; then
+  docker_run() { docker --context "$context" run "$@"; }
+else
+  docker_run() { docker run "$@"; }
+fi
+
 status=0
-docker --context "$context" run --rm --init --security-opt seccomp=unconfined \
+docker_run --rm --init --security-opt seccomp=unconfined \
   -v "$tree:/tree" -v "$work:/tree/.work" -v "$out:/out" -v "$usr:/tree/.work/home/usr:ro" \
   -w /tree -e TMPDIR=/tmp -e X1_ROOT=/tree -e OUT=/out \
-  -e HEAD="$head" -e STAGED="$staged" -e PIN="$pin" -e TARGET="$target" \
+  -e HEAD="$head" -e STAGED="$staged" -e PIN="$pin" -e TARGET="$target" -e VERIFY="$verify_script" \
   "$image" sh /tree/.work/run-grade.sh || status=$?
 
 echo "tree: $tree ($staged)"

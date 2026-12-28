@@ -6,7 +6,7 @@ This note records the Linux-adapted evaluator variant for the frozen 100-case X1
 
 Adopted as the **Linux prior-grade evidence for X5**: the Linux evaluator digest `e912073ee6fd9ea8a8366e825e098769302d71282ec348d59be0b2cf2886ad5a` and corpus `ab2fbd98724e7e26b94ff0f1faec484f929837d2db8bb66992f0dedebc040a4d` are recorded alongside the frozen macOS evaluator (whose files, digests and projections are untouched). Acceptance conditions met: **100/100 prior cases native, zero differing**, the equivalence/substitution table below, and the frozen evaluator/closing/conformance files unmodified (`git diff 6dc10ba..8601476` touches only `dev/linux/` and docs). Unifying the two evaluators into the single frozen file is **deferred to a future intentional checkpoint** (if ever); the frozen macOS evaluator stays the X1–X3 oracle for macOS.
 
-X5 Linux arm64 is complete on this evidence: full suite 117/117, X4 closing 77/77, X6 closing 17/17 (recorded at `a938e97`), prior grade 100/100 (this note). Native Linux x86_64 remains to run on an x86_64 host (`dev/linux-qual.sh --target x86_64-linux-musl` then `dev/linux/run-grade-linux.sh`).
+X5 Linux arm64 is complete on this evidence: full suite 117/117, X4 closing 77/77, X6 closing 17/17 (recorded at `a938e97`), prior grade 100/100 (this note). Native Linux x86_64 remains to run on an x86_64 host; it is prepared offline on branch `qual/linux-x64-prep` ([x86_64](#x86_64-prepared-offline-not-yet-run), `dev/linux-qual.sh --target x86_64-linux-musl` then `dev/linux/run-grade-linux.sh`).
 
 ## Result
 
@@ -51,7 +51,10 @@ The runner stages `git archive HEAD` into `.work/tmp/linux-prior-grade/aarch64-l
 | `dev/linux/sandbox-exec-linux.c` | Linux sandbox helper: parses the frozen Seatbelt S-expressions, builds a private user/mount-namespace chroot, drops capabilities, applies seccomp kills, execs in place |
 | `dev/linux/sandbox-exec-linux` | shim resolving `.work/tmp/sandbox-exec-linux` |
 | `dev/linux/build-sandbox.sh` | compiles the helper into `.work/tmp/sandbox-exec-linux` |
-| `dev/linux/run-grade-linux.sh` | ctrs staging/run wrapper |
+| `dev/linux/run-grade-linux.sh` | arch staging/run wrapper (`--arch auto|aarch64|x86_64`) |
+| `dev/linux/grade-linux-x64.xsh` | x86_64 mirror of `grade-linux.xsh`: Linux x86_64 host/digest assertions, same drivers and digest formula over the x86_64 file list |
+| `dev/linux/verify-linux-x64.xsh` | x86_64 mirror of `verify-linux.xsh` launching `grade-linux-x64.xsh` |
+| `dev/linux/headless-linux-x64.ts` | x86_64 mirror of `headless-linux.ts`: `diskFull()` reads and asserts the x86_64 runtime in `TMPDIR` |
 
 `grade-linux.xsh` checks `git ls-tree -r HEAD -- src` on the staged tree exactly as the frozen grader does (all `.xsh`, `src/main.xsh` mode `100755`), builds modules with the frozen `dev/modules.xsh`, and hashes the frozen `dev/*.xsh`, `dev/*.ts`, `dev/*.sb`, `dev/*.json`, `dev/consumer-run` and repo files unchanged. Its evaluator formula is `sha256(xsh_runtime_digest + sha256(grade-linux.xsh) + sha256(verify-linux.xsh))`. Its corpus formula is `sha256(built + release + interpreter + xsh_runtime_digest + sha256(each frozen dev file) + sha256(each dev/linux file except run-grade-linux.sh) + sha256(bootstrap/buildlib-tasks, bootstrap/buildlib-tasks.lock, conformance/x3/xmcp-modules.zip, xsht-config.ini, sources.lock.json))`, where the frozen dev list is the same 19 entries as `dev/grade.xsh` (`loopback.xsh`, `plan.json`, `units.json`, `fixture.sb`, `headless.ts`, `observations.ts`, `consumer.ts`, `consumer-run`, `projections.json`, `x3.ts`, `x3.sb`, `consumer.sb`, `modules.xsh`, `hillclimb.xsh`, `x3-projections.json`, `verify.xsh`, `review.xsh`, `campaign.xsh`, `controls.xsh`) and the Linux list is `grade-linux.xsh`, `verify-linux.xsh`, `loopback-linux.xsh`, `headless-linux.ts`, `x3-linux.ts`, `consumer-linux.ts`, `consumer-run-linux`, `sandbox-exec-linux`, `sandbox-exec-linux.c`, `build-sandbox.sh`.
 
@@ -69,6 +72,46 @@ The runner stages `git archive HEAD` into `.work/tmp/linux-prior-grade/aarch64-l
 | corpus digest | platform-dependent frozen corpus digests recorded on main | `ab2fbd98724e7e26b94ff0f1faec484f929837d2db8bb66992f0dedebc040a4d` |
 
 The Linux FX oracle is the static aarch64-linux-musl build from fx `0db4188985` (`zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-linux-musl -Dcpu=baseline+aes+sha2`, 15,367,064 bytes) copied to both the built and installed paths; the runner fails if the `--fx` input digest is not `264d3149…`. The node digest is the `/usr/bin/node` binary from `apk add nodejs` in the pinned `alpine:3` image (`sha256:deacde40308b…`, Node v26.15.1); if the alpine tag or package changes, the grade fails closed on the digest assertion as the frozen evaluator does for macOS node.
+
+## x86_64 (prepared offline; NOT yet run)
+
+Native Linux x86_64 has **not run**: no x86_64 Linux host slot was available. This section prepares the run so it is one command when a slot opens; no x86_64 result is claimed and the digests below are expected values to confirm on the host. On branch `qual/linux-x64-prep` (base `9cda187`), additive to the arm64 variant (the arm64 variant files are byte-identical, so the adopted arm64 evaluator `e912073e…` and corpus `ab2fbd98…` are unchanged):
+
+- `dev/linux/grade-linux-x64.xsh`, `dev/linux/verify-linux-x64.xsh`, `dev/linux/headless-linux-x64.ts`: x86_64 mirrors of `grade-linux.xsh`, `verify-linux.xsh`, `headless-linux.ts`. The grader asserts a Linux `x86_64` host, target `x86_64-linux-musl`, the x86_64 FX oracle digest, the x86_64 node digest and the x86_64 XSH runtime digest (checked against `bootstrap/buildlib-tasks.lock`); `diskFull()` reads the x86_64 runtime from `TMPDIR`. Its evaluator formula is `sha256(xsh_runtime_digest + sha256(grade-linux-x64.xsh) + sha256(verify-linux-x64.xsh))`; its corpus formula is the arm64 formula with the x86_64 FX, node and runtime digests and the x86_64 Linux file list (`grade-linux-x64.xsh`, `verify-linux-x64.xsh`, `loopback-linux.xsh`, `headless-linux-x64.ts`, `x3-linux.ts`, `consumer-linux.ts`, `consumer-run-linux`, `sandbox-exec-linux`, `sandbox-exec-linux.c`, `build-sandbox.sh`).
+- `dev/linux/run-grade-linux.sh`: `--arch auto|aarch64|x86_64` (default from `uname -m`: `arm64`/`aarch64` -> aarch64, `x86_64` -> x86_64), with a per-architecture table for target, FX oracle digest, XSH runtime digest (read from `bootstrap/buildlib-tasks.lock` and checked before staging) and verify script. `--context` defaults to `$DOCKER_CONTEXT`, else `ctrs` on aarch64 (unchanged) and the current docker context on x86_64; on an x86_64 host `alpine:3` pulls the x86_64 image. The x86_64 default FX path is `.work/tmp/linux-x5/x86_64-linux-musl/fx-linux/bin/fx`.
+- `dev/linux-qual.sh --target x86_64-linux-musl` was already target-aware (xsh digest `b45f096f…` from the lock, xsht digest `611766be…` from its release `.sha256`); its staging, paths and generated run script were verified offline with a stub docker.
+
+### x86_64 digests (expected; none observed on an x86_64 host yet)
+
+| artifact | x86_64 value | source |
+| --- | --- | --- |
+| FX oracle (`--fx`) | `4671032e17054153e7bef80e51d191e8f3994d35c156d9d4a5e158825f853cc5`, 18,382,200 bytes | static build of fx `0db4188985` with zig 0.17.1: `zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl -Dcpu=baseline` |
+| XSH runtime (`x86_64-linux-musl`) | `b45f096f9ef065e94fb0ab8650437fc42a529ec2dfc43b5434a0268946285dfa`, 31,235,432 bytes | `bootstrap/buildlib-tasks.lock`; asset `.work/tmp/xsh-release-12ec751eb…-x86_64-linux-musl` |
+| xsht (`x86_64-linux-musl`) | `611766bed8f86dac0ed4cc156fe37b1f6f015eb1e4c4c3ead9c1824285f7f807`, 44,678,504 bytes | `.work/tmp/xsht-release-12ec751eb…-x86_64-linux-musl.sha256` (checked by `dev/linux-qual.sh`) |
+| Node interpreter (`~/.local/bin/node` -> `/usr/bin/node`) | `53c16a51d14c5d1fcb5d15cd64056afdf83ed352cc45b08763c80fdec5acafb4`, 61,497,784 bytes | `/usr/bin/node` extracted from the `nodejs-26.15.1-r0` x86_64 apk of Alpine v3.25; computed offline from the apk (the same extraction reproduces the arm64 `635307e0…`), not yet observed on an x86_64 host |
+| evaluator digest | `e7388ceaba44f678ba97b5e0ebee3e4386308ccc2ef1b89f9541c212105603e5` (expected) | `sha256(xsh_runtime_digest + sha256(grade-linux-x64.xsh) + sha256(verify-linux-x64.xsh))` |
+| corpus digest | `7108e45f74be0ea85ed3cb30accd909e296d455b2cfeb715671cbbbfd81dd13b` (expected) | corpus formula with the x86_64 FX, node and runtime digests and file list |
+
+The arm64 oracle was built with `-Dcpu=baseline+aes+sha2`. Zig 0.17.1 has no `sha2` CPU feature for x86_64 (`unknown CPU feature: "sha2"`; the x86_64 names are `aes` and `sha`), so the x86_64 oracle uses `-Dcpu=baseline`: it runs on any x86_64 host and performance is out of scope. fx's own x86_64 release CPU (`x86_64_v3+adx+aes+pclmul`) and `+aes+sha` were not used so the oracle does not depend on AVX2/ADX/SHA-NI. Rebuilding the arm64 oracle the same way from a different checkout path reproduces `264d3149…` byte-identically.
+
+### Run on an x86_64 host
+
+The host needs: Linux x86_64, `bash`, `git`, `tar`, `xz`, `docker` able to pull `alpine:3` (the container installs `bash git nodejs procps strace gcc musl-dev linux-headers tar findutils` with `apk`), ~3 GB free disk, at least 4 CPUs. In a checkout of branch `qual/linux-x64-prep`:
+
+1. Put the pinned assets in `.work/tmp` (or an `ASSET_DIR` with the same layout): `xsh-release-12ec751eb…-x86_64-linux-musl`, `xsht-release-12ec751eb…-x86_64-linux-musl` with its `.sha256`, and `xsh/stdlib`. Put the FX oracle at `.work/tmp/linux-x5/x86_64-linux-musl/fx-linux/bin/fx` — copy the prebuilt binary or build it from fx `0db4188985` with `zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl -Dcpu=baseline` and check sha256 `4671032e…`.
+2. Native check, test suite and frozen X4/X6 closing sets:
+
+```
+dev/linux-qual.sh --target x86_64-linux-musl
+```
+
+3. Prior 100-case grade in `alpine:3` (on an x86_64 host `--arch x86_64` is the `uname -m` default and `--fx` is the default x86_64 path):
+
+```
+dev/linux/run-grade-linux.sh --arch x86_64 --fx .work/tmp/linux-x5/x86_64-linux-musl/fx-linux/bin/fx
+```
+
+Expected: `closing x4: 77/77`, `closing x6: 17/17`, `117 passed; 0 failed; 0 skipped`; grade `evaluator=e7388cea… corpus=7108e45f… cases=100 native=100`. Record the `grade-report.json` sha256, the evaluator/corpus digests and the container's `/usr/bin/node` digest in this section. The grade fails closed (before computing the corpus) if the alpine tag or package yields another node digest; record that digest in `NODE_SHA` of `grade-linux-x64.xsh` and recompute the expected corpus digest. None of these numbers exist yet — x86_64 has not run.
 
 ## Equivalence and substitution table vs the frozen macOS evaluator
 
