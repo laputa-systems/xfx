@@ -38,10 +38,13 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   }
 }
 
-type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any], pending_messages: List[Any]}
+type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, phase: Phase, history: List[Any], pending_messages: List[Any], usage: List[Any]}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
+
+## Committed conversation history with accumulated prompt and output token totals.
+export type Committed = {history: List[Any], inputs: Int, outputs: Int}
 
 proc as_text(value: Any) -> Str? {
   if value is Str {
@@ -85,9 +88,10 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
   var seq = 0
   var turn = 0
   var phase = Ready
-  var committed = []
+  var committed_messages = []
   var committed_end = 0
   var pending_messages = []
+  var usage = []
   var first = true
   for index in range(parts.len()) {
     let line = parts[index]
@@ -132,14 +136,16 @@ proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
     if phase == Ready {
       turn += 1
       if entry is Commit {
-        committed = messages
+        committed_messages = messages
         committed_end = index
+        let rows = as_list(record.get("usage") ?? null) ?? []
+        usage = [@usage, @rows]
       }
     }
   }
   fail "empty session log" if seq == 0
   let committed_raw = parts[0..committed_end + 1].join("\n") + "\n"
-  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed, pending_messages:))
+  Ok(Snapshot(raw: text, committed: committed_raw, seq:, turn:, phase:, history: committed_messages, pending_messages:, usage:))
 }
 
 proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
@@ -224,12 +230,25 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
   Ok(store)
 }
 
-## Return the committed conversation history of a settled session.
-export proc history(s: Store) -> Result[List[Any], Error] {
+## Read a settled session's committed history and summed prompt/output token totals.
+export proc committed(s: Store) -> Result[Committed, Error] {
   let root = fs.open_root(s.home)?
   let state = read_state(root, s)?
   fail "pending session state" unless state.phase == Ready
-  Ok(state.history)
+  var inputs = 0
+  var outputs = 0
+  for row in state.usage {
+    let fields = as_fields(row) ?? {}
+    inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
+    outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
+  }
+  Ok(Committed(history: state.history, inputs:, outputs:))
+}
+
+## Return the committed conversation history of a settled session.
+export proc history(s: Store) -> Result[List[Any], Error] {
+  let found = committed(s)?
+  Ok(found.history)
 }
 
 ## Journal the conversation before a provider submission. A turn already pending a

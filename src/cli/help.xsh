@@ -28,7 +28,7 @@ export proc print_help() {
   for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
   print "tui runs the interactive terminal session for one configured loopback provider."
   print "tui options:"
-  for {key, value} in identity.acp_options_schema() { print f"  {key} {value.operand}  {value.description}" }
+  for {key, value} in identity.tui_options_schema() { print f"  {key} {value.operand}  {value.description}" }
   print "trust records the current folder in the profile trust file so its .mcp.json servers load."
   print "observe prints the read-only session.observe/v1 JSON document for one session."
   print "Use FX_HOME (default ~/.fx) for settings.json and sessions."

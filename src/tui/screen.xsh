@@ -58,6 +58,11 @@ pure state(transcript: List[Str], status: Str, usage: Usage, scroll: Int, busy: 
   Screen(transcript:, status:, usage:, scroll:, busy:, permission:)
 }
 
+## Restore a ready screen from committed transcript lines and usage totals.
+export pure restore(transcript: List[Str], usage: Usage) -> Screen {
+  state(push([], transcript), "ready", usage, 0, false, null)
+}
+
 ## Fold one event into the screen; scroll changes do not disturb other state.
 export pure apply(screen: Screen, event: Event) -> Screen {
   match event {

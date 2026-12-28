@@ -50,6 +50,57 @@ proc tool_summary(value: Any) -> Str {
   clip_text(json.encode(value) ?? "", 80)
 }
 
+proc history_lines(messages: List[Any]) -> List[Str] {
+  var tool_names: Map[Any] = {}
+  collect {
+    for value in messages {
+      if let Ok(fields) = value.require(Map[Any]) {
+        let role = field_text(fields, "role")
+        let content = field_text(fields, "content")
+        if role == "user" {
+          for part in content.split("\n") {
+            yield f"> {part}"
+          }
+        } else if role == "assistant" {
+          if !content.is_empty() {
+            for part in content.split("\n") {
+              yield part
+            }
+          }
+          let calls = fields.get("tool_calls") ?? null
+          if let Ok(items) = calls.require(List[Any]) {
+            for item in items {
+              if let Ok(call) = item.require(Map[Any]) {
+                let id = field_text(call, "id")
+                var name = ""
+                var arguments: Any = {}
+                let function_value = call.get("function") ?? null
+                if let Ok(function) = function_value.require(Map[Any]) {
+                  name = field_text(function, "name")
+                  let raw = field_text(function, "arguments")
+                  if let Ok(decoded) = json.decode(raw) { arguments = decoded }
+                }
+                if !id.is_empty() { tool_names[id] = name }
+                let summary = tool_summary(arguments)
+                let entry = if summary.is_empty() { f"* {name}" } else { f"* {name} {summary}" }
+                yield entry
+              }
+            }
+          }
+        } else if role == "tool" {
+          let id = field_text(fields, "tool_call_id")
+          var name = "tool"
+          if id in tool_names {
+            if let Ok(found) = (tool_names.get(id) ?? null).require(Str) { name = found }
+          }
+          let first = content.split("\n")[0]
+          yield f"  {name} result: {clip_text(first, 120)}"
+        }
+      }
+    }
+  }
+}
+
 proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
   let kind = field_text(event, "kind")
   if kind == "message" {
@@ -213,6 +264,19 @@ proc answer_permission(turn_dir: Path, id: Str, allow: Bool) {
 
 ## Run the interactive terminal session until exit, EOF or a captured signal.
 export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
+  let workspace = f"{fs.cwd()?.resolve()?}"
+  var session_id = ""
+  var current = screen.empty()
+  var session_ready = false
+  if let wanted = cfg.resume {
+    let opened = store.begin(cfg.home, workspace, wanted, cfg.provider, cfg.model, true) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
+    let found = store.committed(opened) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
+    session_id = wanted
+    session_ready = true
+    current = screen.restore(history_lines(found.history), screen.Usage(inputs: found.inputs, outputs: found.outputs))
+  } else {
+    session_id = random.secure_bytes(16)?.hex()
+  }
   let probe = fs.tempdir()?
   let base = probe.host_path()?.parent()?
   let _ = probe.close()
@@ -230,7 +294,6 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   entering ?? { |cause| return Err(cause) }
 
   var size = term.window(1)
-  var current = screen.empty()
   var line = input.empty_line()
   var pending: Str = ""
   var running = true
@@ -244,9 +307,6 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var active_dir = null
   var editor_signals = []
   var polling = true
-  var session_ready = false
-  let session_id = random.secure_bytes(16)?.hex()
-  let workspace = f"{fs.cwd()?.resolve()?}"
   let user_home = fp"{e"HOME"?}"
   term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
 

@@ -82,6 +82,7 @@ export type AcpConfig = {
   tools: List[Str],
   auth_path: Str? = null,
   subagent: Subagent? = null,
+  resume: Str? = null,
 }
 
 type Auth = {type: Str, path: Str? = null}
@@ -166,6 +167,14 @@ export proc session_mode_of(text: Str) -> Result[SessionMode, Error] {
 export proc acp_options_schema() -> Map[OptionSpec] {
   {
     "--log-file": OptionSpec(operand: "PATH", description: "write bounded ACP lifecycle diagnostics"),
+  }
+}
+
+## Options specific to the terminal command.
+export proc tui_options_schema() -> Map[OptionSpec] {
+  {
+    "--resume": OptionSpec(operand: "ID", description: "resume a committed session in this workspace"),
+    "--log-file": OptionSpec(operand: "PATH", description: "write bounded lifecycle diagnostics"),
   }
 }
 
@@ -469,15 +478,21 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   i += 1
   var values: Map[Str] = {}
   let command = command_options_schema()
-  let acp = acp_options_schema()
+  let service = if command_name == "tui" { tui_options_schema() } else { acp_options_schema() }
   while i < words.len() {
     let key = words[i]
     i += 1
-    return Err(InputError.Invalid(f"unknown {command_name} option")) unless key in command or key in acp
+    return Err(InputError.Invalid(f"unknown {command_name} option")) unless key in command or key in service
     return Err(InputError.Invalid(f"duplicate {command_name} option")) if key in values
     return Err(InputError.Invalid(f"expected a value for the {command_name} option")) unless i < words.len()
     values[key] = words[i]
     i += 1
+  }
+  var resume = null
+  if "--resume" in values {
+    let wanted = values["--resume"]
+    return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[0-9a-f]{32}$".matches(wanted)
+    resume = wanted
   }
   let home = home_of(profile)?
   let raw = load_raw(home)?
@@ -524,7 +539,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
   let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, mcp_limit:, tools:, auth_path: target.auth_path, subagent: subagent))
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.
