@@ -122,8 +122,18 @@ test compaction_malformed_record_fails_closed {
     store.pending(s, [messages[0]])
     store.finish(s, messages)
     let path = dir / f"sessions/v2/{id}/log.jsonl"
-    let malformed: Map[Any] = {v: 1, seq: 4, ts: 1000, kind: "turn_compacted", summarized: 5, summary: "too many"}
-    path.write_atomic(path.read_text()? + json.encode(malformed)? + "\n")
+    let base = path.read_text()?
+    let too_many: Map[Any] = {v: 1, seq: 4, ts: 1000, kind: "turn_compacted", summarized: 5, summary: "too many"}
+    path.write_atomic(base + json.encode(too_many)? + "\n")
+    assert store.history(s) is Err(_)
+    let bad_sequence: Map[Any] = {v: 1, seq: 4, ts: 1000, kind: "turn_compacted", summarized: 1, through_seq: 9, summary: "bad sequence"}
+    path.write_atomic(base + json.encode(bad_sequence)? + "\n")
+    assert store.history(s) is Err(_)
+    let missing_summary: Map[Any] = {v: 1, seq: 4, ts: 1000, kind: "turn_compacted", summarized: 1}
+    path.write_atomic(base + json.encode(missing_summary)? + "\n")
+    assert store.history(s) is Err(_)
+    let empty_summary: Map[Any] = {v: 1, seq: 4, ts: 1000, kind: "turn_compacted", summarized: 1, summary: "  "}
+    path.write_atomic(base + json.encode(empty_summary)? + "\n")
     assert store.history(s) is Err(_)
   }
 }

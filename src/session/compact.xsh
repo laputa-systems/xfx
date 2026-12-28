@@ -10,6 +10,28 @@ use turn.step
 
 const MAX_SUMMARY_BYTES = 32768
 
+enum Role { UserRole, AssistantRole, ToolRole, SystemRole, OtherRole }
+
+proc role_of(text: Str) -> Role {
+  match text {
+    "user" => UserRole
+    "assistant" => AssistantRole
+    "tool" => ToolRole
+    "system" => SystemRole
+    else => OtherRole
+  }
+}
+
+proc role_label(role: Role) -> Str {
+  match role {
+    UserRole => "USER"
+    AssistantRole => "ASSISTANT"
+    ToolRole => "TOOL"
+    SystemRole => "SYSTEM"
+    OtherRole => "MESSAGE"
+  }
+}
+
 ## Outcome of one compaction: replaced message count, summarizing token usage and summary text.
 export type Outcome = {summarized: Int, inputs: Int, outputs: Int, summary: Str}
 
@@ -22,9 +44,8 @@ proc transcript(messages: List[Any]) -> Str {
   let blocks = collect {
     for value in messages {
       if let Ok(fields) = value.require(Map[Any]) {
-        let role = field_text(fields, "role")
+        let label = role_label(role_of(field_text(fields, "role")))
         let content = field_text(fields, "content")
-        let label = if role == "user" { "USER" } else if role == "assistant" { "ASSISTANT" } else if role == "tool" { "TOOL" } else if role == "system" { "SYSTEM" } else { "MESSAGE" }
         yield f"{label}: {content}" unless content.is_empty()
         let calls = fields.get("tool_calls") ?? null
         if let Ok(items) = calls.require(List[Any]) {
@@ -85,7 +106,7 @@ export proc summarize(cfg: identity.AcpConfig, session: Str, workspace: Str, ins
   fail "compaction reply was empty" when summary.is_empty()
   fail "compaction summary too large" when summary.byte_len() > MAX_SUMMARY_BYTES
   let config = step.config_of(ask, session, workspace, [], "")?
-  let row = step.usage_for(config, step.reply_record(reply), "compaction")?
+  let row = step.compaction_usage(config, step.reply_record(reply))?
   let rows: List[Any] = [row]
   store.compact(s, store.CompactionRecord(summary:, summarized: history.len(), model: cfg.model, provider: cfg.provider, usage: rows))
   Ok(Outcome(summarized: history.len(), inputs: reply.inputs, outputs: reply.outputs, summary:))

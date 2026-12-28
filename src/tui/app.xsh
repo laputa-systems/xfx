@@ -23,6 +23,11 @@ const POLL_MS = 25
 type EventBatch = {events: List[Map[Any]], seen: Int}
 type CompactionWork = {session: Str, workspace: Str, instructions: Str}
 
+enum ComposerCommand {
+  CompactRequest(Str),
+  PromptInput,
+}
+
 enum Work {
   Poll(Str),
   Turn(identity.Ask, Path),
@@ -170,10 +175,10 @@ proc explicit_prompt(listing: skills.Listing, text: Str) -> Result[Str, Error] {
   skills.invocation_prompt(found, rest)
 }
 
-proc compact_command(text: Str) -> Str? {
-  return null unless text == "/compact" or text.starts_with("/compact ")
-  return "" when text == "/compact"
-  text[9..text.count_chars()].trim()
+proc parse_command(text: Str) -> ComposerCommand {
+  return CompactRequest("") when text == "/compact"
+  return CompactRequest(text[9..text.count_chars()].trim()) when text.starts_with("/compact ")
+  PromptInput
 }
 
 proc pending_signals() -> List[Str] {
@@ -532,23 +537,25 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                 }
               }
             } else {
-              let compact_tail = compact_command(typed)
-              if compact_tail != null {
-                if active {
-                  current = screen.apply(current, .Notice("cannot compact while a turn is running"))
-                } else if !session_ready {
-                  current = screen.apply(current, .Notice("nothing to compact"))
-                } else {
-                  pending_compact = compact_tail
+              match parse_command(typed) {
+                CompactRequest(instructions) => {
+                  if active {
+                    current = screen.apply(current, .Notice("cannot compact while a turn is running"))
+                  } else if !session_ready {
+                    current = screen.apply(current, .Notice("nothing to compact"))
+                  } else {
+                    pending_compact = instructions
+                  }
                 }
-              } else {
-                let text = explicit_prompt(skill_listing, typed) ?? typed
-                if active {
-                  queued_prompt = text
-                  current = screen.apply(current, .Notice(f"queued: {typed}"))
-                } else {
-                  pending_prompt = text
-                  current = screen.apply(current, .Prompt(typed))
+                PromptInput => {
+                  let text = explicit_prompt(skill_listing, typed) ?? typed
+                  if active {
+                    queued_prompt = text
+                    current = screen.apply(current, .Notice(f"queued: {typed}"))
+                  } else {
+                    pending_prompt = text
+                    current = screen.apply(current, .Prompt(typed))
+                  }
                 }
               }
             }

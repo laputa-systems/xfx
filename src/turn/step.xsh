@@ -217,10 +217,10 @@ proc usage_row(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   })
 }
 
-## Build one usage row with an explicit purpose for a non-turn request such as compaction.
-export proc usage_for(config: Config, reply: Reply, purpose: Str) -> Result[Map[Any], Error] {
+## Build the usage row for a compaction request.
+export proc compaction_usage(config: Config, reply: Reply) -> Result[Map[Any], Error] {
   var row = usage_row(config, reply)?
-  row["purpose"] = purpose
+  row["purpose"] = "compaction"
   Ok(row)
 }
 
