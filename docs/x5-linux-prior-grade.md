@@ -2,6 +2,12 @@
 
 This note records the Linux-adapted evaluator variant for the frozen 100-case X1–X3 prior grade (65 X2 cases plus 35 X3 cases) and its qualification on Linux arm64 in the local ctrs Docker VM. The frozen evaluator and closing/conformance files on `main` are unchanged; the variant lives under `dev/linux/` on the isolated branch `qual/linux-prior-grade` (base `a938e97`, src tree `6e86745`, XSH pin `release-12ec751eb459b63b7dc98f3336f4f07507a530ba`, XMCP module archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`).
 
+## Acceptance (coordinator decision, 2026-12-28)
+
+Adopted as the **Linux prior-grade evidence for X5**: the Linux evaluator digest `e912073ee6fd9ea8a8366e825e098769302d71282ec348d59be0b2cf2886ad5a` and corpus `ab2fbd98724e7e26b94ff0f1faec484f929837d2db8bb66992f0dedebc040a4d` are recorded alongside the frozen macOS evaluator (whose files, digests and projections are untouched). Acceptance conditions met: **100/100 prior cases native, zero differing**, the equivalence/substitution table below, and the frozen evaluator/closing/conformance files unmodified (`git diff 6dc10ba..8601476` touches only `dev/linux/` and docs). Unifying the two evaluators into the single frozen file is **deferred to a future intentional checkpoint** (if ever); the frozen macOS evaluator stays the X1–X3 oracle for macOS.
+
+X5 Linux arm64 is complete on this evidence: full suite 117/117, X4 closing 77/77, X6 closing 17/17 (recorded at `a938e97`), prior grade 100/100 (this note). Native Linux x86_64 remains to run on an x86_64 host (`dev/linux-qual.sh --target x86_64-linux-musl` then `dev/linux/run-grade-linux.sh`).
+
 ## Result
 
 **100/100 prior cases native and matched; zero differing cases.** Report:
@@ -90,6 +96,6 @@ The Linux FX oracle is the static aarch64-linux-musl build from fx `0db4188985` 
 - Running test homes and journals under the ctrs host-bind `.work/tmp` caused occasional 2–3 s per-invocation write spikes that exceeded the frozen 3 s `waitFor` and 6 s subject timers; moving `TMPDIR` inside the container fixed the latency (`--version` ~0.04–0.2 s, full ask ~0.08–0.45 s, vertical sandboxed asks ~0.02–0.45 s) and the grade then passed without changing any frozen timeout or expectation.
 - Binding only `/proc/<subject-pid>` at `/proc/self` exposed `/proc/self/exe` for the subject but gave child processes the parent's fd table; MCP child xsh `tempdir` failed with `fs-root-path: No such file or directory`. Binding host `/proc` read-only gives each process its own `/proc/self` and fixed the MCP tests.
 
-## Recommendation
+## Decision (recorded)
 
-Adopt this branch as the Linux prior-grade evidence for X5 (`100/100` native matched at `a938e97` source under the `12ec751eb` pin) and keep the frozen macOS evaluator and frozen projections untouched, because the frozen files are the accepted X1–X3 oracle and closing corpus. If the coordinator wants a single evaluator that runs natively on both hosts, fold these substitutions into the frozen evaluator at a new checkpoint with an intentional new evaluator/corpus digest and an explicit decision on the two semantic gaps to review: the shared network namespace (non-endpoint outbound not filtered) and the read-only `/proc` exposure; also decide whether Linux containers must require `--security-opt seccomp=unconfined` or a privileged/userns-enabled host. For the current functional-only campaign, the isolated variant is sufficient and leaves `main` ready for independent review.
+Adopted as the Linux prior-grade evidence for X5 by the coordinator (2026-12-28). The frozen macOS evaluator and frozen projections stay untouched as the accepted X1–X3 oracle and closing corpus. A single cross-platform evaluator is deferred to a future intentional checkpoint; if it is ever folded in, the network-namespace sharing, the read-only `/proc` bind, the `EROFS`/`EACCES` note-deny signalling and the `--security-opt seccomp=unconfined` requirement listed above must be decided explicitly at that checkpoint.
