@@ -4,7 +4,7 @@ type Scope = {cases: List[Str]}
 type Plan = {version: Int, units: Map[Scope]}
 type One = {version: Int, units: Map[Scope]}
 
-const ARCHIVE_SHA = "5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb"
+const ARCHIVE_SHA = "96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a"
 
 cli main(tree: Path, head: Str, focus: Str) {
   let here = process.script_path()?.parent()

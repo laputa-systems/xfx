@@ -43,12 +43,12 @@ mkdir -p .work/tmp
 curl -fL -o ".work/tmp/$release" "https://github.com/laputa-systems/xsh/releases/download/release-12ec751eb459b63b7dc98f3336f4f07507a530ba/$release"
 chmod +x ".work/tmp/$release"
 TMPDIR="$PWD/.work/tmp" ".work/tmp/$release" dev/modules.xsh -- "$PWD" "$PWD/conformance/x3/xmcp-modules.zip" "$PWD/.work/tmp/$release" "$PWD/.work/tmp/x3-modules-cache"
-MOD="$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb"
+MOD="$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a"
 XSH_PREPARED_CACHE=off XSH_MODULE_PATH="$MOD:$PWD/src:$PWD/integrations/xd/src:$XD" \
   xsh integrations/xd/tests/driver.xsh
 ```
 
-`dev/modules.xsh` verifies archive `5a3a2660...` and the runtime digest from `bootstrap/buildlib-tasks.lock`, then builds the 14-file XMCP module tree offline from `conformance/x3/xmcp-modules.zip`; a scratch rebuild under `.work/tmp` matched the existing cache byte for byte. `make modules` is the equivalent repo target but also needs `make tools` (a clean `.work/tmp/xsh` checkout at `93f6b993...` and the runtime asset under `.work/tmp`).
+`dev/modules.xsh` verifies archive `96b70297...` and the runtime digest from `bootstrap/buildlib-tasks.lock`, then builds the 14-file XMCP module tree offline from `conformance/x3/xmcp-modules.zip`; a scratch rebuild under `.work/tmp` matched the existing cache byte for byte. `make modules` is the equivalent repo target but also needs `make tools` (a clean `.work/tmp/xsh` checkout at `93f6b993...` and the runtime asset under `.work/tmp`).
 
 ```text
 D4 parity ok

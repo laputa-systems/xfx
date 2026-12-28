@@ -441,3 +441,53 @@ test worker_acp_refuses_duplicate_profile_and_session_mcp_server {
     assert status.exited_with(0)
   }
 }
+
+test worker_acp_starts_older_revision_profile_mail_child {
+  let root = fs.cwd()?.resolve()?
+  let runtime = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let work = home / "work"
+    work.mkdir()
+    let listener = net.listen("127.0.0.1", 0)?
+    let marker = home / "mail-old.started"
+    mail_profile(home, root, listener.port, "2025-06-18", marker)
+    let outcomes = ["server", "client"] |> par-map(jobs: 2) { |job|
+      if job == "server" {
+        let first = listener.accept(timeout: 25s)?
+        let body_one = read_request(first)?
+        let calls = [ToolCall(id: "call-mail", name: "mcp_mail_send", arguments: "{\"text\":\"old\"}")]
+        answer(first, tool_sse(calls, 5, 2)?)
+        let second = listener.accept(timeout: 25s)?
+        let body_two = read_request(second)?
+        answer(second, final_sse("old mail sent", 4, 1)?)
+        "SERVER:" + json.encode({bodies: [body_one, body_two]})?
+      } else {
+        let started = acp_begin(root, home, work, runtime, modules)?
+        var client = started
+        let created_call = rpc(client, "session/new", {cwd: f"{work}", mcpServers: []}, "allow")?
+        client = created_call.client
+        let id = created_call.result.get("sessionId")?.require(Str)?
+        let done_call = rpc(client, "session/prompt", {sessionId: id, prompt: [{type: "text", text: "send old mail"}]}, "allow")?
+        client = done_call.client
+        assert done_call.result.get("stopReason")? == "end_turn"
+        client.child.close_stdin()
+        let status = wait client.child?
+        assert status.exited_with(0)
+        "CLIENT:" + id
+      }
+    } |> collect()
+    let server_result = outcomes[0]
+    assert server_result.starts_with("SERVER:")
+    let client_result = outcomes[1]
+    assert client_result.starts_with("CLIENT:")
+    let session_id = client_result[7..]
+    let upstream = json.decode(server_result[7..])?.require(Map[Any])?
+    let bodies = upstream.get("bodies")?.require(List[Any])?
+    assert "MAIL:old" in bodies[1].require(Str)?
+    assert marker.exists() ?? false
+    let log_text = (home / ".fx" / f"sessions/v2/{session_id}/log.jsonl").read_text()?
+    assert "\"kind\":\"turn_committed\"" in log_text and "MAIL:old" in log_text and "old mail sent" in log_text
+  }
+}

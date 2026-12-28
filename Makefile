@@ -19,7 +19,7 @@ $(error unsupported host for XSH runtime asset: $(HOST_SYSTEM) $(HOST_MACHINE))
 endif
 RUNTIME_ASSET ?= $(TMPDIR)/xsh-release-12ec751eb459b63b7dc98f3336f4f07507a530ba-$(XFX_RUNTIME_TARGET)
 XMCP_ARCHIVE ?= $(CURDIR)/conformance/x3/xmcp-modules.zip
-MODULES_PATH := $(CURDIR)/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb
+MODULES_PATH := $(CURDIR)/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a
 XSH_ROOT := $(TMPDIR)/xsh
 TOOLS := $(XSH_ROOT)/target/debug
 

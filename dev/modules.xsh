@@ -1,6 +1,6 @@
 ##! Qualify the pinned Buildlib nested launcher offline against the XMCP archive.
 
-const ARCHIVE_SHA = "5a3a2660d4c753d26903ddb1c12cc4170b0d530cb4f9765d1a3038bac010daeb"
+const ARCHIVE_SHA = "96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a"
 const MODULE_FILES = [
   "mcp.xsh",
   "mcp/client.xsh",
