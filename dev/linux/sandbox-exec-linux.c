@@ -31,6 +31,10 @@
  *   denial projection (the fault policy) uses a seccomp kill on connect and a
  *   parent that re-raises SIGKILL so the driver observes the frozen SIGKILL
  *   projection unchanged.
+ * - /proc is exposed read-only because Linux runtimes (and child processes)
+ *   resolve /proc/self/exe and /proc/self/fd through procfs and an unprivileged
+ *   user namespace cannot mount a fresh procfs; the Darwin profiles have no
+ *   procfs and use _NSGetExecutablePath and fd APIs instead.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -116,9 +120,7 @@ static int deny_read_count;
 static char *deny_write_literals[MAX_PATHS];
 static int deny_write_count;
 
-static int process_fork_allow;
 static int process_fork_kill;
-static int network_allow;
 static int network_kill;
 
 static Spec specs[MAX_SPECS];
@@ -302,7 +304,6 @@ static void add_path(char **list, int *count, char *value) {
 }
 
 static void handle_file_rule(const Node *rule, int allow, int read) {
-  int kill = has_send_kill(rule);
   for (int i = 0; i < rule->count; i++) {
     const Node *filter = rule->items[i];
     if (!filter->list || filter->count < 2) continue;
@@ -311,7 +312,6 @@ static void handle_file_rule(const Node *rule, int allow, int read) {
       if (allow) add_path(read ? read_literals : write_literals, read ? &read_literal_count : &write_literal_count, value);
       else if (read) add_path(deny_read_literals, &deny_read_count, value);
       else add_path(deny_write_literals, &deny_write_count, value);
-      (void)kill;
     } else if (node_is(filter->items[0], "subpath")) {
       char *value = resolve_value(filter->items[1]);
       if (allow) add_path(read ? read_subpaths : write_subpaths, read ? &read_subpath_count : &write_subpath_count, value);
@@ -341,21 +341,17 @@ static void parse_rules(Node *root) {
           }
         }
       } else if (strcmp(op, "process-fork") == 0) {
-        if (allow) process_fork_allow = 1;
-        else if (has_send_kill(rule)) process_fork_kill = 1;
+        if (!allow && has_send_kill(rule)) process_fork_kill = 1;
       } else if (strcmp(op, "file-read*") == 0) {
         handle_file_rule(rule, allow, 1);
       } else if (strcmp(op, "file-write*") == 0) {
         handle_file_rule(rule, allow, 0);
       } else if (strcmp(op, "network-outbound") == 0) {
-        if (allow) network_allow = 1;
-        else if (has_send_kill(rule)) network_kill = 1;
+        if (!allow && has_send_kill(rule)) network_kill = 1;
       }
       cursor++;
     }
   }
-  (void)process_fork_allow;
-  (void)network_allow;
 }
 
 /* ---------- Linux path translation and mounts ---------- */
@@ -654,7 +650,6 @@ static void drop_capabilities(void) {
   if (syscall(SYS_capset, &header, data) != 0) die("capset: %s", strerror(errno));
 }
 
-/* Avoid a link-time dependency on libcap headers by declaring capset via raw syscall above. */
 
 int main(int argc, char **argv) {
   int argi = 1;
@@ -747,12 +742,12 @@ int main(int argc, char **argv) {
   gid_t gid = getgid();
   char cwd[4096];
   if (!getcwd(cwd, sizeof(cwd))) die("getcwd: %s", strerror(errno));
-  /* Linux runs resolve their own executable through /proc/self/exe (Darwin uses
-   * _NSGetExecutablePath). The helper execs the subject in place, so this pid is the
-   * subject's pid; expose only its own proc directory read-only at /proc/self. */
-  char procself[64];
-  snprintf(procself, sizeof(procself), "/proc/%d", (int)getpid());
-  add_spec(procself, "/proc/self", 0, 1, 0);
+  /* Linux runtimes resolve their own executable and open directory handles through
+   * /proc/self (Darwin uses _NSGetExecutablePath and fd-based paths), and child
+   * processes need their own /proc/self too. A fresh procfs cannot be mounted in an
+   * unprivileged user namespace, so expose the host procfs read-only; it is the
+   * Linux counterpart of the Darwin metadata allowances. */
+  add_spec("/proc", "/proc", 0, 1, 1);
 
   if (unshare(CLONE_NEWUSER | CLONE_NEWNS) != 0) die("unshare: %s", strerror(errno));
   char map[64];
@@ -792,15 +787,7 @@ int main(int argc, char **argv) {
     free(dst);
     free(dummy);
   }
-  for (int i = 0; i < deny_write_count; i++) {
-    /* Already added by build_specs with their real source; nothing to do. */
-  }
-
   sort_specs();
-  if (getenv("XFX_SANDBOX_DEBUG")) {
-    fprintf(stderr, "debug: read_sub=%d write_sub=%d deny_read=%d deny_write=%d exec=%d specs=%d\n", read_subpath_count, write_subpath_count, deny_read_count, deny_write_count, exec_allow_count, spec_count);
-    for (int i = 0; i < spec_count; i++) fprintf(stderr, "debug: spec %d %s <- %s rw=%d noexec=%d\n", i, specs[i].path, spec_source[i], specs[i].rw, specs[i].noexec);
-  }
   mount_all();
 
   /* Remove deny-read placeholder names from the new root; the mounts hold the inodes. */

@@ -102,13 +102,18 @@ chmod 755 "$work/wt/fx/zig-out/bin/fx" "$work/home/.local/bin/fx"
 cat > "$work/run-grade.sh" <<'SCRIPT'
 #!/bin/sh
 set -u
-: "${X1_ROOT:?}" "${OUT:?}" "${HEAD:?}" "${STAGED:?}"
+: "${X1_ROOT:?}" "${OUT:?}" "${HEAD:?}" "${STAGED:?}" "${PIN:?}" "${TARGET:?}"
 root=$X1_ROOT
 work=$root/.work
 export XSH_PREPARED_CACHE=off
-export TMPDIR="$work/tmp"
+export TMPDIR="${TMPDIR:-/tmp}"
 export X1_ROOT="$root"
 export HOME="$work/home"
+# The frozen diskFull check reads the pinned Linux xsh release from TMPDIR. Keep
+# TMPDIR on the container filesystem so test homes and journals do not pay the
+# host bind-mount write latency; stage the same digest-pinned runtime there.
+cp "$work/tmp/xsh-release-$PIN-$TARGET" "$TMPDIR/xsh-release-$PIN-$TARGET"
+chmod 755 "$TMPDIR/xsh-release-$PIN-$TARGET"
 apk add --no-cache bash git nodejs procps strace gcc musl-dev linux-headers tar findutils >/dev/null 2>&1 || {
   echo "apk add failed" >&2
   exit 1
@@ -135,8 +140,8 @@ chmod 755 "$work/run-grade.sh"
 status=0
 docker --context "$context" run --rm --init --security-opt seccomp=unconfined \
   -v "$tree:/tree" -v "$work:/tree/.work" -v "$out:/out" -v "$usr:/tree/.work/home/usr:ro" \
-  -w /tree -e TMPDIR=/tree/.work/tmp -e X1_ROOT=/tree -e OUT=/out \
-  -e HEAD="$head" -e STAGED="$staged" \
+  -w /tree -e TMPDIR=/tmp -e X1_ROOT=/tree -e OUT=/out \
+  -e HEAD="$head" -e STAGED="$staged" -e PIN="$pin" -e TARGET="$target" \
   "$image" sh /tree/.work/run-grade.sh || status=$?
 
 echo "tree: $tree ($staged)"
