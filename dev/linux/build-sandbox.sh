@@ -6,9 +6,10 @@
 ##! Compiles dev/linux/sandbox-exec-linux.c into .work/tmp/sandbox-exec-linux by default.
 ##! Needs a Linux C compiler with musl headers and Linux kernel headers (alpine: gcc musl-dev linux-headers).
 set -eu
+unset CDPATH
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../.." && pwd -P)
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
 out=${1:-$root/.work/tmp/sandbox-exec-linux}
 mkdir -p "$(dirname -- "$out")"
 cc=${CC:-cc}

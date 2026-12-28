@@ -11,8 +11,9 @@
 ##! dev/linux/verify-linux.xsh. The container needs `--security-opt seccomp=unconfined` so the
 ##! sandbox helper can create unprivileged user and mount namespaces.
 set -eu
+unset CDPATH
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 stage=
 out=
 fx=
@@ -44,10 +45,11 @@ xsh_asset="$root/.work/tmp/xsh-release-$pin-$target"
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{ print $1 }'
+    digest=$(sha256sum "$1") || return 1
   else
-    shasum -a 256 "$1" | awk '{ print $1 }'
+    digest=$(shasum -a 256 "$1") || return 1
   fi
+  printf '%s\n' "${digest%% *}"
 }
 
 [ -f "$xsh_asset" ] || { echo "missing pinned runtime asset: $xsh_asset" >&2; exit 1; }
@@ -57,7 +59,8 @@ if [ -z "$fx" ]; then
   done
 fi
 [ -n "$fx" ] && [ -f "$fx" ] || { echo "missing Linux FX oracle binary: pass --fx PATH" >&2; exit 1; }
-if [ "$(sha256 "$fx")" != "$fx_sha" ]; then
+fx_digest=$(sha256 "$fx") || exit 1
+if [ "$fx_digest" != "$fx_sha" ]; then
   echo "Linux FX oracle digest mismatch: $fx" >&2
   exit 1
 fi
@@ -66,7 +69,10 @@ fi
 absolute() {
   case "$1" in
     /*) printf '%s\n' "$1" ;;
-    *) printf '%s\n' "$(pwd -P)/$1" ;;
+    *)
+      dir=$(pwd -P) || return 1
+      printf '%s\n' "$dir/$1"
+      ;;
   esac
 }
 fx=$(absolute "$fx")
@@ -81,7 +87,10 @@ work="$stage/work"
 
 rm -rf "$tree" "$work" "$out"
 mkdir -p "$tree" "$work/tmp/xsh/target/debug" "$out"
-git -C "$root" archive --format=tar "$head" | tar -xf - -C "$tree"
+archive="$stage/archive.tar"
+git -C "$root" archive --format=tar "$head" > "$archive"
+tar -xf "$archive" -C "$tree"
+rm -f "$archive"
 (
   cd "$tree"
   git init -q
@@ -148,7 +157,8 @@ echo "tree: $tree ($staged)"
 echo "subject: $head"
 echo "outputs: $out"
 if [ -s "$out/grade-report.json" ]; then
-  echo "grade report sha256: $(sha256 "$out/grade-report.json")"
+  report_digest=$(sha256 "$out/grade-report.json") || exit 1
+  echo "grade report sha256: $report_digest"
   jaq_bin=$(command -v jaq || true)
   [ -n "$jaq_bin" ] || jaq_bin="${HOME}/.local/bin/jaq"
   if [ -x "$jaq_bin" ]; then
