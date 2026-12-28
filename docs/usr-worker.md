@@ -159,8 +159,9 @@ size against `bootstrap/buildlib-tasks.lock`, verifies every extracted XMCP
 module row against the lock, and refuses a pre-existing output. The archive
 contains `bin/xsh` (the pinned runtime), `src/`, `modules/` (the pinned XMCP
 closure), `xsht-config.ini` (`module_path = src` then `modules`) and an `xfx`
-launcher displaces `bin/xsh` directly (compiled by `dev/launcher.c`; `zig` must
-be on `PATH`, here `~/.local/share/zig/current/bin`). `archive.create` writes a
+launcher (compiled by `dev/launcher.c`) that `execv`s `bin/xsh` with the right
+entry; `zig` must be on `PATH` (here `~/.local/share/zig/current/bin`).
+`archive.create` writes a
 tar with sorted entries and no timestamps or owners, but the xz stream's block
 layout can differ between builds of the same tree and runtime (observed sizes
 differing by a few KiB), so pin the recorded sizes and SHA-256 below.
