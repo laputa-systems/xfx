@@ -8,7 +8,7 @@ This note records the Linux-adapted evaluator variant for the frozen 100-case X1
 
 | field | value |
 | --- | --- |
-| subject (branch commit) | `05c982b0664bf31ec6f41a42eca6ef772def7573` |
+| subject (graded commit, `git rev-parse HEAD` at run) | `05c982b0664bf31ec6f41a42eca6ef772def7573` |
 | staged tree commit | `2e377b8999af8a23b9c288b78ad20b8c835a5d58` |
 | evaluator digest | `e912073ee6fd9ea8a8366e825e098769302d71282ec348d59be0b2cf2886ad5a` |
 | corpus digest | `ab2fbd98724e7e26b94ff0f1faec484f929837d2db8bb66992f0dedebc040a4d` |
@@ -21,10 +21,10 @@ Per stage: the 8 vertical rows are three-way equal (`loopback.vertical(built FX)
 
 Environment: `docker --context ctrs`, `alpine:3` (`sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e`, Alpine 3.25.1 aarch64), kernel `7.3.7` aarch64, 17 CPUs, `--init --security-opt seccomp=unconfined`, `apk add --no-cache bash git nodejs procps strace gcc musl-dev linux-headers tar findutils`. `procps` supplies GNU `ps` (`lstart=`) for the pinned usr bridge's process checks; `bash` supplies `/bin/bash` for FX shell options; Node is v26.15.1 (`nodejs` package in the image, LTS). The unconfined seccomp profile is required only so the sandbox helper can create unprivileged user and mount namespaces; default Docker seccomp refuses `unshare(CLONE_NEWUSER|CLONE_NEWNS)` (bubblewrap failed the same way) and Landlock is unavailable in this kernel (`landlock_create_ruleset` returns `ENOSYS` even unconfined).
 
-Reproduce from the branch checkout:
+Reproduce at the graded commit (later docs-only commits leave the evaluator/corpus digests and 100/100 result unchanged, while the report's `subject` and report sha256 track that commit):
 
 ```
-dev/linux/run-grade-linux.sh
+git checkout 05c982b0664bf31ec6f41a42eca6ef772def7573 && dev/linux/run-grade-linux.sh
 ```
 
 The runner stages `git archive HEAD` into `.work/tmp/linux-prior-grade/aarch64-linux-musl/tree`, mounts a private `.work` carrying the pinned XSH runtime, the static Linux FX oracle, node/usr and gcc, builds `dev/linux/sandbox-exec-linux` via `dev/linux/build-sandbox.sh`, and runs `dev/linux/verify-linux.xsh` -> `dev/linux/grade-linux.xsh` in `alpine:3` with `--security-opt seccomp=unconfined`. The grader output is `grade-report.json` (`sha256 6d4afb693944…`), `grade.err` holds the loopback timing lines only. `run-grade-linux.sh` is invocation plumbing and is not hashed into the evaluator/corpus digests, mirroring `dev/linux-qual.sh`.
