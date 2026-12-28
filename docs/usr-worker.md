@@ -144,10 +144,11 @@ XFX ships as a relocatable, per-target archive built from a commit with the
 pinned XSH runtime and the pinned XMCP module closure:
 
 ```
+PATH="$HOME/.local/share/zig/current/bin:$PATH" \
 XSH_MODULE_PATH="$PWD/.work/tmp/x3-modules-cache/..." \
 TMPDIR="$PWD/.work/tmp" \
   .work/tmp/xsh/target/debug/xsh dev/artifact.xsh -- "$PWD" darwin-arm64 \
-  .work/tmp/xsh-release-7ba9a9736234a99d5fa9aa6fc1cff44a65c119bd-aarch64-apple-darwin \
+  .work/tmp/xsh-release-12ec751eb459b63b7dc98f3336f4f07507a530ba-aarch64-apple-darwin \
   out/xfx-darwin-arm64.tar.xz
 ```
 
@@ -158,9 +159,11 @@ size against `bootstrap/buildlib-tasks.lock`, verifies every extracted XMCP
 module row against the lock, and refuses a pre-existing output. The archive
 contains `bin/xsh` (the pinned runtime), `src/`, `modules/` (the pinned XMCP
 closure), `xsht-config.ini` (`module_path = src` then `modules`) and an `xfx`
-launcher script that resolves its own directory. `archive.create` writes a tar
-with sorted entries and no timestamps or owners, so repeated builds of the same
-tree and runtime give the same SHA-256.
+launcher displaces `bin/xsh` directly (compiled by `dev/launcher.c`; `zig` must
+be on `PATH`, here `~/.local/share/zig/current/bin`). `archive.create` writes a
+tar with sorted entries and no timestamps or owners, but the xz stream's block
+layout can differ between builds of the same tree and runtime (observed sizes
+differing by a few KiB), so pin the recorded sizes and SHA-256 below.
 
 Verification on a built archive: extract it to any directory and run
 `env -i HOME=<dir> TMPDIR=<dir> PATH=/usr/bin:/bin <dir>/xfx --version` (prints
