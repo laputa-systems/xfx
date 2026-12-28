@@ -305,3 +305,13 @@ Built with `dev/artifact.xsh` from main `4b47241` with the XSH runtime `release-
 | linux-x64 | 10,387,976 | `2d20df323f537fde3e6c4884c510bef4050e9c2c4a047caa9aa1217d9892114b` |
 
 Built with `dev/artifact.xsh` from main `695c8c0` (src tree `e4a465b`) with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`. The files in `out/` are this set (the earlier `4b47241`/`6dc10ba` files were replaced). Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands: /sessions lists committed sessions in this workspace; /resume <number|id> switches; /new starts a fresh session.` and `--resume ID`. As before, xz block layout differs between rebuilds of the same tree, so pin these exact digests and files.
+
+## Artifacts at `3f5ef74` (automatic threshold compaction across TUI, ask and ACP; on the `12ec751eb` runtime; supersedes `695c8c0`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,102,908 | `065b19d6c06591e8d483868e0db42d078bd1ea737126134bd348c5fcd684b1b6` |
+| linux-arm64 | 8,823,716 | `b50f5d6e8d14e556829f243fba1efd993d3aa1b055161dc96c75a3078b913a0f` |
+| linux-x64 | 10,390,292 | `1b8dca2154721e2672ed5ad86654a58fa00e950f434326554448770bea06556c` |
+
+Built with `dev/artifact.xsh` from main `3f5ef74` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`; the files in `out/` are this set. Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands: …` and `--resume ID`. Pin these exact files and digests (xz layout differs between rebuilds of the same tree).
