@@ -52,7 +52,7 @@ proc seed_rolled(fx_home: Path, workspace: Str, id: Str, label: Str, turns: Int)
   var history = []
   var done = 0
   loop {
-    break when done >= turns and sealed_names(fx_home, id)?.len() >= 2
+    break when done >= turns and sealed_names(fx_home, id)?.len() >= 2 and (fx_home / f"sessions/v2/{id}/log.jsonl").read_text()?.byte_len() >= 380000
     assert done < 16, "seed did not roll the journal"
     done += 1
     let prompt: Map[Any] = {role: "user", content: f"{done}:{chunk}"}
@@ -150,7 +150,12 @@ test journal_segments_resume_in_headless_ask_across_a_roll {
     assert names_before.len() >= 2, f"seed left {names_before.len()} sealed segments"
     let digests_before = sealed_digests(fx_home, session_id)?
     let active_before = active_path(fx_home, session_id).read_text()?
-    let prompt_text = "P".repeat(180000)? + " next step"
+    # 110000 bytes keeps the resumed submission over the roll threshold while staying under
+    # Linux's 128 KiB single-argv limit (MAX_ARG_STRLEN) when passed to `ask --`.
+    # 70000 bytes is below Linux's 128 KiB single-argv limit (MAX_ARG_STRLEN) when passed to
+    # `ask --`; the seed below leaves the active segment near MAX_LOG so this prompt still
+    # forces a roll on resume (roll requires active + 2 * record > MAX_LOG).
+    let prompt_text = "P".repeat(70000)? + " next step"
     let listener = net.listen("127.0.0.1", 0)?
     (fx_home / "settings.json").write(json.encode(meta_settings(listener.port, {auto: false}))?)
     let jobs = [0, 1] |> par-map(jobs: 2) { |which|
