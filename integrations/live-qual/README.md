@@ -1,10 +1,23 @@
 # Bounded live qualification lane (owner-gated)
 
-The usr retirement ledger has 12 blocked rows that are offline-complete and wait only on
-one bounded live-provider turn or check: `FX-01`, `FX-02`, `FX-08`, `FX-17`, `PI-01`,
-`PI-02`, `PI-03`, `PI-04`, `CX-01`, `CX-02`, `CG-07`, `XD-06`. Authorization and
-credentials are the owner's; this directory keeps the lane staged so it is one command
-when they say go. It changes nothing in production.
+The [usr retirement corpus](https://github.com/joshuarli/usr/blob/main/docs/xfx-xd-retirement-corpus.json)
+owns the qualification rows. Check `fleet/fleet decisions --repo joshuarli/usr --all`
+from Stuff before resuming. Each route has a separate authorization boundary.
+
+| Scope | Canonical usr record |
+| --- | --- |
+| OpenCode Go | [USR-302/opencode-go](https://github.com/joshuarli/usr/blob/main/work/decisions/usr-302-opencode-go.json) |
+| Gateway | [USR-303/gateway](https://github.com/joshuarli/usr/blob/main/work/decisions/usr-303-gateway.json) |
+| OpenRouter | [USR-304/openrouter](https://github.com/joshuarli/usr/blob/main/work/decisions/usr-304-openrouter.json) |
+| Subscription sign-in | [USR-305/subscription-login](https://github.com/joshuarli/usr/blob/main/work/decisions/usr-305-subscription-login.json) |
+| Live subscription qualification | [USR-306/subscription-live](https://github.com/joshuarli/usr/blob/main/work/decisions/usr-306-subscription-live.json) |
+
+Keep staging offline. An absent record, a staged archive or a successful sign-in
+grants no permission for a live call. Plan sharing requires explicit consent.
+The original staging scope covered `FX-01`, `FX-02`, `FX-08`, `FX-17`, `PI-01`,
+`PI-02`, `PI-03`, `PI-04`, `CX-01`, `CX-02`, `CG-07` and `XD-06`. The route
+table below only lists direct coverage. A provider turn alone cannot establish
+interactive harness integration (`FX-17`) or workflow parity (`CX-02`).
 
 ## One command
 
