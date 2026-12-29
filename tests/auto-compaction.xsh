@@ -377,17 +377,30 @@ test auto_compaction_fires_before_the_journal_limit_and_disabled_append_fails_cl
     store.finish(ds, messages, [{prompt_tokens: 300, output_tokens: 50, purpose: "primary"}])
     let disabled_log = fx_home / f"sessions/v2/{disabled_id}/log.jsonl"
     let disabled_before = disabled_log.read_text()?
+    let disabled_sealed = fx_home / f"sessions/v2/{disabled_id}/segments/000001.jsonl"
     (fx_home / "settings.json").write(json.encode(meta_settings(9, 131072, {auto: false, threshold_tokens: 10000000, threshold_bytes: store.MAX_LOG}))?)
     let refused = run_xfx(root, modules, home, work, ["ask", "--resume", disabled_id, "--json", "--", "after big"])?
     assert refused.exit == 1
     let refused_receipt: Map[Any] = json.decode(refused.stdout.trim())?.require()?
     assert refused_receipt.get("error")? == "TurnFailed"
-    assert disabled_log.read_text()? == disabled_before
-    let blocked: List[Any] = [@messages, {role: "user", content: "after big"}]
-    match store.pending(ds, blocked) {
+    # Segmented journals roll a settled session near MAX_LOG instead of failing: the
+    # previous log is sealed unchanged and the pending record starts a fresh segment.
+    assert disabled_sealed.read_text()? == disabled_before
+    assert disabled_log.read_text()? != disabled_before
+    assert disabled_log.read_text()?.byte_len() <= store.MAX_LOG
+    assert store.begin(fx_home, workspace, disabled_id, "omlx", "local-model", true) is Err(_)
+    # A turn that cannot fit one fresh segment still fails closed before writing anything.
+    let recovered = store.begin(fx_home, workspace, disabled_id, "omlx", "local-model", true, true)?
+    let disabled_history = store.history(recovered)?
+    assert disabled_history.len() == 2
+    let huge = "Z".repeat(300000)?
+    let blocked: List[Any] = [@disabled_history, {role: "user", content: huge}, {role: "assistant", content: huge}]
+    let untouched = disabled_log.read_text()?
+    match store.pending(recovered, blocked) {
       Ok(_) => fail "disabled automatic compaction append succeeded past the journal limit"
       Err(cause) => assert cause.message == "session log exceeds limit", cause.message
     }
+    assert disabled_log.read_text()? == untouched
   }
 }
 

@@ -244,7 +244,8 @@ proc load_session_info(cfg: identity.AcpConfig, control: Path, id: Str) -> Resul
     return Ok(SessionInfo(cwd:, servers:, raw_servers:))
   }
   let root = fs.open_root(cfg.home)?
-  let rel = log_rel(id)?
+  let active = log_rel(id)?
+  let rel = if root.exists(active) { active } else { fp"sessions/v2/{id}/segments/000001.jsonl".require(RelPath)? }
   let snapshot = root.read_regular(rel, max_bytes: 65536)?
   let text = snapshot.data as Str
   let lines = text.split("\n")
@@ -258,7 +259,9 @@ proc load_session_info(cfg: identity.AcpConfig, control: Path, id: Str) -> Resul
 proc session_exists(cfg: identity.AcpConfig, id: Str) -> Bool {
   let root = fs.open_root(cfg.home) ?? { |_| return false }
   let rel = if let Ok(found) = log_rel(id) { found } else { return false }
-  root.exists(rel) ?? false
+  return true when root.exists(rel) ?? false
+  let segments = if let Ok(found) = fp"sessions/v2/{id}/segments".require(RelPath) { found } else { return false }
+  root.exists(segments) ?? false
 }
 
 proc params_of(raw: Map[Any]) -> Result[Map[Any], Error] {

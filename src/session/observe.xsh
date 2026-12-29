@@ -290,9 +290,9 @@ proc observe_compact(home: Path, session: Str, xd: List[Any], xd_error: Str?) ->
 }
 
 proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> Result[Map[Any]?, Error] {
-  let path = home / f"sessions/v2/{session}/log.jsonl"
-  return Ok(null) unless path.exists() ?? { |_| false }
-  let text = path.read_text() ?? { |_| return Ok(null) }
+  let texts = log_store.journal_texts(home, session)?
+  return Ok(null) when texts.is_empty()
+  let text = texts.join("")
   var cwd = ""
   var created_at = null
   var committed = []
@@ -316,7 +316,7 @@ proc observe_legacy(home: Path, session: Str, xd: List[Any], xd_error: Str?) -> 
     let stamp = int_of(record.get("ts") ?? null)
     if kind == "session_created" {
       cwd = text_of(record.get("workspace") ?? null) ?? ""
-      created_at = stamp
+      if created_at == null { created_at = stamp }
       last_stamp = stamp
       continue
     }

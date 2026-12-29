@@ -239,7 +239,7 @@ export proc auto_before_turn(cmd: identity.Ask, session: Str, workspace: Str, hi
     previous_bound = bound
   }
   let final_messages: List[Any] = [@current, {role: "user", content: prompt}]
-  let projected = store.project_submit(s, final_messages)?
+  let projected = store.project_turn(s, final_messages)?
   fail "session log exceeds limit" when projected > store.MAX_LOG
   Ok(Auto(history: current, inputs:, outputs:, rounds:))
 }

@@ -45,7 +45,7 @@ Result JSON (the tool result `content`):
 
 ## Retained child sessions
 
-A spawned child is a normal session under `<FX_HOME>/sessions/v2/<child id>/log.jsonl` (provider and model are the pinned child ones), so `xfx observe --json` reports it and its usage like any other session. Alongside the log, `child.json` records `{"parent": "<parent session id>", "prompt": "…", "created_at": …}`; `resume` only accepts a child whose `parent` matches the calling session, and `list` reads those sidecars.
+A spawned child is a normal session under `<FX_HOME>/sessions/v2/<child id>/` (`log.jsonl` plus sealed `segments/NNNNNN.jsonl` when the journal rolls; provider and model are the pinned child ones), so `xfx observe --json` reports it and its usage like any other session. Alongside the log, `child.json` records `{"parent": "<parent session id>", "prompt": "…", "created_at": …}`; `resume` only accepts a child whose `parent` matches the calling session, and `list` reads those sidecars.
 
 ## Limits
 
