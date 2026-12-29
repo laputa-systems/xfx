@@ -315,3 +315,13 @@ Built with `dev/artifact.xsh` from main `695c8c0` (src tree `e4a465b`) with the 
 | linux-x64 | 10,390,292 | `1b8dca2154721e2672ed5ad86654a58fa00e950f434326554448770bea06556c` |
 
 Built with `dev/artifact.xsh` from main `3f5ef74` with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`; the files in `out/` are this set. Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke under `env -i HOME=<dir> PATH=/usr/bin:/bin`: `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands: …` and `--resume ID`. Pin these exact files and digests (xz layout differs between rebuilds of the same tree).
+
+## Artifacts at `be6d598` (segmented session journals + automatic compaction; on the `12ec751eb` runtime; supersedes `3f5ef74`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,104,508 | `1dcda6bf8fc5b6e28ed401abb50c1d72dee59de2bb573c71ee9fa04592bf90b4` |
+| linux-arm64 | 8,825,404 | `a483352dc7f56f6d8f7f3a61a03ff66b7994dac8f8207e5366c88bd43a710c08` |
+| linux-x64 | 10,391,968 | `b290de091a114a154fb8c6d9c43041fc65eefdf94ed6e80aec29d8c9296ea569` |
+
+Built with `dev/artifact.xsh` from main `be6d598` (src tree `71b19ef`; `be6d598` changes only a test) with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`; the files in `out/` are this set (a rebuild at `be6d598` reproduced these digests byte-for-byte). Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands:`. Archives contain `bin/`, `modules/`, `src/`, `xfx` and `xsht-config.ini` (no tests, no revision manifest).
