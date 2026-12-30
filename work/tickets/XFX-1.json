@@ -1,0 +1,24 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xfx",
+    "id": "XFX-1"
+  },
+  "title": "Meet the performance budgets against FX",
+  "priority": "P2",
+  "state": "open",
+  "problem": "Performance work has been suspended since 2026-12-26, and the roadmap keeps it suspended until the owner lifts it. The functional suites have since passed on macOS arm64, Linux arm64 and Linux x86_64 at be6d598. The budgets in docs/roadmap.md are unmeasured.",
+  "recommendation": "Compare with the exact FX baseline on the same host and corpus. Measure before changing code.",
+  "done_when": [
+    "Wall time, peak memory, first paint and cancellation latency are measured against FX for the critical workloads.",
+    "Each provisional budget in docs/roadmap.md is met, or the roadmap records why not."
+  ],
+  "scope": [
+    "src",
+    "docs/roadmap.md"
+  ],
+  "decision_ids": [
+    "XFX-1/performance"
+  ]
+}
