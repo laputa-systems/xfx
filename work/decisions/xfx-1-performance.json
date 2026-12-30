@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "XFX-1/performance",
+  "repo": "laputa-systems/xfx",
+  "question": "Should xfx performance work resume?",
+  "kind": "hold",
+  "options": [
+    {
+      "id": "resume",
+      "label": "Resume, measuring against FX first"
+    },
+    {
+      "id": "hold",
+      "label": "Keep it suspended"
+    }
+  ],
+  "reason": "You suspended it until the functional gates were done. They passed on all three targets on 2026-12-29.",
+  "risk": "Tuning can bring back correctness faults, so each change must rerun the frozen suites.",
+  "recommendation": "resume",
+  "blocked": [
+    {
+      "repo": "laputa-systems/xfx",
+      "id": "XFX-1"
+    }
+  ],
+  "evidence": [
+    {
+      "ref": "docs/roadmap.md:92",
+      "revision": "30676437658d1b10ec5383849f9b22d03ec1a46e",
+      "status": "ready"
+    }
+  ],
+  "prerequisites": [],
+  "answers": [],
+  "fulfillment": []
+}
