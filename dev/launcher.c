@@ -35,7 +35,7 @@ static int in_list(const char *value, const char *const *items) {
 
 static const char *entry_for(int argc, char **argv) {
   static const char *const help_words[] = {"--version", "-h", "--help", NULL};
-  static const char *const help_commands[] = {"ask", "acp", "tui", "trust", "observe", "subscription", "status", "doctor", NULL};
+  static const char *const help_commands[] = {"ask", "acp", "tui", "trust", "observe", "subscription", "stencil", "status", "doctor", NULL};
   static const char *const profile_help_commands[] = {"ask", "acp", "tui", "trust", "observe", "status", "doctor", NULL};
   int help = 0;
   if (argc <= 1) {
@@ -55,6 +55,7 @@ static const char *entry_for(int argc, char **argv) {
   }
   if (!strcmp(command, "status") || !strcmp(command, "doctor") || !strcmp(command, "trust")) return "info";
   if (!strcmp(command, "subscription")) return "subscription";
+  if (!strcmp(command, "stencil")) return "stencil";
   if (!strcmp(command, "acp")) return "acp";
   if (!strcmp(command, "tui")) return "tui";
   if (!strcmp(command, "settings")) return "settings";
