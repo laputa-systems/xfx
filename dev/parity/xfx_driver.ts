@@ -362,13 +362,14 @@ export class XfxSession {
     } else {
       pieces = [Buffer.from(text, "utf8")];
     }
-    // Split pieces are separated by less than the decoder's 25 ms lone-escape
-    // poll window (XFX tui app POLL_MS=25) so a sequence split across reads is
-    // reassembled as one key sequence rather than read as a slow human's Esc.
-    for (let index = 0; index < pieces.length; index += 1) {
-      if (index > 0) await Bun.sleep(10);
-      this.sendHex(pieces[index]!);
-    }
+    // Split pieces are written as consecutive tmux send-keys commands with no
+    // added delay: each tmux client spawn is ~8 ms (measured 7.1-12.1 ms
+    // between reads over 74 gaps on a loaded host), well inside XFX's 25 ms
+    // lone-escape poll window (src/tui/app.xsh POLL_MS=25), so a sequence
+    // split across reads is reassembled as one key sequence rather than read
+    // as a slow human's Esc. Sleeping between pieces pushed the gap over the
+    // 25 ms window under load and made M06's split chunkings flaky.
+    for (const piece of pieces) this.sendHex(piece);
     await Bun.sleep(8);
   }
 
