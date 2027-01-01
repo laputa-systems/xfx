@@ -3,8 +3,10 @@
 
 use composition.subagent as child_tool
 use config.identity
+use fs
 use json
 use random
+use session.admission
 use session.child
 use session.child_process as runner
 use session.route_fallback
@@ -45,6 +47,12 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
   }
   var fallback_detail: Any = null
   if let detail = record.fallback_detail { fallback_detail = detail }
+  var worktree: Any = null
+  if let found = record.worktree { worktree = found }
+  var branch: Any = null
+  if let found = record.branch { branch = found }
+  var lease: Any = null
+  if let found = record.lease { lease = found }
   let body: Map[Any] = {
     session: id,
     parent: record.parent,
@@ -70,6 +78,9 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
     route_status: child.route_status_name(record.route_status),
     routes_tried: record.routes_tried,
     fallback_detail: fallback_detail,
+    worktree: worktree,
+    branch: branch,
+    lease: lease,
   }
   body
 }
@@ -96,33 +107,77 @@ proc list_children(home: Path, workspace: Str, caller: Str) -> Result[child_tool
   Ok(child_tool.ok({children: rows}))
 }
 
+# Check the lease, open the child session and write the queued admitted record under the lease lock;
+# the Git worktree itself is created after the lock is released.
+proc open_admitted(cmd: identity.Ask, parent_id: Str, workspace: Str, child_id: Str, prompt: Str, settings: identity.Subagent, planned: admission.Plan, provider: Str, model: Str, effort: Str) -> Result[Unit, Error] {
+  cmd.home.mkdir()
+  let _lease_guard = fs.lock(cmd.home / "child-leases.lock", mode: 0o600)?
+  let holder = child.lease_holder(cmd.home, planned.lease, "")?
+  if let other = holder {
+    fail f"worktree {planned.worktree} is held by child {other} (lease {planned.lease})"
+  }
+  let opened = store.begin(cmd.home, planned.worktree, child_id, provider, model, false)?
+  let _ = opened
+  let spec = child.ChildAdmission(worktree: planned.worktree, branch: planned.branch, base_revision: planned.base_revision,
+    writable_paths: planned.writable_paths, attempt_limit: planned.attempt_limit, acceptance_proof: planned.acceptance_proof,
+    stop_on: planned.stop_on, lease: planned.lease)
+  let _ = child.create_queued(cmd.home, child_id, parent_id, workspace, child_tool.clip(prompt), model, effort, spec)?
+  Ok(())
+}
+
 proc start_child(cmd: identity.Ask, parent_id: Str, workspace: Str, call: child_tool.Call) -> Result[child_tool.Outcome, Error] {
   guard let settings = cmd.subagent else {
     return Ok(failed_call(call.session, "subagent is unavailable in this profile"))
   }
   let resuming = !call.session.is_empty()
   var child_id = call.session
-  if !resuming {
-    child_id = random.secure_bytes(16)?.hex()
-    return Ok(failed_call("", "cannot allocate a child session")) when child_id.is_empty()
-  }
+  var tree = ""
+  var scoped = false
   let candidates = route_fallback.candidates(settings, cmd.provider, cmd.route, cmd.url, cmd.auth_path)
   let now = time.now()
   let chosen = route_fallback.choose(workspace, candidates, now) ?? { return Ok(failed_call(child_id, f"child routes cannot be read ({.message})")) }
   var model = settings.model
   var effort = identity.effort_name(settings.effort)
-  if let route = chosen.route { model = route.model; effort = route.effort }
+  var provider = cmd.provider
+  if let route = chosen.route { model = route.model; effort = route.effort; provider = route.provider }
   if !resuming {
-    if let route = chosen.route {
-      let opened = store.begin(cmd.home, workspace, child_id, route.provider, route.model, false) ?? { return Ok(failed_call(child_id, f"child session cannot be opened ({.message})")) }
+    child_id = random.secure_bytes(16)?.hex()
+    return Ok(failed_call("", "cannot allocate a child session")) when child_id.is_empty()
+    if let input = call.admission {
+      let planned = admission.plan(workspace, child_id, input) ?? { return Ok(failed_call(child_id, .message)) }
+      let _ = open_admitted(cmd, parent_id, workspace, child_id, call.prompt, settings, planned, provider, model, effort) ?? { return Ok(failed_call(child_id, .message)) }
+      let _ = admission.create(planned) ?? {
+        let _ = child.spawn_failed(cmd.home, child_id, 1, f"child worktree cannot be created ({.message})")
+        return Ok(failed_call(child_id, f"child worktree cannot be created ({.message})"))
+      }
+      tree = planned.worktree
+      scoped = true
+    } else {
+      let opened = store.begin(cmd.home, workspace, child_id, provider, model, false) ?? { return Ok(failed_call(child_id, f"child session cannot be opened ({.message})")) }
       let _ = opened
-    }
-    let _ = child.create_queued(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort) ?? {
-      return Ok(failed_call(child_id, f"child record cannot be created ({.message})"))
+      let _ = child.create_queued(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort) ?? {
+        return Ok(failed_call(child_id, f"child record cannot be created ({.message})"))
+      }
     }
   } else {
-    let _ = child.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort, child.MODE_BACKGROUND, null) ?? {
+    let loaded = child.load(cmd.home, child_id) ?? { return Ok(failed_call(child_id, .message)) }
+    var admitted = false
+    if let existing = loaded {
+      if existing.worktree != null { admitted = true }
+    }
+    let begun = child.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort, child.MODE_BACKGROUND, null) ?? {
       return Ok(failed_call(child_id, .message))
+    }
+    if admitted {
+      let tree_path = begun.worktree ?? ""
+      let branch = begun.branch ?? ""
+      let base = begun.base_revision ?? ""
+      let _ = admission.ensure(workspace, tree_path, branch, base) ?? {
+        let _ = child.spawn_failed(cmd.home, child_id, begun.attempts, f"child worktree cannot be restored ({.message})")
+        return Ok(failed_call(child_id, f"child worktree cannot be restored ({.message})"))
+      }
+      tree = tree_path
+      scoped = true
     }
   }
   let record = child.load(cmd.home, child_id) ?? { return Ok(failed_call(child_id, .message)) }
@@ -139,19 +194,28 @@ proc start_child(cmd: identity.Ask, parent_id: Str, workspace: Str, call: child_
   let _ = route_fallback.write_route(cmd.home, child_id, route_fallback.RouteFields(route: route_fallback.target_of(route), status:, tried:, detail: chosen.detail)) ?? {
     return Ok(failed_call(child_id, f"child route cannot be recorded ({.message})"))
   }
+  let run_workspace = if scoped { tree } else { workspace }
+  var system_text = cmd.system
+  if scoped {
+    let block = admission.brief(tree, current.branch ?? "", current.base_revision ?? "", current.writable_paths, current.attempt_limit, current.acceptance_proof, current.stop_on)
+    system_text = if system_text.is_empty() { block } else { f"{system_text}\n\n{block}" }
+  }
+  let scoped_base: Str = if scoped { current.base_revision ?? "" } else { "" }
+  let scoped_writable: List[Str] = if scoped { current.writable_paths } else { [] }
   let job = child.ChildJob(
-    v: 1, child: child_id, parent: parent_id, owner: parent_id, workspace:, prompt: call.prompt,
+    v: 1, child: child_id, parent: parent_id, owner: parent_id, workspace: run_workspace, prompt: call.prompt,
     attempt: current.attempts, surface: child.surface_of(cmd.mode), provider: route.provider, route: route.route,
     url: route.url, model: route.model, effort: route.effort, steps: settings.steps,
     timeout_ms: settings.timeout_ms, policy: child_policy_of(cmd.policy), permission_mode: cmd.permission_mode,
-    rules: cmd.rules, system: cmd.system, tools: child_tools_for(cmd.tools), auth_path: route.auth_path, compaction: cmd.compaction,
+    rules: cmd.rules, system: system_text, tools: child_tools_for(cmd.tools), auth_path: route.auth_path, compaction: cmd.compaction,
     routes: route_fallback.remaining_after(candidates, chosen.index),
+    base_revision: scoped_base, writable_paths: scoped_writable,
   )
   child.write_job(cmd.home, child_id, job) ?? {
     let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child job cannot be written ({.message})")
     return Ok(failed_call(child_id, f"child job cannot be written ({.message})"))
   }
-  let launched = runner.launch_child(cmd.home, child_id, workspace) ?? {
+  let launched = runner.launch_child(cmd.home, child_id, run_workspace) ?? {
     let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child runner could not start ({.message})")
     return Ok(failed_call(child_id, f"child runner could not start ({.message})"))
   }

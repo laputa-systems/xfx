@@ -359,6 +359,7 @@ proc stop_reason(stop: runtime.Stop) -> Str {
   return "cancelled" when stop == .Cancelled
   return "refusal" when stop == .Refused
   return "max_turn_requests" when stop == .MaxTurnRequests
+  return "refusal" when stop == .StoppedOn
   "max_tokens"
 }
 

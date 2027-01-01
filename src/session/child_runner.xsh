@@ -6,6 +6,7 @@ use config.identity
 use fs
 use mcp.children
 use process
+use session.admission
 use session.child
 use session.child_process as runner
 use session.route_fallback
@@ -30,7 +31,6 @@ type StopState = {state: child.ChildState, result: child.ChildResult?, error: St
 proc stop_state(outcome: Result[runtime.Outcome, Error], cancelled: Bool) -> StopState {
   match outcome {
     Ok(settled) => {
-      let result = child.make_result(settled.text, settled.steps, settled.inputs, settled.outputs)
       var state: child.ChildState = child.STATE_FAILED
       if settled.stop == .EndTurn {
         state = child.STATE_COMPLETED
@@ -42,8 +42,15 @@ proc stop_state(outcome: Result[runtime.Outcome, Error], cancelled: Bool) -> Sto
         state = child.STATE_STEP_LIMIT
       } else if settled.stop == .MaxTokens {
         state = child.STATE_TOKEN_LIMIT
+      } else if settled.stop == .StoppedOn {
+        state = child.STATE_STOPPED_ON
       }
       if cancelled and state != child.STATE_COMPLETED { state = child.STATE_CANCELLED }
+      if state == child.STATE_STOPPED_ON {
+        let message = if settled.text.is_empty() { "scope violation" } else { settled.text }
+        return StopState(state:, result: null, error: message)
+      }
+      let result = child.make_result(settled.text, settled.steps, settled.inputs, settled.outputs)
       StopState(state:, result:, error: null)
     }
     Err(cause) => {
@@ -99,8 +106,12 @@ proc run_child(home: Path, id: Str) {
   let host = children.Host([])
   let hooks = runtime.child_hooks()
   let turn = runtime.ChildTurn(home:, id:, control:)
+  var scope_value: admission.Scope? = null
+  if !payload.base_revision.is_empty() {
+    scope_value = admission.Scope(worktree: payload.workspace, base_revision: payload.base_revision, writable_paths: payload.writable_paths)
+  }
   let route_run = route_fallback.Run(workspace: payload.workspace, home:, child: id, remaining: payload.routes, tried: [route_fallback.label_parts(payload.provider, payload.model, payload.effort)])
-  let outcome = runtime.execute(ask, id, state, hooks, host, control, deadline, extra: [child_tool.question_schema()], child_turn: turn, route: route_run)
+  let outcome = runtime.execute(ask, id, state, hooks, host, control, deadline, extra: [child_tool.question_schema()], child_turn: turn, route: route_run, scope: scope_value)
   let latest = child.load(home, id) ?? { |_| return Err(error.failure("child record is unreadable")) }
   var cancelled = (control / f"cancel-{id}").exists() ?? false
   if let record = latest { if record.cancel_requested { cancelled = true } }

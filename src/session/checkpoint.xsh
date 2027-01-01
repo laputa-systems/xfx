@@ -82,6 +82,7 @@ pure stop_text(value: step.Stop) -> Str {
     step.Refused => "refused"
     step.MaxTurnRequests => "max_turn_requests"
     step.MaxTokens => "max_tokens"
+    step.StoppedOn => "stopped_on"
   }
 }
 
@@ -92,6 +93,7 @@ pure parse_stop(text: Str) -> step.Stop? {
     "refused" => step.Refused
     "max_turn_requests" => step.MaxTurnRequests
     "max_tokens" => step.MaxTokens
+    "stopped_on" => step.StoppedOn
     else => null
   }
 }

@@ -16,6 +16,7 @@ use json
 use permission.mode as pmode
 use permission.rules as permission
 use random
+use session.admission
 use session.child_process as runner
 use time
 use turn.step
@@ -42,6 +43,7 @@ export enum ChildState: Str {
   Refused = "refused",
   StepLimit = "step_limit",
   TokenLimit = "token_limit",
+  StoppedOn = "stopped_on",
 }
 
 ## Whether a child runs inside the parent's tool call or in a detached runner.
@@ -79,6 +81,8 @@ export const STATE_REFUSED: ChildState = Refused
 export const STATE_STEP_LIMIT: ChildState = StepLimit
 ## Shared state value: the child hit its token limit.
 export const STATE_TOKEN_LIMIT: ChildState = TokenLimit
+## Shared state value: scope enforcement stopped the child on an out-of-scope change.
+export const STATE_STOPPED_ON: ChildState = StoppedOn
 ## Shared mode value: a synchronous child inside the parent tool call.
 export const MODE_SYNC: ChildMode = Sync
 ## Shared mode value: a detached background child.
@@ -106,6 +110,17 @@ export type ChildAnswer = {id: Str, text: Str, at: Int}
 export type ChildResult = {text: Str, truncated: Bool, steps: Int, inputs: Int, outputs: Int}
 ## One steering note queued for the child's next submission boundary.
 export type ChildSteer = {id: Str, text: Str, at: Int}
+## Worktree admission of one scoped child: the linked worktree, branch, base revision, scope and lease.
+export type ChildAdmission = {
+  worktree: Str,
+  branch: Str,
+  base_revision: Str,
+  writable_paths: List[Str],
+  attempt_limit: Int,
+  acceptance_proof: Str,
+  stop_on: Str,
+  lease: Str,
+}
 
 ## Durable child delegation record (`v: 1`); legacy sidecars decode with defaults.
 export type ChildRecord = {
@@ -132,6 +147,13 @@ export type ChildRecord = {
   steer_count: Int = 0,
   cancel_requested: Bool = false,
   owner_history: List[ChildOwnerChange] = [],
+  worktree: Str? = null,
+  branch: Str? = null,
+  base_revision: Str? = null,
+  writable_paths: List[Str] = [],
+  attempt_limit: Int = 0,
+  acceptance_proof: Str = "",
+  stop_on: Str = "",
   lease: Str? = null,
   worker: Str? = null,
   route: RouteTarget? = null,
@@ -168,6 +190,8 @@ export type ChildJob = {
   auth_path: Str? = null,
   compaction: identity.Compaction,
   routes: List[identity.SubagentRoute] = [],
+  base_revision: Str = "",
+  writable_paths: List[Str] = [],
 }
 
 ## Render one route status for serialization.
@@ -188,7 +212,7 @@ export pure is_active(state: ChildState) -> Bool {
 
 ## Whether a state is a terminal child outcome.
 export pure is_terminal(state: ChildState) -> Bool {
-  state == .Completed or state == .Failed or state == .Cancelled or state == .Refused or state == .StepLimit or state == .TokenLimit
+  state == .Completed or state == .Failed or state == .Cancelled or state == .Refused or state == .StepLimit or state == .TokenLimit or state == .StoppedOn
 }
 
 ## Validate a child session id before using it in a path.
@@ -353,7 +377,7 @@ proc reconciled(record: ChildRecord, snap: runner.Snapshot, now: Int) -> ChildRe
     "runner process is gone"
   }
   let error = if record.error != null { record.error } else { message }
-  {...record, state: state, error: error, last_run: record.run, run: null, updated_at: now}
+  {...record, state: state, error: error, last_run: record.run, run: null, lease: null, updated_at: now}
 }
 
 # Load the latest record under its lock, reconcile liveness and persist a change.
@@ -375,7 +399,7 @@ proc require_access(home: Path, id: Str, caller: Str, workspace: Str) {
 }
 
 ## Create the record of a new background child in the queued state.
-export proc create_queued(home: Path, id: Str, parent: Str, workspace: Str, prompt: Str, model: Str, effort: Str) -> Result[ChildRecord, Error] {
+export proc create_queued(home: Path, id: Str, parent: Str, workspace: Str, prompt: Str, model: Str, effort: Str, spec: ChildAdmission? = null) -> Result[ChildRecord, Error] {
   fail "invalid child session id" unless valid_id(id)
   let dir = dir_of(home, id)
   dir.mkdir()
@@ -383,8 +407,13 @@ export proc create_queued(home: Path, id: Str, parent: Str, workspace: Str, prom
   let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
   fail "child record already exists" if record_path(home, id).exists() ?? false
   let now = time.now()
-  let record = ChildRecord(parent:, owner: parent, workspace:, prompt:, created_at: now, updated_at: now, model:, effort:,
+  var record = ChildRecord(parent:, owner: parent, workspace:, prompt:, created_at: now, updated_at: now, model:, effort:,
     state: Queued, mode: Background, attempts: 1)
+  if let chosen = spec {
+    record = {...record, worktree: chosen.worktree, branch: chosen.branch, base_revision: chosen.base_revision,
+      writable_paths: chosen.writable_paths, attempt_limit: chosen.attempt_limit, acceptance_proof: chosen.acceptance_proof,
+      stop_on: chosen.stop_on, lease: chosen.lease}
+  }
   save(home, id, record)
   Ok(record)
 }
@@ -404,22 +433,33 @@ export proc create_sync(home: Path, id: Str, parent: Str, workspace: Str, prompt
   Ok(record)
 }
 
-## Start the next attempt of a terminal child, synchronously or in the background.
+## Start the next attempt of a terminal child, synchronously or in the background. A scoped
+## child refuses attempts beyond its attempt limit and re-acquires its worktree lease.
 export proc begin_next(home: Path, id: Str, caller: Str, workspace: Str, prompt: Str, model: Str, effort: Str, mode: ChildMode, run_value: ChildRun?) -> Result[ChildRecord, Error] {
   let dir = dir_of(home, id)
   dir.mkdir()
+  let _lease_guard = fs.lock(home / "child-leases.lock", mode: 0o600)?
   let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
   guard let found = load(home, id)? else { fail "unknown child session" }
   fail "unknown child session" unless accessible(found, caller, workspace)
   let now = time.now()
   let current = reconciled(found, runner.snapshot(), now)
   fail f"child is still {current.state}; wait or cancel it first" if is_active(current.state)
+  var lease: Str? = null
+  if let tree = current.worktree {
+    fail f"child attempt limit reached ({current.attempt_limit}); this admission allows {current.attempt_limit} attempts" when current.attempt_limit > 0 and current.attempts + 1 > current.attempt_limit
+    let name = admission.lease_name(tree)
+    if let other = lease_holder(home, name, id)? {
+      fail f"worktree {tree} is held by child {other} (lease {name})"
+    }
+    lease = name
+  }
   let claimed = claim(current, caller, now)
   let next_state: ChildState = if mode == .Sync { Running } else { Queued }
   let next_prompt = if claimed.prompt.is_empty() { prompt } else { claimed.prompt }
   let updated = {...claimed, state: next_state, mode: mode, attempts: current.attempts + 1,
     updated_at: now, run: run_value, result: null, error: null, question: null, answer: null, steers: [],
-    cancel_requested: false, prompt: next_prompt, model: model, effort: effort,
+    cancel_requested: false, prompt: next_prompt, model: model, effort: effort, lease: lease,
     route: null, route_status: DEFAULT_ROUTE_STATUS, routes_tried: [], fallback_detail: null}
   save(home, id, updated)
   if mode == .Background {
@@ -451,7 +491,7 @@ export proc spawn_failed(home: Path, id: Str, attempt: Int, message: Str) -> Res
   let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
   guard let found = load(home, id)? else { return Ok(()) }
   return Ok(()) unless found.attempts == attempt and found.state == .Queued
-  save(home, id, {...found, state: Failed, error: message, updated_at: time.now()})
+  save(home, id, {...found, state: Failed, error: message, lease: null, updated_at: time.now()})
   Ok(())
 }
 
@@ -475,7 +515,7 @@ export proc finish(home: Path, id: Str, attempt: Int, state: ChildState, result:
   let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
   guard let found = load(home, id)? else { return Ok(()) }
   return Ok(()) unless found.attempts == attempt
-  let next = {...found, state: state, result: result, error: error, answer: null, last_run: found.run, run: null, updated_at: time.now()}
+  let next = {...found, state: state, result: result, error: error, answer: null, last_run: found.run, run: null, lease: null, updated_at: time.now()}
   save(home, id, next)
   Ok(())
 }
@@ -683,6 +723,34 @@ export proc list_workspace(home: Path, workspace: Str, caller: Str) -> Result[Li
     }
   }
   Ok(rows)
+}
+
+## The active child holding one worktree lease in this home, or null when the lease is free.
+## Dead runners are reconciled first so their lease is released.
+export proc lease_holder(home: Path, lease: Str, except_id: Str) -> Result[Str?, Error] {
+  let base = home / "sessions/v2"
+  return Ok(null) unless base.is_dir() ?? false
+  let items = fs.children(base, ordered: true) ?? { |cause| return Err(cause) }
+  let snap = runner.snapshot()
+  let now = time.now()
+  for item in items {
+    guard item.kind == "dir" else { continue }
+    let id = item.name
+    continue unless valid_id(id) or rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
+    continue if id == except_id
+    let dir = dir_of(home, id)
+    dir.mkdir()
+    let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
+    guard let found = load(home, id)? else { continue }
+    let next = reconciled(found, snap, now)
+    if json.encode(next)? != json.encode(found)? { save(home, id, next) }
+    if is_active(next.state) {
+      if let held = next.lease {
+        return Ok(id) when held == lease
+      }
+    }
+  }
+  Ok(null)
 }
 
 ## Write the job file one background runner reads.

@@ -8,6 +8,7 @@ use permission.mode as pmode
 use permission.rules as permission
 use provider.client
 use provider.wire
+use session.admission
 use time
 use tools.edit
 use tools.read
@@ -89,7 +90,7 @@ pure payload_map(payload: Map[Any]) -> Map[Any] {
 }
 
 ## Perform one serialized tool effect using the existing tool and MCP implementations.
-export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[step.ToolOutcome, Error] {
+export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null, scope: admission.Scope? = null) -> Result[step.ToolOutcome, Error] {
   let payload = effect.payload
   let call_id = payload.get("call_id")?.require(Str)?
   let name = payload.get("name")?.require(Str)?
@@ -101,7 +102,9 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
   if kind == "read" {
     let declared = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
     let rules = if decision == "allow" { declared } else { permission.Scope(false, []) }
-    let call = read.perform(call_id, name, arguments, rules)?
+    var root: Path? = null
+    if let scoped = scope { root = fp"{scoped.worktree}" }
+    let call = read.perform(call_id, name, arguments, rules, root)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }
@@ -127,12 +130,24 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
     return Ok(step.ToolOutcome(arguments: parsed, success: mcp_success, text: mcp_text))
   }
   if kind == "edit" and decision == "allow" {
-    let call = edit.perform(call_id, name, arguments)?
+    var root: Path? = null
+    if let scoped = scope {
+      if let Ok(raw_path) = (parsed.get("path") ?? null).require(Str) {
+        if permission.valid_path(raw_path) and !admission.allowed_write(scoped, raw_path) {
+          let text = admission.denied_text(name, raw_path, scoped)
+          return Ok(step.ToolOutcome(arguments: parsed, success: false, text:))
+        }
+      }
+      root = fp"{scoped.worktree}"
+    }
+    let call = edit.perform(call_id, name, arguments, root)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }
   if kind == "shell" and decision == "allow" {
-    let call = shell.perform(call_id, name, arguments, watch, bridge)?
+    var root: Path? = null
+    if let scoped = scope { root = fp"{scoped.worktree}" }
+    let call = shell.perform(call_id, name, arguments, watch, bridge, root)?
     let {success: call_success, result: {text: call_text, ..}, ..} = call
     return Ok(step.ToolOutcome(arguments: call.arguments, success: call_success, text: call_text))
   }

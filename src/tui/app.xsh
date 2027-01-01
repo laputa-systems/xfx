@@ -147,6 +147,7 @@ proc stop_of(stop: runtime.Stop) -> screen.Stop {
     runtime.Refused => screen.Refused
     runtime.MaxTurnRequests => screen.MaxTurnRequests
     runtime.MaxTokens => screen.MaxTokens
+    runtime.StoppedOn => screen.StoppedOn
   }
 }
 

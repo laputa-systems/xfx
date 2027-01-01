@@ -51,11 +51,11 @@ proc bounds(raw: Any, limit: Int) -> Bool {
   }
 }
 
-proc open_root() -> Result[FsRoot, Error] {
-  fs.open_root(p".")
+proc open_root(root: Path?) -> Result[FsRoot, Error] {
+  if let chosen = root { fs.open_root(chosen) } else { fs.open_root(p".") }
 }
 
-proc write_file(call_id: Str, name: Str, fields: Map[Any]) -> Result[Call, Error] {
+proc write_file(call_id: Str, name: Str, fields: Map[Any], root: Path?) -> Result[Call, Error] {
   if "path" not in fields {
     return failure(call_id, name, fields, "tool_argument_error", "missing_path", "write_file requires the path argument")
   }
@@ -80,16 +80,16 @@ proc write_file(call_id: Str, name: Str, fields: Map[Any]) -> Result[Call, Error
   guard let relative = fp"{path}".require(RelPath) else {
     return failure(call_id, name, fields, "tool_argument_error", "invalid_path", "write_file path must be a relative path without NUL, empty, . or .. components")
   }
-  guard let root = open_root() else {
+  guard let opened = open_root(root) else {
     return failure(call_id, name, fields, "tool_write_error", "write_failed", "write_file could not open the workspace")
   }
-  match root.write_atomic(relative, content, mode: 0o644, replace: "regular_or_absent") {
+  match opened.write_atomic(relative, content, mode: 0o644, replace: "regular_or_absent") {
     Ok(_) => Ok(tool_result(call_id, name, true, fields, f"wrote {path} ({bytes.from_text(content).len()} bytes)"))
     Err(_) => failure(call_id, name, fields, "tool_write_error", "write_failed", "write_file could not write the requested file")
   }
 }
 
-proc edit_file(call_id: Str, name: Str, fields: Map[Any]) -> Result[Call, Error] {
+proc edit_file(call_id: Str, name: Str, fields: Map[Any], root: Path?) -> Result[Call, Error] {
   if "path" not in fields {
     return failure(call_id, name, fields, "tool_argument_error", "missing_path", "edit_file requires the path argument")
   }
@@ -126,11 +126,11 @@ proc edit_file(call_id: Str, name: Str, fields: Map[Any]) -> Result[Call, Error]
   guard let relative = fp"{path}".require(RelPath) else {
     return failure(call_id, name, fields, "tool_argument_error", "invalid_path", "edit_file path must be a relative path without NUL, empty, . or .. components")
   }
-  guard let root = open_root() else {
+  guard let opened = open_root(root) else {
     return failure(call_id, name, fields, "tool_edit_error", "edit_failed", "edit_file could not open the workspace")
   }
   var data = bytes.from_text("")
-  if let Ok(value) = root.read_regular(relative, max_bytes: MAX_CONTENT) { data = value.data } else { return failure(call_id, name, fields, "tool_edit_error", "read_failed", "edit_file could not read the requested file") }
+  if let Ok(value) = opened.read_regular(relative, max_bytes: MAX_CONTENT) { data = value.data } else { return failure(call_id, name, fields, "tool_edit_error", "read_failed", "edit_file could not read the requested file") }
   var current = ""
   if let Ok(value) = data.utf8() { current = value } else { return failure(call_id, name, fields, "tool_edit_error", "invalid_utf8", "edit_file file is not valid UTF-8") }
   var first = -1
@@ -145,14 +145,14 @@ proc edit_file(call_id: Str, name: Str, fields: Map[Any]) -> Result[Call, Error]
   if bytes.from_text(replaced).len() > MAX_CONTENT {
     return failure(call_id, name, fields, "tool_edit_error", "result_too_large", "edit_file result exceeds 1048576 bytes")
   }
-  match root.write_atomic(relative, replaced, mode: 0o644, replace: "regular_or_absent") {
+  match opened.write_atomic(relative, replaced, mode: 0o644, replace: "regular_or_absent") {
     Ok(_) => Ok(tool_result(call_id, name, true, fields, f"edited {path}"))
     Err(_) => failure(call_id, name, fields, "tool_write_error", "write_failed", "edit_file could not write the requested file")
   }
 }
 
 ## Perform one write_file or edit_file call with explicit argument validation.
-export proc perform(id: Str, name: Str, arguments: Str) -> Result[Call, Error] {
+export proc perform(id: Str, name: Str, arguments: Str, root: Path? = null) -> Result[Call, Error] {
   fail "unsupported tool request" unless name == "write_file" or name == "edit_file"
   fail "invalid tool call id" if id.is_empty()
   guard let decoded = json.decode(arguments) else {
@@ -162,8 +162,8 @@ export proc perform(id: Str, name: Str, arguments: Str) -> Result[Call, Error] {
   var fields: Map[Any] = {}
   if let Ok(value) = decoded.require(Map[Any]) { fields = value } else { return failure(id, name, {}, "tool_argument_error", "invalid_arguments", f"{name} arguments must be a JSON object") }
   if name == "write_file" {
-    write_file(id, name, fields)
+    write_file(id, name, fields, root)
   } else {
-    edit_file(id, name, fields)
+    edit_file(id, name, fields, root)
   }
 }

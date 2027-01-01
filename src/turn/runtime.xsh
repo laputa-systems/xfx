@@ -10,6 +10,7 @@ use mcp.children
 use permission.rules as permission
 use provider.wire
 use random
+use session.admission
 use session.child as child_session
 use session.compact
 use session.route_fallback
@@ -22,7 +23,7 @@ use turn.step
 export error TurnError = Session(cause: Error) | Write(cause: Error) | Provider(cause: Error) | Tool(cause: Error) | Hook(cause: Error) | Config(cause: Error) | Compaction(cause: Error)
 
 ## Terminal state of one turn.
-export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens }
+export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens, StoppedOn }
 
 ## Result of the shared turn loop for a projection.
 export type Outcome = {stop: Stop, text: Str, inputs: Int, outputs: Int, calls: List[Any], steps: Int, session: Str}
@@ -79,6 +80,7 @@ proc convert_stop(value: step.Stop) -> Stop {
     step.Refused => Refused
     step.MaxTurnRequests => MaxTurnRequests
     step.MaxTokens => MaxTokens
+    step.StoppedOn => StoppedOn
   }
 }
 
@@ -127,6 +129,7 @@ proc stop_state_name(stop: Stop) -> Str {
     Refused => "refused"
     MaxTurnRequests => "step_limit"
     MaxTokens => "token_limit"
+    StoppedOn => "stopped_on"
   }
 }
 
@@ -137,6 +140,7 @@ proc stop_child_state(stop: Stop) -> child_session.ChildState {
     Refused => child_session.STATE_REFUSED
     MaxTurnRequests => child_session.STATE_STEP_LIMIT
     MaxTokens => child_session.STATE_TOKEN_LIMIT
+    StoppedOn => child_session.STATE_STOPPED_ON
   }
 }
 
@@ -164,6 +168,9 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   let candidates = route_fallback.candidates(settings, cmd.provider, cmd.route, cmd.url, cmd.auth_path)
   let chosen = route_fallback.choose(workspace, candidates, time.now()) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child routes cannot be read ({.message})"))) }
   var attempt = 1
+  var run_workspace = workspace
+  var system_text = cmd.system
+  var scoped: admission.Scope? = null
   guard let route = chosen.route else {
     let detail = chosen.detail ?? "every child route is in cooldown"
     if resume_flag {
@@ -183,19 +190,50 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   }
   let via = identity.route_of_name(route.route) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({.message})"))) }
   let chosen_effort = identity.effort_of(route.effort) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({.message})"))) }
-  let child_ask = identity.Ask(
-    home: cmd.home, provider: route.provider, route: via, url: route.url, model: route.model, effort: chosen_effort,
-    prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,
-    steps: settings.steps, timeout: time.millis(settings.timeout_ms), timeout_ms: settings.timeout_ms,
-    rules: cmd.rules, policy: child_policy, permission_mode: cmd.permission_mode, workspace:, mcp_limit: 0, system: cmd.system,
-    tools: child_tools, auth_path: route.auth_path, subagent: null, compaction: cmd.compaction,
-  )
   if resume_flag {
+    let loaded = child_session.load(cmd.home, child_id) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(.message))) }
+    var tree = ""
+    var branch = ""
+    var base = ""
+    var writable = []
+    var limit = 0
+    var proof = ""
+    var stop_condition = ""
+    var admitted = false
+    if let existing = loaded {
+      if let found_tree = existing.worktree {
+        admitted = true
+        tree = found_tree
+        branch = existing.branch ?? ""
+        base = existing.base_revision ?? ""
+        writable = existing.writable_paths
+        limit = existing.attempt_limit
+        proof = existing.acceptance_proof
+        stop_condition = existing.stop_on
+      }
+    }
     let opened = child_session.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), route.model, route.effort, child_session.MODE_SYNC, self_run) ?? {
       return Ok(child_tool_outcome(arguments, child_tool.failed(.message)))
     }
     attempt = opened.attempts
+    if admitted {
+      let _ = admission.ensure(workspace, tree, branch, base) ?? {
+        let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, f"child worktree cannot be restored ({.message})")
+        return Ok(child_tool_outcome(arguments, child_tool.failed(f"child worktree cannot be restored ({.message})")))
+      }
+      run_workspace = tree
+      scoped = admission.Scope(worktree: tree, base_revision: base, writable_paths: writable)
+      let block = admission.brief(tree, branch, base, writable, limit, proof, stop_condition)
+      system_text = if cmd.system.is_empty() { block } else { f"{cmd.system}\n\n{block}" }
+    }
   }
+  let child_ask = identity.Ask(
+    home: cmd.home, provider: route.provider, route: via, url: route.url, model: route.model, effort: chosen_effort,
+    prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,
+    steps: settings.steps, timeout: time.millis(settings.timeout_ms), timeout_ms: settings.timeout_ms,
+    rules: cmd.rules, policy: child_policy, permission_mode: cmd.permission_mode, workspace: run_workspace, mcp_limit: 0, system: system_text,
+    tools: child_tools, auth_path: route.auth_path, subagent: null, compaction: cmd.compaction,
+  )
   var session_provider = route.provider
   var session_model = route.model
   if resume_flag {
@@ -204,7 +242,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
       session_model = summary.model
     }
   }
-  let child_state = store.begin(cmd.home, workspace, child_id, session_provider, session_model, resume_flag, resume_flag) ?? {
+  let child_state = store.begin(cmd.home, run_workspace, child_id, session_provider, session_model, resume_flag, resume_flag) ?? {
     let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, f"child session cannot be opened ({.message})")
     return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({.message})")))
   }
@@ -235,7 +273,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     var failed = ""
     for item in work |> par-map(jobs: 2) { |index|
       if index == 0 {
-        let finished = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run)
+        let finished = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run, scope: scoped)
         let _ = done.write_atomic("1")
         match finished {
           Ok(value) => Ok(ChildRun(true, "", value))
@@ -273,15 +311,19 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
       outcome = Ok(value)
     }
   } else {
-    outcome = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run)
+    outcome = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run, scope: scoped)
   }
   var terminal: child_session.ChildState = child_session.STATE_FAILED
   var result: child_session.ChildResult? = null
-  var error_text = null
+  var error_text: Str? = null
   match outcome {
     Ok(settled) => {
       terminal = stop_child_state(settled.stop)
-      result = child_session.make_result(settled.text, settled.steps, settled.inputs, settled.outputs)
+      if settled.stop == .StoppedOn {
+        error_text = if settled.text.is_empty() { "scope violation" } else { settled.text }
+      } else {
+        result = child_session.make_result(settled.text, settled.steps, settled.inputs, settled.outputs)
+      }
     }
     Err(cause) => {
       let _ = store.abort(child_state)
@@ -302,7 +344,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
 
 ## One submission and effect loop. A child turn adds its question schema, drains steering
 ## notes at each submission boundary and handles the child-only question tool.
-export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null) -> Result[Outcome, Error] {
+export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null, scope: admission.Scope? = null) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   var route_run = route
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
@@ -478,7 +520,7 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
             tool_outcome = child_session.ask_parent(turn.home, turn.id, turn.control, deadline, arguments) ?? { |cause| return Err(TurnError.Tool(cause)) }
           }
         } else {
-          tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge) ?? { |cause| return Err(TurnError.Tool(cause)) }
+          tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge, scope) ?? { |cause| return Err(TurnError.Tool(cause)) }
         }
         if let live = bridge { mcp_call.close(live) }
         let status = if tool_outcome.success { "completed" } else { "error" }
@@ -493,6 +535,14 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         }
         emit(hooks, control, id, cmd.mode, {kind: "tool_end", call_id: call_id, name: name, status: status, text: tool_outcome.text})
         current = step.settle(current, effect.id, .Applied(settled_outcome)) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        if let scoped = scope {
+          let tree = admission.check_tree(scoped) ?? { |cause| return Err(TurnError.Tool(cause)) }
+          if !tree.out_of_scope.is_empty() {
+            admission.restore(scoped, tree.out_of_scope) ?? { |cause| return Err(TurnError.Tool(cause)) }
+            let message = admission.violation_text(scoped, tree.out_of_scope)
+            return stop_outcome(.StoppedOn, state, current.inputs, current.outputs, current.calls, current.step, id, message)
+          }
+        }
       }
       step.Finish(final) => {
         let outcome = convert_outcome(final)

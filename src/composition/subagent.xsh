@@ -1,17 +1,18 @@
 ##! Native child turns: one `subagent` tool to spawn, resume, start, wait, steer, answer, cancel and list child agent sessions.
 
 use json
+use session.admission
 
 const MAX_TEXT = 24576
 const ACTIONS = ["spawn", "resume", "list", "start", "status", "wait", "steer", "answer", "cancel"]
-const ALLOWED_KEYS = ["action", "prompt", "session", "text", "question", "timeout_seconds"]
+const ALLOWED_KEYS = ["action", "prompt", "session", "text", "question", "timeout_seconds", "admission"]
 const MAX_TIMEOUT_SECONDS = 600
 
 ## Model-visible outcome of one subagent call.
 export type Outcome = {success: Bool, text: Str}
 
 ## One parsed subagent call.
-export type Call = {action: Str, prompt: Str, session: Str, text: Str, question: Str, timeout_seconds: Int? = null}
+export type Call = {action: Str, prompt: Str, session: Str, text: Str, question: Str, timeout_seconds: Int? = null, admission: admission.Input? = null}
 
 ## OpenAI function schema for the subagent tool.
 export proc schema() -> Map[Any] {
@@ -19,7 +20,7 @@ export proc schema() -> Map[Any] {
     type: "function",
     function: {
       name: "subagent",
-      description: "Delegate work to child agent turns in retained child sessions. spawn runs a new child synchronously and returns its reply; resume continues a child synchronously. start launches a child in the background and returns its session immediately; status shows one child or all children in this workspace; wait blocks until a child finishes or asks a question; steer queues a note for a running child; answer replies to a child's pending question; cancel stops a running child; list shows children with their state. A child has the profile's leaf tools, cannot start further children, and any ask rule is denied inside it.",
+      description: "Delegate work to child agent turns in retained child sessions. spawn runs a new child synchronously and returns its reply; resume continues a child synchronously. start launches a child in the background, optionally with a worktree admission scope, and returns its session immediately; status shows one child or all children in this workspace; wait blocks until a child finishes or asks a question; steer queues a note for a running child; answer replies to a child's pending question; cancel stops a running child; list shows children with their state. A child has the profile's leaf tools, cannot start further children, and any ask rule is denied inside it.",
       parameters: {
         type: "object",
         properties: {
@@ -29,6 +30,21 @@ export proc schema() -> Map[Any] {
           text: {type: "string", description: "Steering note text (steer) or question answer text (answer)."},
           question: {type: "string", description: "The pending question id from status (answer)."},
           timeout_seconds: {type: "integer", description: "Most seconds wait blocks, from 0 to 600."},
+          admission: {
+            type: "object",
+            description: "Worktree admission for a new background child (start only): a clean linked Git worktree is created for the child, which runs there under a writable-path scope and attempt limit. Adopted worktrees refuse a second holder.",
+            properties: {
+              writable_paths: {type: "array", items: {type: "string"}, description: "Required. Relative file paths or directory prefixes ending / the child may write, at most 20; [] for a read-only child."},
+              base_revision: {type: "string", description: "40-hex commit id the worktree starts at; default the parent checkout's HEAD."},
+              branch: {type: "string", description: "Branch created from the base revision; default child/<first 12 hex of the child id>."},
+              worktree: {type: "string", description: "Absolute linked worktree path; default <repo>/.work/wt/child-<first 12 hex of the child id>."},
+              attempt_limit: {type: "integer", description: "1 or 2 attempts including the first; default 1."},
+              acceptance_proof: {type: "string", description: "What proves the task done, recorded in the admission and shown to the child."},
+              stop_on: {type: "string", description: "Condition that stops the child, recorded in the admission and shown to the child."},
+            },
+            required: ["writable_paths"],
+            additionalProperties: false,
+          },
         },
         required: ["action"],
         additionalProperties: false,
@@ -66,7 +82,7 @@ proc arg_error(reason: Str, message: Str) -> Result[Call, Outcome] {
 export proc parse(arguments: Map[Any]) -> Result[Call, Outcome] {
   for {key, value} in arguments {
     let _ = value
-    return arg_error("unexpected_argument", "subagent accepts only action, prompt, session, text, question and timeout_seconds") unless key in ALLOWED_KEYS
+    return arg_error("unexpected_argument", "subagent accepts only action, prompt, session, text, question, timeout_seconds and admission") unless key in ALLOWED_KEYS
   }
   return arg_error("missing_action", "subagent needs an action: spawn, resume, list, start, status, wait, steer, answer or cancel") unless "action" in arguments
   guard let action = (arguments.get("action") ?? null).require(Str) else { return arg_error("invalid_argument", "subagent action must be a string") }
@@ -126,7 +142,14 @@ export proc parse(arguments: Map[Any]) -> Result[Call, Outcome] {
   return arg_error("unexpected_argument", "subagent spawn takes no session; use resume or start with a session for an existing child") when action == "spawn" and !session.is_empty()
   return arg_error("invalid_argument", "subagent session must be a 32-hex child session id") when !session.is_empty() and !rx"^[0-9a-f]{32}$".matches(session)
   return arg_error("invalid_argument", "subagent question must be a hex question id") when !question.is_empty() and !rx"^[0-9a-f]{1,64}$".matches(question)
-  Ok(Call(action:, prompt:, session:, text: note, question:, timeout_seconds:))
+  var admitted: admission.Input? = null
+  if "admission" in arguments {
+    return arg_error("invalid_admission", f"subagent {action} cannot change admission scope; admission is accepted only by start for a new child") when action == "resume" or (action == "start" and !session.is_empty())
+    return arg_error("unexpected_argument", "subagent admission is accepted only by start for a new child") unless action == "start"
+    let parsed = admission.parse_input(arguments.get("admission") ?? null) ?? { return arg_error("invalid_admission", .message) }
+    admitted = parsed
+  }
+  Ok(Call(action:, prompt:, session:, text: note, question:, timeout_seconds:, admission: admitted))
 }
 
 ## Bound one child reply for the parent's tool result.

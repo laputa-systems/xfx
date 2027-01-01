@@ -48,7 +48,7 @@ pure read_failure(error: Error) -> ReadFailure {
   ReadFailure(reason: "read_failed", message: "read_file could not read the requested file")
 }
 
-proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: permission.Scope) -> Result[Call, Error] {
+proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: permission.Scope, root: Path?) -> Result[Call, Error] {
   if "path" not in fields {
     return failure(call_id, name, fields, "tool_argument_error", "missing_path", "read_file requires the path argument")
   }
@@ -65,10 +65,10 @@ proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: permiss
     guard let relative = fp"{path}".require(RelPath) else {
       return failure(call_id, name, fields, "tool_argument_error", "invalid_path", "read_file path must be a relative path without NUL, empty, . or .. components")
     }
-    guard let root = fs.open_root(p".") else {
+    guard let opened = if let chosen = root { fs.open_root(chosen) } else { fs.open_root(p".") } else {
       return failure(call_id, name, fields, "tool_read_error", "read_failed", "read_file could not read the requested file")
     }
-    let fetched = root.read_regular(relative, max_bytes: 16384)
+    let fetched = opened.read_regular(relative, max_bytes: 16384)
     let snapshot = fetched ?? { |error|
       let detail = read_failure(error)
       return failure(call_id, name, fields, "tool_read_error", detail.reason, detail.message)
@@ -115,14 +115,14 @@ proc perform_arguments(call_id: Str, name: Str, fields: Map[Any], rules: permiss
 ## `invalid_utf8`: `read_file file is not valid UTF-8`;
 ## `read_failed`: `read_file could not read the requested file`.
 ## An unsupported tool name or empty call_id fails with `unsupported tool request`.
-export proc perform(id: Str, name: Str, arguments: Str, rules: permission.Scope) -> Result[Call, Error] {
+export proc perform(id: Str, name: Str, arguments: Str, rules: permission.Scope, root: Path? = null) -> Result[Call, Error] {
   fail "unsupported tool request" unless name == "read_file" and !id.is_empty()
   guard let decoded = json.decode(arguments) else {
     return failure(id, name, {}, "tool_argument_error", "invalid_json", "read_file arguments must be valid JSON")
   }
   if decoded is Map[Any] {
     let fields = decoded
-    return perform_arguments(id, name, fields, rules)
+    return perform_arguments(id, name, fields, rules, root)
   }
   failure(id, name, {}, "tool_argument_error", "invalid_arguments", "read_file arguments must be a JSON object")
 }

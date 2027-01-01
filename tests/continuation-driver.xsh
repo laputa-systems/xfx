@@ -152,6 +152,7 @@ proc stop_label(value: step.Stop) -> Str {
     step.Refused => "refused"
     step.MaxTurnRequests => "max_turn_requests"
     step.MaxTokens => "max_tokens"
+    step.StoppedOn => "stopped_on"
   }
 }
 

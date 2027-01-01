@@ -34,7 +34,7 @@ The model calls `subagent` with exactly one of:
 | --- | --- | --- |
 | `spawn` | `prompt` | Run one new child turn synchronously and return its reply. |
 | `resume` | `session`, `prompt` | Continue a child synchronously; the child keeps its committed history. |
-| `start` | `prompt` (new child) or `session`, `prompt` (background resume) | Start a child turn in a detached runner and return `{session, status, attempts}` at once. Several `start` calls in one parent turn run in parallel, each in its own process. |
+| `start` | `prompt` (new child, optional `admission`) or `session`, `prompt` (background resume) | Start a child turn in a detached runner and return `{session, status, attempts}` at once. Several `start` calls in one parent turn run in parallel, each in its own process. A new child with `admission` runs scoped in its own linked worktree ([worktree admission and scope](#worktree-admission-and-scope)). |
 | `status` | optional `session` | With `session`: one child snapshot. Without: every child visible in the workspace (`{children: [...]}`). |
 | `wait` | `session`, optional `timeout_seconds` (0–600, default 30) | Block until the child finishes, waits on a question, or the timeout elapses (`timed_out: true`); returns the same snapshot. |
 | `steer` | `session`, `text` | Queue a note for a running child's next provider submission boundary. Refused while the child waits on a question. |
@@ -69,11 +69,14 @@ A child snapshot (the result of `status`, `wait`, `answer`, `cancel` and each `l
   "route": {"provider": "opencode-go", "model": "deepseek-v4.1-flash", "effort": "high"},
   "route_status": "selected",
   "routes_tried": ["opencode-go/deepseek-v4.1-flash@high"],
-  "fallback_detail": null
+  "fallback_detail": null,
+  "worktree": null,
+  "branch": null,
+  "lease": null
 }
 ```
 
-`status` is one of `queued`, `running`, `question`, `completed`, `failed`, `cancelled`, `refused`, `step_limit` or `token_limit`. `route` is the selected route target `{provider, model, effort}` (null before selection or when every route is in cooldown); `route_status` is `pending`, `selected`, `skipped` (an earlier route is in a remembered cooldown), `fallback` (a pre-edit refusal switched to a later route) or `exhausted`; `routes_tried` lists the `provider/model@effort` labels of the routes this attempt used in order; `fallback_detail` is the bounded detail of the routing change (the refusal text or the skipped cooldown with its reset time), null when none. `question` is `{id, text, asked_at, answered_at}` while pending or once answered. `run` is `{pid, start, start_ms}` while a runner is active. `usage` is `null` until a turn has produced usage. `text` is bounded to 4 KiB with a truncation marker; the full committed transcript stays in the child session.
+`status` is one of `queued`, `running`, `question`, `completed`, `failed`, `cancelled`, `refused`, `step_limit`, `token_limit` or `stopped_on`. `route` is the selected route target `{provider, model, effort}` (null before selection or when every route is in cooldown); `route_status` is `pending`, `selected`, `skipped` (an earlier route is in a remembered cooldown), `fallback` (a pre-edit refusal switched to a later route) or `exhausted`; `routes_tried` lists the `provider/model@effort` labels of the routes this attempt used in order; `fallback_detail` is the bounded detail of the routing change (the refusal text or the skipped cooldown with its reset time), null when none. `worktree` is the scoped child's linked worktree (null for an unscoped child, and for the sync-`spawn` result shape which keeps `{session, status, text, steps, usage}`); `branch` is its admitted branch; `lease` is the held worktree lease name while the child is active and null once released. `question` is `{id, text, asked_at, answered_at}` while pending or once answered. `run` is `{pid, start, start_ms}` while a runner is active. `usage` is `null` until a turn has produced usage. `text` is bounded to 4 KiB with a truncation marker; the full committed transcript stays in the child session.
 
 `spawn` and `resume` keep their synchronous result shape (`{session, status, text, steps, usage}` for a completed turn; `cancelled`, `refused`, `step_limit`, `token_limit` or `failed` with `error` otherwise; `text` bounded to 24 KiB). Argument and permission failures use the usual tool error JSON (`tool_argument_error`, `tool_permission_denied`).
 
@@ -86,15 +89,48 @@ A child snapshot (the result of `status`, `wait`, `answer`, `cancel` and each `l
 - A denied `subagent` call never starts a child or contacts the provider.
 - PreToolUse/PostToolUse hooks and the provider deadline still apply to the child's requests.
 
+## Worktree admission and scope
+
+A `subagent` `start` call for a new child may carry one `admission` object. Admission is per call (there is no subagent settings key); `spawn`, `resume` and background `start` with `session` refuse an `admission` argument (`subagent resume cannot change admission scope`) because an admitted child's scope never grows on resume. Fields are validated strictly (`tool_argument_error`, reason `invalid_admission`, naming the field and its limit):
+
+| Field | Type and limit | Default | Meaning |
+| --- | --- | --- | --- |
+| `writable_paths` | required array of 1–20 unique relative paths, at most 512 chars each: a file path or a directory prefix ending `/`, no leading `/`, no `.`, `..`, `.git` or `.work` segments, no `*`, `?`, `[`, `]` or `\`; `[]` is a read-only child | none | Relative paths the child may write inside its worktree. |
+| `base_revision` | optional 40-character lowercase hex commit id | parent checkout's `HEAD` | Commit the worktree and branch start at. |
+| `branch` | optional plain Git branch name | `child/<first 12 hex of the child id>` | New branch created from `base_revision`. |
+| `worktree` | optional absolute path without `.`/`..`; at most 4096 chars | `<repo>/.work/wt/child-<first 12 hex of the child id>` | Linked worktree path. |
+| `attempt_limit` | optional `1` or `2` | `1` | Attempts allowed, the first one included. |
+| `acceptance_proof` | optional 1–2000 characters | empty (shown as not specified) | What proves the task done; recorded and shown to the child. |
+| `stop_on` | optional 1–2000 characters | empty (shown as not specified) | Condition that stops the child; recorded and shown to the child. |
+
+**Admission.** On an admitted `start` XFX resolves the parent checkout's Git repository (`git -C <workspace> rev-parse --show-toplevel`, symlinks resolved), refuses an unknown `base_revision`, an existing branch, a path inside the repository's Git directory or a worktree of another repository, and any path that already exists unless it is a clean linked worktree of the same repository on the admitted (or recorded) branch at the base revision — never the primary checkout, never a dirty tree. It creates the linked worktree (`git worktree add -b <branch> <worktree> <base_revision>`); a worktree that lives inside the repository and is not ignored gets its top directory (`/.work/`) appended to the repository's `info/exclude`, so the parent checkout stays clean. The child session's journal and the detached runner run with `workspace = worktree`; the child record keeps `workspace = <parent workspace>` for visibility and records `worktree`, `branch`, `base_revision`, `writable_paths`, `attempt_limit`, `acceptance_proof`, `stop_on` and `lease`. The runner's job carries `base_revision` and `writable_paths`, and the child's system prompt gets a `[Worktree admission]` block with the worktree, branch, base, writable paths, acceptance proof, attempt limit and stop condition.
+
+**Unscoped children** (`spawn`, or `start` without `admission`) keep the parent's workspace, create no worktree and hold no lease.
+
+**Scope enforcement** in XFX itself, for the whole life of a scoped child:
+
+- `write_file` and `edit_file` resolve inside the worktree and are refused before any write when the path is not owned by `writable_paths` (an exact file entry or a directory prefix ending `/`; with `writable_paths: []` every write is refused). The refusal is a typed tool result `{"error": {"type": "tool_scope_error", "reason": "out_of_scope", "denied": true, "tool_name": ..., "message": ...}}` whose message names the path, the writable paths and the worktree; the model sees it and can continue inside its scope.
+- `read_file` stays allowed and resolves inside the worktree for a scoped child.
+- `shell` runs with the worktree as its working directory. XFX has no OS sandbox yet: after every tool step of a scoped turn it compares the worktree with `base_revision` (`git diff --no-renames --name-only <base>` plus untracked non-ignored files). Any changed path outside `writable_paths` is restored to the base revision (tracked paths restored from `base_revision`, new paths removed; in-scope changes are kept, committed in-scope changes become uncommitted changes), the uncommitted turn is aborted and the child ends in terminal state `stopped_on` with `error` starting `scope violation:` and naming the reverted paths. No further provider request runs after the violating step.
+- The worktree isolation keeps the parent checkout untouched: admitted children never write through the parent checkout.
+
+Known limits of this enforcement: shell writes outside the worktree by absolute path, and writes into git-ignored paths, are not observed by the worktree diff; an OS sandbox (macOS `sandbox-exec`, Linux `bwrap` or `process.with_confinement`) and tier-based shell refusal remain for BR-07. A synchronous `resume` of a scoped child runs in the parent process, but its edit, read and shell tools are rooted at the worktree and the same post-step check applies.
+
+**Lease.** Admission records a held lease in the child record: `lease = w_<first 48 hex of the SHA-256 of the resolved worktree path>`, the same formula as XD's `delegate.lease_name(cwd)`. Only one active (`queued`, `running` or `question`) child in a home may hold a worktree: a second `start` or `resume` naming that worktree is refused with `worktree <path> is held by child <id> (lease <name>)`. Admissions serialize on `<FX_HOME>/child-leases.lock`. Any terminal state (`completed`, `failed`, `cancelled`, `refused`, `stopped_on`, `step_limit`, `token_limit`) and a reconciled dead runner release the lease (`lease: null`), but the worktree and its branch are kept for review. Release clears only the hold, so the same clean worktree at its branch's head can be admitted again (plan reuses it; an omitted `branch` or `base_revision` adopts the worktree's, an explicit one must match).
+
+**Attempt limit and resume.** `attempts` counts attempts from 1. A scoped resume (`resume` or `start` with `session`) increments `attempts` and is refused with `child attempt limit reached (<limit>); this admission allows <limit> attempts` beyond `attempt_limit`; a scoped child's `writable_paths` and `base_revision` cannot change. On resume the child re-acquires its lease and, if the worktree directory is gone, recreates it from its branch (`git worktree add <worktree> <branch>`, or at `base_revision` on a new branch when the branch is gone) before the attempt runs.
+
+**XD adapter seam.** The record's `lease` and `worker` fields and the lease name are ready for the XD `xd.lease`/`xd.worker` adoption (not wired yet; XFX has no XD dependency): the later adapter creates `xd.lease` under the record's lease name (holder = child id, `target` = repository root, `base` = `base_revision`, `writable` = `writable_paths`, `branch`, `scope_ok: true`) and submits the claim as the admission gate before creating the child; it spawns each attempt through a `WorkerRequest` (`argv` = `[xsh, entry_subagent.xsh, --, <home>, <child id>]`, `cwd` = worktree, `log` = `<home>/sessions/v2/<child id>/runner.log`, fresh worker name per attempt) so the `xd.worker` record becomes the single process-identity and stop authority, records that worker name in `worker`, sends `release` at the terminal state, and uses `takeover` for a handoff. Until then `worker` stays null and `session.child_process.launch_child`/`stop_child` remain the launch/stop seam.
+
 ## Child record and states
 
 A child session is a normal session under `<FX_HOME>/sessions/v2/<child id>/` (`log.jsonl` plus sealed `segments/NNNNNN.jsonl` when the journal rolls; provider and model are the pinned child ones), so `xfx observe --json` reports it and its usage like any other session; its `lineage` is `{parent_id: "<parent>", relation: "subagent", resumed_from: null}`.
 
-Beside the journal, `<child id>/child.json` is a typed `v: 1` record written atomically under `child.json.lock` (flushed directory): `parent`, `owner`, `owner_history`, `workspace`, `prompt`, `created_at`, `updated_at`, `model`, `effort`, `state`, `mode` (`sync` or `background`), `attempts`, `run`, `last_run`, `result`, `error`, `question`, `answer`, `steers`, `delivered`, `steer_count`, `cancel_requested`, the route fields `route` (`{provider, model, effort}` or null), `route_status` (`pending`, `selected`, `skipped`, `fallback` or `exhausted`), `routes_tried` (`provider/model@effort` labels) and `fallback_detail`, and the optional admission seams `lease` and `worker` (both `null` until worktree admission exists). Legacy sidecars with only `parent`, `prompt` and `created_at` decode as completed synchronous children.
+Beside the journal, `<child id>/child.json` is a typed `v: 1` record written atomically under `child.json.lock` (flushed directory): `parent`, `owner`, `owner_history`, `workspace`, `prompt`, `created_at`, `updated_at`, `model`, `effort`, `state`, `mode` (`sync` or `background`), `attempts`, `run`, `last_run`, `result`, `error`, `question`, `answer`, `steers`, `delivered`, `steer_count`, `cancel_requested`, the route fields `route` (`{provider, model, effort}` or null), `route_status` (`pending`, `selected`, `skipped`, `fallback` or `exhausted`), `routes_tried` (`provider/model@effort` labels) and `fallback_detail`, and the optional worktree admission fields `worktree`, `branch`, `base_revision`, `writable_paths`, `attempt_limit`, `acceptance_proof`, `stop_on`, `lease` and `worker` (all null, empty or 0 for an unscoped child, where `attempt_limit: 0` means no admission limit; `lease` is held only while a scoped child is active; `worker` stays null until the XD adapter sets it). Legacy sidecars with only `parent`, `prompt` and `created_at` decode as completed synchronous children.
 
 - A background `start` creates the child session and a `queued` record, writes `<child id>/job.json` (the child configuration for this attempt), spawns the detached runner, and records the runner's PID and kernel start time (`start_ms`) as the record's `run`. The runner claims the attempt as `running` under the same record lock, holds `writer-<child>.lock` for its session and removes `job.json` when it settles.
 - `question` means the child is blocked in its `question` tool waiting for the parent's `answer`.
-- A terminal state is `completed`, `failed`, `cancelled`, `refused`, `step_limit` or `token_limit`; `result` holds the bounded excerpt and usage, `error` the failure text.
+- A terminal state is `completed`, `failed`, `cancelled`, `refused`, `step_limit`, `token_limit` or `stopped_on`; `result` holds the bounded excerpt and usage, `error` the failure text (for `stopped_on`, the scope violation). Every terminal transition releases the worktree lease.
 - Liveness uses the runtime process table: a record whose state is active and whose `run` identity is missing from the table (or whose PID now has a different start time) is reported and persisted as `failed` (or `cancelled` when `cancel_requested` is set). A `queued` record with no runner is given a 5-second start grace. When the process table cannot be read, the runner counts as live.
 
 ## Durability
@@ -120,7 +156,7 @@ Parent turn cancellation keeps its existing behavior for synchronous children (t
 
 ## Resume and ownership
 
-`resume` continues a child synchronously and `start` with `session` continues it in the background; both keep the same child session and its committed history, increment `attempts`, and clear stale question/answer/steering state. Only terminal children can be resumed (`child is still <state>; wait or cancel it first` otherwise).
+`resume` continues a child synchronously and `start` with `session` continues it in the background; both keep the same child session and its committed history, increment `attempts`, and clear stale question/answer/steering state. Only terminal children can be resumed (`child is still <state>; wait or cancel it first` otherwise). A scoped child refuses resumption beyond its `attempt_limit` and runs its next attempt in its worktree under the same scope.
 
 Child access is workspace-scoped: a child record is visible and controllable from any parent session in the same workspace. The first parent session is recorded in `parent`; every mutating action from a different parent session (`start` with `session`, `steer`, `answer`, `cancel`, sync `resume`) records the previous owner in `owner_history` and updates `owner`. `list` and parent-less `status` show every child in the workspace.
 
@@ -161,7 +197,8 @@ When a request to the selected route fails with a **recognized provider refusal*
 
 ## Limits
 
-- No worktree admission or writable-path scope enforcement yet: a child inherits the parent's workspace and runs in the parent's checkout. The record reserves `lease` and `worker` fields and the launcher/stop seam is `session.child_process.launch_child` / `stop_child` so admission can replace them.
+- Unscoped children still inherit the parent's workspace and run in the parent's checkout; only `start` with `admission` creates a worktree. Scope enforcement is XFX-side path checks for writes and a post-step worktree diff for shell, not an OS sandbox (shell writes outside the worktree by absolute path and git-ignored writes are not observed), and there is no tier or automatic admission of workers yet (BR-07).
+- The lease is XFX-native (`lease` field on the child record, `child-leases.lock`, lease name matching XD's `delegate.lease_name`); `xd.lease`/`xd.worker` records are not created yet and `worker` stays null until the XD adapter lane adopts them (see [Worktree admission and scope](#worktree-admission-and-scope)). The launcher/stop seam stays `session.child_process.launch_child` / `stop_child`.
 - Child transcripts are not merged into the parent's messages; only tool results cross back.
 - Background child output is written to `<FX_HOME>/sessions/v2/<child id>/runner.log`; there is no streaming progress event to the parent.
 - Route fallback and exhaustion memory apply only to delegated child turns (`subagent spawn`, `resume` and `start`). Top-level interactive, headless `ask` and ACP turns keep the single configured route, stop on provider errors as before and neither read nor write the exhaustion store.

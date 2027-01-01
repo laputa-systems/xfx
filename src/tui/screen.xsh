@@ -4,7 +4,7 @@ use permission.mode as pmode
 use tui.view
 
 ## Terminal state of the displayed turn.
-export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens }
+export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens, StoppedOn }
 
 ## One input event folded into the screen.
 export enum Event {
@@ -53,6 +53,7 @@ export pure stop_label(stop: Stop) -> Str {
     Refused => "refused"
     MaxTurnRequests => "max_turn_requests"
     MaxTokens => "max_tokens"
+    StoppedOn => "stopped_on"
   }
 }
 

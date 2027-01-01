@@ -13,7 +13,7 @@ use time
 const VERSION = 1
 
 ## Terminal state of a turn, serialized as its ACP stop reason string.
-export enum Stop: Str { EndTurn = "end_turn", Cancelled = "cancelled", Refused = "refused", MaxTurnRequests = "max_turn_requests", MaxTokens = "max_tokens" }
+export enum Stop: Str { EndTurn = "end_turn", Cancelled = "cancelled", Refused = "refused", MaxTurnRequests = "max_turn_requests", MaxTokens = "max_tokens", StoppedOn = "stopped_on" }
 
 ## Reducer phase: what the next boundary expects.
 export enum Phase: Str { NeedSubmit = "submit", NeedTool = "tool", NeedCommit = "commit" }
