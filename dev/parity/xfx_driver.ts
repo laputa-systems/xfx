@@ -18,19 +18,34 @@ import { FIXED_ENV, RESIZE, STDOUT, shellQuote, until, writeTape, type Checkpoin
 import { XFX_MODEL, startChatGateway, type Gateway } from "./gateway";
 import { normalizeCells, type Cells, type Substitution } from "./expect";
 
-export type XfxRuntime = { root: string; xsh: string; main: string; modules: string };
+/// Where XFX runs from: the pinned debug runtime pair + module cache under the
+/// checkout's .work, or `xfx` — the packaged launcher extracted from a release
+/// archive, which finds its own `bin/xsh`, `src/` and `modules/` beside itself
+/// and needs no XSH_MODULE_PATH.
+export type XfxRuntime = { root: string; xsh: string; main: string; modules: string; xfx: string | null };
 
 /// The pinned debug runtime pair and module cache under the checkout's .work,
 /// the same pair the XSH tests run with (Makefile `MODULES_PATH`, `TOOLS`).
-export function defaultXfxRuntime(root: string): XfxRuntime {
+/// With `xfx`, the packaged launcher is launched instead and the source-tree
+/// paths are unused.
+export function defaultXfxRuntime(root: string, xfx: string | null = null): XfxRuntime {
   return {
     root,
+    xfx,
     xsh: process.env.XFX_XSH_BIN ?? join(root, ".work", "tmp", "xsh", "target", "debug", "xsh"),
     main: process.env.XFX_MAIN ?? join(root, "src", "main.xsh"),
     modules:
       process.env.XFX_MODULES ??
       join(root, ".work", "tmp", "x3-modules-cache", "buildlib-xsh", "buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a"),
   };
+}
+
+/// The command that starts XFX with the given command words (`tui` or
+/// `observe`) and arguments: the packaged launcher takes the command word
+/// directly, the source-tree runtime takes `main.xsh -- <command>`.
+export function xfxCommand(runtime: XfxRuntime, command: string, args: readonly string[]): string[] {
+  if (runtime.xfx !== null) return [runtime.xfx, command, ...args];
+  return [runtime.xsh, runtime.main, "--", command, ...args];
 }
 
 export type XfxMode = "ask" | "auto" | "full-access";
@@ -194,8 +209,9 @@ export class XfxSession {
         HOME: opts.run.home,
         TMPDIR: opts.run.tmp,
         FX_HOME: opts.run.fxHome,
-        XSH_PREPARED_CACHE: "off",
-        XSH_MODULE_PATH: `${opts.runtime.root}/src:${opts.runtime.modules}`,
+        ...(opts.runtime.xfx === null
+          ? { XSH_PREPARED_CACHE: "off", XSH_MODULE_PATH: `${opts.runtime.root}/src:${opts.runtime.modules}` }
+          : {}),
         ...(opts.env ?? {}),
       };
       session.launch(env, opts.xfxArgs, tapePath);
@@ -229,7 +245,7 @@ export class XfxSession {
     mkdirSync(tmuxRoot(), { recursive: true, mode: 0o700 });
     mkdirSync(dirname(tapePath), { recursive: true });
     writeFileSync(this.rawPath, "");
-    const words = [this.runtime.xsh, this.runtime.main, "--", "tui", ...xfxArgs].map(shellQuote).join(" ");
+    const words = xfxCommand(this.runtime, "tui", xfxArgs).map(shellQuote).join(" ");
     const shellLine = `while [ ! -e ${shellQuote(this.goPath)} ]; do sleep 0.02; done; ${words} 2>>${shellQuote(this.run.stderr)}; printf '%s\\n' "$?" > ${shellQuote(this.exitPath)}; exec sleep 3600`;
     const envArgs = Object.entries(env).map(([key, value]) => `${key}=${value}`);
     const paneCommand = ["/usr/bin/env", "-i", ...envArgs, "/bin/sh", "-c", shellLine];
@@ -568,10 +584,12 @@ export function observeXfx(run: Run, runtime: XfxRuntime): Record<string, unknow
     HOME: run.home,
     TMPDIR: run.tmp,
     FX_HOME: run.fxHome,
-    XSH_PREPARED_CACHE: "off",
-    XSH_MODULE_PATH: `${runtime.root}/src:${runtime.modules}`,
+    ...(runtime.xfx === null
+      ? { XSH_PREPARED_CACHE: "off", XSH_MODULE_PATH: `${runtime.root}/src:${runtime.modules}` }
+      : {}),
   };
-  const result = spawnSync(runtime.xsh, [runtime.main, "--", "observe", "--json", "--store", run.fxHome], {
+  const command = xfxCommand(runtime, "observe", ["--json", "--store", run.fxHome]);
+  const result = spawnSync(command[0]!, command.slice(1), {
     encoding: "utf8",
     env,
     maxBuffer: 16 * 1024 * 1024,

@@ -7,6 +7,7 @@
 //   bun dev/parity/compare.ts --self-test
 //   bun dev/parity/compare.ts --negate-cell
 //   bun dev/parity/compare.ts --negate-permission
+//   bun dev/parity/compare.ts --check --xfx /path/to/installed/xfx --accepted dev/parity/accepted.json
 //
 // `--check` replays every case in dev/parity/cases.ts against the real XFX TUI
 // (the pinned debug runtime pair + src/main.xsh) with the same scripted model
@@ -84,6 +85,13 @@ Options:
   --scratch DIR           disposable run/scratch directory (default .work/tmp/xfx-compare)
   --report PATH           JSON report path (default <scratch>/report.json)
   --fx PATH               FX binary for \`fx replay --cells\` (default ~/.local/bin/fx, or FX_BIN)
+  --xfx PATH              launch the packaged launcher (extracted release archive's \`xfx\`)
+                          instead of the source tree; the archive's own bin/xsh, src/ and
+                          modules/ are used (default: source tree, or XFX_BIN)
+  --accepted PATH         accepted-differences manifest; a diff whose checkpoint and
+                          expected/actual line match an entry verbatim is reported
+                          ACCEPTED, any other diff fails, and an unused applicable
+                          entry fails
   --splits-only           run only the input-chunking split subset and exit
   --no-splits             skip the input-chunking split check
   -h, --help              print this help
@@ -96,6 +104,8 @@ Interruption:
 Environment:
   FX_BIN                  FX binary (overridden by --fx)
   FX_SOURCE               FX source checkout for the v1 session fixtures (default ~/repos/laputa-systems/fx)
+  XFX_BIN                 packaged launcher path (overridden by --xfx); when set, the
+                          source-tree runtime variables are unused
   XFX_XSH_BIN             XSH runtime binary (default .work/tmp/xsh/target/debug/xsh)
   XFX_MAIN                XFX entry script (default src/main.xsh)
   XFX_MODULES             XSH module cache (default .work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297...)
@@ -331,10 +341,22 @@ type CellDiff = {
   got_style?: string;
   want_style?: string;
 };
+type LineDiff = {
+  kind: "text" | "style";
+  line: number;
+  col: number;
+  want: string;
+  got: string;
+  want_line: string;
+  got_line: string;
+};
 type CellModesDiff = { got: Record<string, boolean>; want: Record<string, boolean>; differing: string[] };
 type CellCompare = {
   equal: boolean;
   first: CellDiff | null;
+  /// Every differing line on the screen (first differing cell per line), for
+  /// classifying accepted differences against their exact line text.
+  line_diffs: LineDiff[];
   diffs: {
     size?: { got: { cols: number; rows: number }; want: { cols: number; rows: number } };
     modes?: CellModesDiff;
@@ -422,6 +444,7 @@ function compareCells(want: Cells, got: Cells): CellCompare {
   const cols = Math.max(want.cols, got.cols);
   let changedLines = 0;
   let firstCell: CellDiff | null = null;
+  const lineDiffs: LineDiff[] = [];
   for (let row = 0; row < rows; row += 1) {
     const wantLine = want.lines[row] ?? { text: "", runs: [] };
     const gotLine = got.lines[row] ?? { text: "", runs: [] };
@@ -431,10 +454,19 @@ function compareCells(want: Cells, got: Cells): CellCompare {
     const styleDiff = firstStyleDiff(wantStyles, gotStyles);
     if (textDiff === null && styleDiff === null) continue;
     changedLines += 1;
+    const col = textDiff !== null && (styleDiff === null || textDiff.col <= styleDiff) ? textDiff.col : styleDiff!;
+    const wantChar = textDiff !== null && textDiff.col === col ? textDiff.want : "<same>";
+    const gotChar = textDiff !== null && textDiff.col === col ? textDiff.got : "<same>";
+    lineDiffs.push({
+      kind: textDiff !== null ? "text" : "style",
+      line: row,
+      col,
+      want: wantChar,
+      got: gotChar,
+      want_line: wantLine.text,
+      got_line: gotLine.text,
+    });
     if (firstCell === null) {
-      const col = textDiff !== null && (styleDiff === null || textDiff.col <= styleDiff) ? textDiff.col : styleDiff!;
-      const wantChar = textDiff !== null && textDiff.col === col ? textDiff.want : "<same>";
-      const gotChar = textDiff !== null && textDiff.col === col ? textDiff.got : "<same>";
       firstCell = {
         kind: "cells",
         line: row,
@@ -456,7 +488,7 @@ function compareCells(want: Cells, got: Cells): CellCompare {
       ? { kind: "size", got: `${got.cols}x${got.rows}`, want: `${want.cols}x${want.rows}` }
       : firstCell ?? (diffs.cursor !== undefined ? { kind: "cursor", ...diffs.cursor } : { kind: "modes" })
     : null;
-  return { equal, first, diffs };
+  return { equal, first, line_diffs: lineDiffs, diffs };
 }
 
 // --- side effects ------------------------------------------------------------
@@ -581,9 +613,10 @@ function compareTerminal(want: Expected["terminal"], got: { exitStatus?: number;
 type CheckpointResult = {
   name: string;
   frame: number | null;
-  status: "PASS" | "DIFF" | "SKIPPED";
+  status: "PASS" | "ACCEPTED" | "DIFF" | "SKIPPED";
   first_diff: CellDiff | null;
   diffs: CellCompare["diffs"] | null;
+  line_diffs: LineDiff[] | null;
   xfx_sha256: string | null;
 };
 
@@ -594,7 +627,7 @@ type CaseResult = {
   row: string;
   title: string;
   area: Area;
-  status: "PASS" | "DIFF" | "MISSING" | "TIMEOUT" | "ERROR";
+  status: "PASS" | "ACCEPTED" | "DIFF" | "MISSING" | "TIMEOUT" | "ERROR";
   pairing: Pairing;
   checkpoints: CheckpointResult[];
   first_diff: {
@@ -608,7 +641,16 @@ type CaseResult = {
     want_line?: string;
     region: string;
   } | null;
-  final_screen: { status: "PASS" | "DIFF" | "SKIPPED"; first_diff: CellDiff | null; diffs: CellCompare["diffs"] | null } | null;
+  final_screen: {
+    status: "PASS" | "ACCEPTED" | "DIFF" | "SKIPPED";
+    first_diff: CellDiff | null;
+    diffs: CellCompare["diffs"] | null;
+    line_diffs: LineDiff[] | null;
+  } | null;
+  /// Differences classified against the accepted-differences manifest: matched
+  /// entries are the reported, justified differences; anything else is a diff.
+  accepted: Array<{ checkpoint: string; line: number; col: number; want_line: string; got_line: string; field: string | null; reason: string }> | null;
+  unaccepted: Array<{ checkpoint: string; line: number; col: number; kind: string; want_line: string; got_line: string }> | null;
   effects: EffectsCompare | null;
   sessions: SessionCompare | null;
   tool_calls: Array<{ tool: string | null; committed: boolean; arguments_text: string | null; result_status: string | null; result_text: string | null }>;
@@ -715,9 +757,11 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
     area,
     status: "PASS",
     pairing,
-    checkpoints: expected.checkpoints.map((checkpoint) => ({ name: checkpoint.name, frame: null, status: "SKIPPED", first_diff: null, diffs: null, xfx_sha256: null })),
+    checkpoints: expected.checkpoints.map((checkpoint) => ({ name: checkpoint.name, frame: null, status: "SKIPPED", first_diff: null, diffs: null, line_diffs: null, xfx_sha256: null })),
     first_diff: null,
     final_screen: null,
+    accepted: null,
+    unaccepted: null,
     effects: null,
     sessions: null,
     tool_calls: [],
@@ -866,6 +910,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
           status: compared.equal ? "PASS" : "DIFF",
           first_diff: compared.first,
           diffs: compared.diffs,
+          line_diffs: compared.line_diffs,
           xfx_sha256: sha256(JSON.stringify(normalized)),
         };
         opts.collect?.set(reached.name, normalized);
@@ -902,6 +947,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
           status: comparedFinal.equal ? "PASS" : "DIFF",
           first_diff: comparedFinal.first,
           diffs: comparedFinal.diffs,
+          line_diffs: comparedFinal.line_diffs,
         };
         if (!comparedFinal.equal && base.first_diff === null) {
           const first = comparedFinal.first!;
@@ -1187,6 +1233,177 @@ async function runSplitCase(def: CaseDef, opts: RunOptions, whole: Map<string, C
   }
 }
 
+// --- accepted differences ----------------------------------------------------
+//
+// An accepted difference is a frozen FX expectation that XFX deliberately
+// does not reproduce because the value is a property of FX's own binary or
+// the environment FX ran in. Each entry names the case, checkpoint, field, the
+// exact expected line and the exact line XFX renders, and why. A difference
+// only becomes ACCEPTED when both lines match an entry verbatim; any other
+// difference stays a failure, and an applicable entry that matches nothing is
+// reported as unused and fails the run.
+
+type AcceptedHost = { platform?: string; arch?: string };
+type AcceptedEntry = {
+  case: string;
+  checkpoint: string;
+  field?: string;
+  want_line: string;
+  got_line: string;
+  reason: string;
+  host?: AcceptedHost;
+};
+type AcceptedManifest = { schema: "xfx2.parity-accepted/v1"; entries: AcceptedEntry[] };
+
+function loadAccepted(path: string): AcceptedManifest | string {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    return `cannot read accepted manifest ${path}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(raw);
+  } catch (error) {
+    return `invalid JSON in accepted manifest ${path}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  if (typeof doc !== "object" || doc === null) return `accepted manifest ${path} must be a JSON object`;
+  const record = doc as Record<string, unknown>;
+  if (record.schema !== "xfx2.parity-accepted/v1") return `accepted manifest ${path} schema must be xfx2.parity-accepted/v1`;
+  if (!Array.isArray(record.entries)) return `accepted manifest ${path} needs an entries array`;
+  const entries: AcceptedEntry[] = [];
+  for (const [index, item] of record.entries.entries()) {
+    if (typeof item !== "object" || item === null) return `accepted manifest ${path} entry ${index} must be an object`;
+    const entry = item as Record<string, unknown>;
+    for (const key of ["case", "checkpoint", "want_line", "got_line", "reason"]) {
+      if (typeof entry[key] !== "string" || (entry[key] as string).length === 0) {
+        return `accepted manifest ${path} entry ${index} needs a non-empty string ${key}`;
+      }
+    }
+    if (entry.field !== undefined && typeof entry.field !== "string") return `accepted manifest ${path} entry ${index} field must be a string`;
+    let host: AcceptedHost | undefined;
+    if (entry.host !== undefined) {
+      if (typeof entry.host !== "object" || entry.host === null) return `accepted manifest ${path} entry ${index} host must be an object`;
+      const hostRecord = entry.host as Record<string, unknown>;
+      for (const key of ["platform", "arch"]) {
+        if (hostRecord[key] !== undefined && typeof hostRecord[key] !== "string") {
+          return `accepted manifest ${path} entry ${index} host.${key} must be a string`;
+        }
+      }
+      host = { platform: hostRecord.platform as string | undefined, arch: hostRecord.arch as string | undefined };
+    }
+    entries.push({
+      case: entry.case as string,
+      checkpoint: entry.checkpoint as string,
+      field: entry.field as string | undefined,
+      want_line: entry.want_line as string,
+      got_line: entry.got_line as string,
+      reason: entry.reason as string,
+      host,
+    });
+  }
+  return { schema: "xfx2.parity-accepted/v1", entries };
+}
+
+function acceptedApplies(entry: AcceptedEntry, host: { platform?: string; arch?: string } | null): boolean {
+  if (entry.host === undefined) return true;
+  if (host === null) return false;
+  if (entry.host.platform !== undefined && entry.host.platform !== host.platform) return false;
+  if (entry.host.arch !== undefined && entry.host.arch !== host.arch) return false;
+  return true;
+}
+
+type AcceptedMatch = NonNullable<CaseResult["accepted"]>[number];
+type UnacceptedDiff = NonNullable<CaseResult["unaccepted"]>[number];
+
+/// Classify every differing line of one DIFF case against the accepted
+/// manifest: matched entries become ACCEPTED, anything unmatched (or any
+/// non-cell difference: size, cursor, modes, effects, sessions, terminal, a
+/// missing or errored case) keeps the case DIFF.
+function applyAccepted(
+  result: CaseResult,
+  entries: readonly AcceptedEntry[],
+  host: { platform?: string; arch?: string } | null,
+  used: Set<AcceptedEntry>,
+): void {
+  if (result.status !== "DIFF") return;
+  const matched: AcceptedMatch[] = [];
+  const unaccepted: UnacceptedDiff[] = [];
+  const screens: Array<{ checkpoint: string; status: string; line_diffs: LineDiff[] | null; diffs: CellCompare["diffs"] | null }> = [];
+  for (const checkpoint of result.checkpoints) {
+    if (checkpoint.status === "PASS" || checkpoint.status === "SKIPPED") continue;
+    screens.push({ checkpoint: checkpoint.name, status: checkpoint.status, line_diffs: checkpoint.line_diffs, diffs: checkpoint.diffs });
+  }
+  if (result.final_screen !== null && result.final_screen.status !== "PASS" && result.final_screen.status !== "SKIPPED") {
+    screens.push({
+      checkpoint: "final",
+      status: result.final_screen.status,
+      line_diffs: result.final_screen.line_diffs,
+      diffs: result.final_screen.diffs,
+    });
+  }
+  const badScreen = new Set<string>();
+  const screenDiffCount = new Map<string, number>();
+  const screenAcceptedCount = new Map<string, number>();
+  for (const screen of screens) {
+    const lineDiffs = screen.line_diffs ?? [];
+    screenDiffCount.set(screen.checkpoint, lineDiffs.length);
+    if (screen.diffs?.size !== undefined || screen.diffs?.modes !== undefined || screen.diffs?.cursor !== undefined) {
+      badScreen.add(screen.checkpoint);
+    }
+    if (screen.diffs?.cells !== undefined && lineDiffs.length === 0) badScreen.add(screen.checkpoint);
+    for (const diff of lineDiffs) {
+      const entry = entries.find(
+        (candidate) =>
+          !used.has(candidate) &&
+          acceptedApplies(candidate, host) &&
+          candidate.case === result.id &&
+          candidate.checkpoint === screen.checkpoint &&
+          diff.kind === "text" &&
+          candidate.want_line === diff.want_line &&
+          candidate.got_line === diff.got_line,
+      );
+      if (entry === undefined) {
+        unaccepted.push({ checkpoint: screen.checkpoint, line: diff.line, col: diff.col, kind: diff.kind, want_line: diff.want_line, got_line: diff.got_line });
+        continue;
+      }
+      used.add(entry);
+      screenAcceptedCount.set(screen.checkpoint, (screenAcceptedCount.get(screen.checkpoint) ?? 0) + 1);
+      matched.push({
+        checkpoint: screen.checkpoint,
+        line: diff.line,
+        col: diff.col,
+        want_line: diff.want_line,
+        got_line: diff.got_line,
+        field: entry.field ?? null,
+        reason: entry.reason,
+      });
+    }
+  }
+  const screenFullyAccepted = (name: string): boolean =>
+    !badScreen.has(name) &&
+    (screenDiffCount.get(name) ?? 0) > 0 &&
+    screenAcceptedCount.get(name) === screenDiffCount.get(name);
+  for (const checkpoint of result.checkpoints) {
+    if (checkpoint.status === "DIFF" && screenFullyAccepted(checkpoint.name)) checkpoint.status = "ACCEPTED";
+  }
+  if (result.final_screen !== null && result.final_screen.status === "DIFF" && screenFullyAccepted("final")) {
+    result.final_screen.status = "ACCEPTED";
+  }
+  result.accepted = matched.length > 0 ? matched : null;
+  result.unaccepted = unaccepted.length > 0 ? unaccepted : null;
+  const sideDiff =
+    result.error !== null ||
+    result.missing !== null ||
+    result.effects?.equal === false ||
+    result.sessions?.equal === false ||
+    result.terminal?.equal === false;
+  if (matched.length > 0 && unaccepted.length === 0 && badScreen.size === 0 && !sideDiff) {
+    result.status = "ACCEPTED";
+  }
+}
+
 // --- report and summary ------------------------------------------------------
 
 type Report = {
@@ -1194,40 +1411,58 @@ type Report = {
   started_at: string;
   finished_at: string;
   fx: { bin: string; sha256: string; version: string; matches_manifest: boolean };
-  xfx: { xsh: string; main: string; modules: string };
+  xfx: { mode: "source" | "packaged"; xfx: string | null; xfx_sha256: string | null; xsh: string; main: string; modules: string };
   reference: { out: string; manifest_sha256: string; host: Record<string, unknown> | null; cases: number; checkpoints: number };
   pairing: { rule: string; cases: Record<string, { fx_args: string[]; xfx_args: string[]; mode: string; rule: string }> };
   normalizations: Array<{ what: string; rule: string; side: "both" | "xfx" }>;
   terminal_engine: { engine: string; fx_bin: string; fx_sha256: string; fx_tapes_replayed: number; xfx_tapes_replayed: number };
+  accepted: {
+    path: string;
+    sha256: string;
+    entries: number;
+    applicable: number;
+    used: number;
+    host_skipped: number;
+    unused: Array<{ case: string; checkpoint: string; field: string | null; want_line: string; got_line: string; reason: string }>;
+  } | null;
   summary: {
     cases: number;
     pass: number;
+    accepted: number;
     diff: number;
     missing: number;
     timeout: number;
     error: number;
+    accepted_diffs: number;
     checkpoints_compared: number;
     checkpoints_passed: number;
+    checkpoints_accepted: number;
     checkpoints_diff: number;
     missing_checkpoints: number;
-    by_area: Record<string, { cases: number; pass: number; diff: number; missing: number; timeout: number; error: number }>;
-    by_row: Record<string, { cases: number; pass: number; diff: number; missing: number; timeout: number; error: number }>;
+    by_area: Record<string, { cases: number; pass: number; accepted: number; diff: number; missing: number; timeout: number; error: number }>;
+    by_row: Record<string, { cases: number; pass: number; accepted: number; diff: number; missing: number; timeout: number; error: number }>;
   };
   negative_controls: Record<string, unknown>;
   splits: SplitResult[];
   cases: CaseResult[];
 };
 
+type StatusBucket = { cases: number; pass: number; accepted: number; diff: number; missing: number; timeout: number; error: number };
+type CaseStatusKey = "pass" | "accepted" | "diff" | "missing" | "timeout" | "error";
+
 function summarize(results: CaseResult[]): Report["summary"] {
   const summary = {
     cases: results.length,
     pass: 0,
+    accepted: 0,
     diff: 0,
     missing: 0,
     timeout: 0,
     error: 0,
+    accepted_diffs: 0,
     checkpoints_compared: 0,
     checkpoints_passed: 0,
+    checkpoints_accepted: 0,
     checkpoints_diff: 0,
     missing_checkpoints: 0,
     by_area: {} as Report["summary"]["by_area"],
@@ -1235,26 +1470,30 @@ function summarize(results: CaseResult[]): Report["summary"] {
   };
   for (const result of results) {
     if (result.status === "PASS") summary.pass += 1;
+    else if (result.status === "ACCEPTED") summary.accepted += 1;
     else if (result.status === "DIFF") summary.diff += 1;
     else if (result.status === "MISSING") summary.missing += 1;
     else if (result.status === "TIMEOUT") summary.timeout += 1;
     else summary.error += 1;
+    summary.accepted_diffs += result.accepted?.length ?? 0;
     for (const checkpoint of result.checkpoints) {
       if (checkpoint.status === "SKIPPED") {
         summary.missing_checkpoints += 1;
       } else {
         summary.checkpoints_compared += 1;
         if (checkpoint.status === "PASS") summary.checkpoints_passed += 1;
+        else if (checkpoint.status === "ACCEPTED") summary.checkpoints_accepted += 1;
         else summary.checkpoints_diff += 1;
       }
     }
-    const areaBucket = summary.by_area[result.area] ?? { cases: 0, pass: 0, diff: 0, missing: 0, timeout: 0, error: 0 };
+    const bucketKey = result.status.toLowerCase() as CaseStatusKey;
+    const areaBucket: StatusBucket = summary.by_area[result.area] ?? { cases: 0, pass: 0, accepted: 0, diff: 0, missing: 0, timeout: 0, error: 0 };
     areaBucket.cases += 1;
-    areaBucket[result.status.toLowerCase() as "pass" | "diff" | "missing" | "timeout" | "error"] += 1;
+    areaBucket[bucketKey] += 1;
     summary.by_area[result.area] = areaBucket;
-    const rowBucket = summary.by_row[result.row] ?? { cases: 0, pass: 0, diff: 0, missing: 0, timeout: 0, error: 0 };
+    const rowBucket: StatusBucket = summary.by_row[result.row] ?? { cases: 0, pass: 0, accepted: 0, diff: 0, missing: 0, timeout: 0, error: 0 };
     rowBucket.cases += 1;
-    rowBucket[result.status.toLowerCase() as "pass" | "diff" | "missing" | "timeout" | "error"] += 1;
+    rowBucket[bucketKey] += 1;
     summary.by_row[result.row] = rowBucket;
   }
   return summary;
@@ -1265,7 +1504,10 @@ function describeFirstDiff(result: CaseResult): string {
   const bits: string[] = [];
   if (result.missing !== null) bits.push(`missing: ${result.missing.detail}`);
   if (result.error !== null) bits.push(`error: ${result.error.split("\n")[0]}`);
-  if (diff !== null) {
+  if (result.unaccepted !== null && result.unaccepted.length > 0) {
+    const first = result.unaccepted[0]!;
+    bits.push(`first unaccepted diff at checkpoint ${first.checkpoint} line ${first.line} col ${first.col}: want line ${JSON.stringify(first.want_line)} got line ${JSON.stringify(first.got_line)}`);
+  } else if (diff !== null) {
     const where = diff.kind === "cells" ? `line ${diff.line} col ${diff.col}` : diff.kind;
     bits.push(`first diff at checkpoint ${diff.checkpoint} (${diff.region}) ${where}: want ${JSON.stringify(diff.want ?? "")} got ${JSON.stringify(diff.got ?? "")}`);
     if (diff.want_line !== undefined || diff.got_line !== undefined) {
@@ -1311,11 +1553,22 @@ function printSummary(report: Report): void {
   ];
   console.log("== XFX vs FX reference capture ==");
   for (const result of report.cases) {
-    const line = `${result.status.padEnd(7)} ${result.id.padEnd(42)} [${result.row}] ${result.area}`;
+    const line = `${result.status.padEnd(8)} ${result.id.padEnd(42)} [${result.row}] ${result.area}`;
     console.log(line);
-    if (result.status !== "PASS") {
+    if (result.status === "ACCEPTED") {
+      for (const entry of result.accepted ?? []) {
+        console.log(
+          `        accepted at checkpoint ${entry.checkpoint} line ${entry.line} col ${entry.col}: want line ${JSON.stringify(entry.want_line)} got line ${JSON.stringify(entry.got_line)} — ${entry.field ?? "difference"}: ${entry.reason}`,
+        );
+      }
+    } else if (result.status !== "PASS") {
       const detail = describeFirstDiff(result);
       if (detail.length > 0) console.log(`        ${detail}`);
+      if (result.unaccepted !== null) {
+        for (const diff of result.unaccepted) {
+          console.log(`        unaccepted diff at checkpoint ${diff.checkpoint} line ${diff.line} col ${diff.col}: want line ${JSON.stringify(diff.want_line)} got line ${JSON.stringify(diff.got_line)}`);
+        }
+      }
       if (result.replay.xfx_tape !== null && result.first_diff !== null) {
         console.log(`        xfx replay: ${result.replay.xfx_replay ?? result.replay.xfx_full_replay}`);
         console.log(`        fx  replay: ${result.replay.fx_replay}`);
@@ -1325,11 +1578,16 @@ function printSummary(report: Report): void {
   const summary = report.summary;
   console.log(`\n== Summary ==`);
   console.log(
-    `cases ${summary.cases}: pass ${summary.pass}, diff ${summary.diff}, missing ${summary.missing}, timeout ${summary.timeout}, error ${summary.error}`,
+    `cases ${summary.cases}: pass ${summary.pass}, accepted ${summary.accepted}, diff ${summary.diff}, missing ${summary.missing}, timeout ${summary.timeout}, error ${summary.error}`,
   );
   console.log(
-    `checkpoints: compared ${summary.checkpoints_compared}, passed ${summary.checkpoints_passed}, diff ${summary.checkpoints_diff}, not reached ${summary.missing_checkpoints}`,
+    `checkpoints: compared ${summary.checkpoints_compared}, passed ${summary.checkpoints_passed}, accepted ${summary.checkpoints_accepted}, diff ${summary.checkpoints_diff}, not reached ${summary.missing_checkpoints}`,
   );
+  if (report.accepted !== null) {
+    console.log(
+      `accepted manifest: ${report.accepted.path} sha256 ${report.accepted.sha256} entries ${report.accepted.entries} (applicable ${report.accepted.applicable}, used ${report.accepted.used}, host-skipped ${report.accepted.host_skipped}, unused ${report.accepted.unused.length}); accepted diffs ${summary.accepted_diffs}`,
+    );
+  }
   console.log("\nby area:");
   const areas = [...new Set(report.cases.map((result) => result.area))].sort((a, b) => {
     const ia = order.indexOf(a as Area);
@@ -1339,13 +1597,13 @@ function printSummary(report: Report): void {
   for (const area of areas) {
     const bucket = summary.by_area[area]!;
     console.log(
-      `  ${area.padEnd(26)} cases ${bucket.cases}: pass ${bucket.pass}, diff ${bucket.diff}, missing ${bucket.missing}, timeout ${bucket.timeout}, error ${bucket.error}`,
+      `  ${area.padEnd(26)} cases ${bucket.cases}: pass ${bucket.pass}, accepted ${bucket.accepted}, diff ${bucket.diff}, missing ${bucket.missing}, timeout ${bucket.timeout}, error ${bucket.error}`,
     );
   }
   console.log("\nby exercise row:");
   for (const row of Object.keys(summary.by_row).sort()) {
     const bucket = summary.by_row[row]!;
-    console.log(`  ${row} cases ${bucket.cases}: pass ${bucket.pass}, diff ${bucket.diff}, missing ${bucket.missing}, timeout ${bucket.timeout}, error ${bucket.error}`);
+    console.log(`  ${row} cases ${bucket.cases}: pass ${bucket.pass}, accepted ${bucket.accepted}, diff ${bucket.diff}, missing ${bucket.missing}, timeout ${bucket.timeout}, error ${bucket.error}`);
   }
   const controls = report.negative_controls as {
     negate_cell?: { detected?: boolean; detail?: string };
@@ -1373,7 +1631,7 @@ const NORMALIZATION_DOC: Report["normalizations"] = [
   { side: "both", what: "styled run columns", rule: "a run whose text changed length gets its width and later run columns adjusted (capture rule)" },
 ];
 
-const VALUE_FLAGS = new Set(["--only", "--wait-ms", "--out", "--reference", "--manifest", "--scratch", "--report", "--fx"]);
+const VALUE_FLAGS = new Set(["--only", "--wait-ms", "--out", "--reference", "--manifest", "--scratch", "--report", "--fx", "--xfx", "--accepted"]);
 const COMMAND_FLAGS = new Set(["--check", "--list", "--self-test", "--negate-cell", "--negate-permission", "--no-splits", "--splits-only", "-h", "--help"]);
 
 function argValue(name: string): string | undefined {
@@ -1420,7 +1678,8 @@ async function main(): Promise<number> {
   const only = argValue("--only")?.split(",").filter(Boolean);
   const waitMs = Number(argValue("--wait-ms") ?? "4000");
   const reportPath = resolve(argValue("--report") ?? join(scratch, "report.json"));
-  const runtime = defaultXfxRuntime(REPO_ROOT);
+  const xfxArg = argValue("--xfx") ?? process.env.XFX_BIN;
+  const runtime = defaultXfxRuntime(REPO_ROOT, xfxArg !== undefined && xfxArg.length > 0 ? resolve(xfxArg) : null);
   const manifestPath = join(out, "manifest.json");
   if (!existsSync(manifestPath)) {
     console.error(`compare: no manifest at ${manifestPath}`);
@@ -1437,7 +1696,8 @@ async function main(): Promise<number> {
   }
   const fxInfo = fxVersion(fxBin);
   const matchesManifest = fxInfo.sha256 === manifest.fx.sha256;
-  for (const required of [runtime.xsh, runtime.main, runtime.modules]) {
+  const runtimeInputs = runtime.xfx === null ? [runtime.xsh, runtime.main, runtime.modules] : [runtime.xfx];
+  for (const required of runtimeInputs) {
     if (!existsSync(required)) {
       console.error(`compare: missing XFX runtime input ${required}`);
       return 2;
@@ -1536,6 +1796,22 @@ async function main(): Promise<number> {
     );
     return 2;
   }
+  const acceptedArg = argValue("--accepted");
+  let accepted: AcceptedManifest | null = null;
+  let acceptedPath: string | null = null;
+  let acceptedSha = "";
+  if (acceptedArg !== undefined) {
+    acceptedPath = resolve(acceptedArg);
+    const loaded = loadAccepted(acceptedPath);
+    if (typeof loaded === "string") {
+      console.error(`compare: ${loaded}`);
+      return 2;
+    }
+    accepted = loaded;
+    acceptedSha = sha256(readFileSync(acceptedPath));
+  }
+  const manifestHost = manifest.host ?? null;
+  const usedEntries = new Set<AcceptedEntry>();
   const startedAt = new Date().toISOString();
   if (only === undefined) rmSync(join(scratch, "runs"), { recursive: true, force: true });
   const selected = only === undefined ? cases : cases.filter((def) => only.includes(def.id));
@@ -1550,10 +1826,16 @@ async function main(): Promise<number> {
     const expected = JSON.parse(readFileSync(join(out, manifestCase.expected), "utf8")) as Expected;
     const collect = SPLIT_CASES.includes(def.id) ? new Map<string, Cells>() : undefined;
     const result = await runCase(def, expected, manifestCase, { runtime, fxBin, out, scratch, only, waitMs, collect });
+    if (accepted !== null) applyAccepted(result, accepted.entries, manifestHost, usedEntries);
     if (collect !== undefined) wholeScreens.set(def.id, collect);
     results.push(result);
-    console.log(`${result.status.padEnd(7)} ${def.id} (${result.duration_ms} ms)`);
+    console.log(`${result.status.padEnd(8)} ${def.id} (${result.duration_ms} ms)`);
   }
+  const applicableEntries =
+    accepted === null
+      ? []
+      : accepted.entries.filter((entry) => acceptedApplies(entry, manifestHost) && (only === undefined || only.includes(entry.case)));
+  const unusedEntries = applicableEntries.filter((entry) => !usedEntries.has(entry));
   const splits: SplitResult[] = [];
   if (!process.argv.includes("--no-splits") && only === undefined) {
     for (const id of SPLIT_CASES) {
@@ -1585,7 +1867,14 @@ async function main(): Promise<number> {
     started_at: startedAt,
     finished_at: finishedAt,
     fx: { bin: fxBin, sha256: fxInfo.sha256, version: fxInfo.version, matches_manifest: matchesManifest },
-    xfx: { xsh: runtime.xsh, main: runtime.main, modules: runtime.modules },
+    xfx: {
+      mode: runtime.xfx === null ? "source" : "packaged",
+      xfx: runtime.xfx,
+      xfx_sha256: runtime.xfx === null ? null : sha256(readFileSync(runtime.xfx)),
+      xsh: runtime.xsh,
+      main: runtime.main,
+      modules: runtime.modules,
+    },
     reference: {
       out,
       manifest_sha256: sha256(manifestBytes),
@@ -1605,6 +1894,25 @@ async function main(): Promise<number> {
       fx_tapes_replayed: results.filter((result) => result.checkpoints.some((checkpoint) => checkpoint.frame !== null)).length,
       xfx_tapes_replayed: results.filter((result) => result.replay.xfx_tape !== null).length,
     },
+    accepted:
+      accepted === null
+        ? null
+        : {
+            path: acceptedPath!,
+            sha256: acceptedSha,
+            entries: accepted.entries.length,
+            applicable: applicableEntries.length,
+            used: usedEntries.size,
+            host_skipped: accepted.entries.length - accepted.entries.filter((entry) => acceptedApplies(entry, manifestHost)).length,
+            unused: unusedEntries.map((entry) => ({
+              case: entry.case,
+              checkpoint: entry.checkpoint,
+              field: entry.field ?? null,
+              want_line: entry.want_line,
+              got_line: entry.got_line,
+              reason: entry.reason,
+            })),
+          },
     summary,
     negative_controls: controls,
     splits,
@@ -1619,10 +1927,18 @@ async function main(): Promise<number> {
     (controls.negate_cell as { detected: boolean }).detected === true &&
     (controls.negate_permission as { detected: boolean }).detected === true;
   const splitsOk = splits.every((split) => split.equal);
-  const allPass = results.every((result) => result.status === "PASS") && summary.checkpoints_diff === 0 && summary.missing_checkpoints === 0;
+  const unusedOk = unusedEntries.length === 0;
+  const allPass =
+    results.every((result) => result.status === "PASS" || result.status === "ACCEPTED") &&
+    summary.checkpoints_diff === 0 &&
+    summary.missing_checkpoints === 0;
   if (!controlsOk) console.error("compare: a negative control was not detected");
   if (!splitsOk) console.error("compare: input chunking split check failed");
-  return allPass && controlsOk && splitsOk ? 0 : 1;
+  if (!unusedOk) {
+    console.error(`compare: accepted manifest has ${unusedEntries.length} unused applicable entr${unusedEntries.length === 1 ? "y" : "ies"}`);
+    for (const entry of unusedEntries) console.error(`  unused accepted entry: ${entry.case} ${entry.checkpoint} want ${JSON.stringify(entry.want_line)} got ${JSON.stringify(entry.got_line)}`);
+  }
+  return allPass && controlsOk && splitsOk && unusedOk ? 0 : 1;
 }
 
 /// Ctrl-C and SIGTERM stop cooperatively: close every live XFX tmux server and

@@ -1,0 +1,110 @@
+{
+  "schema": "xfx2.parity-accepted/v1",
+  "description": "Accepted differences between XFX and the frozen FX 0.0.21 references. Each entry is matched verbatim: case, checkpoint, the exact expected line (want_line) and the exact line XFX renders (got_line). Any difference not matched here fails the compare, and an applicable entry that matches nothing fails too. See docs/xfx2-packaged-qualification.md.",
+  "entries": [
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Auth",
+      "want_line": "  Auth              credential",
+      "got_line": "  Auth              none",
+      "reason": "XFX reports its own auth kind: the compare's loopback openai-chat-completions provider uses auth none, so /status prints none. The frozen macOS reference prints credential because the capture's FX ran with an API-key credential (the Linux 0.0.21 FX binaries print AI_GATEWAY_API_KEY). Property of FX's capture environment, not a missing XFX feature.",
+      "host": {
+        "platform": "darwin",
+        "arch": "arm64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Auth",
+      "want_line": "  Auth              AI_GATEWAY_API_KEY",
+      "got_line": "  Auth              none",
+      "reason": "XFX reports its own auth kind: the compare's loopback openai-chat-completions provider uses auth none, so /status prints none. The Linux FX 0.0.21 builds print AI_GATEWAY_API_KEY (FX commit fe45ed5d1 names the gateway key); the macOS frozen binary prints credential. Property of FX's capture environment, not a missing XFX feature.",
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Auth",
+      "want_line": "  Auth              AI_GATEWAY_API_KEY",
+      "got_line": "  Auth              none",
+      "reason": "XFX reports its own auth kind: the compare's loopback openai-chat-completions provider uses auth none, so /status prints none. The Linux FX 0.0.21 builds print AI_GATEWAY_API_KEY (FX commit fe45ed5d1 names the gateway key); the macOS frozen binary prints credential. Property of FX's capture environment, not a missing XFX feature.",
+      "host": {
+        "platform": "linux",
+        "arch": "arm64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Step limit",
+      "want_line": "  Step limit        unlimited",
+      "got_line": "  Step limit        2000",
+      "reason": "FX prints unlimited when no step cap is configured. XFX's turn loop bounds a turn to 2000 steps by default (src/config/identity.xsh limit = 2000, FX_MAX_AGENT_STEPS / max_agent_steps capped at 2000) and /status reports its own effective cap, 2000. XFX does not claim FX's unlimited value."
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Build",
+      "want_line": "  Build             aa4dc93ca90a",
+      "got_line": "  Build             0.0.21",
+      "reason": "The reference prints FX's own build revision aa4dc93ca90a. XFX prints its own release version 0.0.21 (src/config/identity.xsh VERSION); the archive carries no FX revision and XFX does not fabricate one.",
+      "host": {
+        "platform": "darwin",
+        "arch": "arm64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Build",
+      "want_line": "  Build             aa1d57ed4964",
+      "got_line": "  Build             0.0.21",
+      "reason": "The Linux reference prints the Linux FX build's revision aa1d57ed4964 (FX commit aa1d57ed). XFX prints its own release version 0.0.21 (src/config/identity.xsh VERSION); the archive carries no FX revision and XFX does not fabricate one.",
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Build",
+      "want_line": "  Build             aa1d57ed4964",
+      "got_line": "  Build             0.0.21",
+      "reason": "The Linux reference prints the Linux FX build's revision aa1d57ed4964 (FX commit aa1d57ed). XFX prints its own release version 0.0.21 (src/config/identity.xsh VERSION); the archive carries no FX revision and XFX does not fabricate one.",
+      "host": {
+        "platform": "linux",
+        "arch": "arm64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Workspace (wrapped run-root prefix)",
+      "want_line": "  Workspace         /home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/",
+      "got_line": "  Workspace         <RUNS>/",
+      "reason": "Recorded Linux x86_64 capture normalization gap (docs/xfx2-fx-capture.md, Linux cells vs macOS), not an XFX difference: the capture ran from the 49-character linux-capture tree path, so the wrapped Workspace row split the run-root parent substitution token and the frozen expected line kept the raw capture prefix. XFX's qualification run path is shorter, wraps at the folder boundary, and normalizes to <RUNS>/ (and <RUN_LEAF>/workspace on the next line); the workspace value is identical.",
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      }
+    },
+    {
+      "case": "F07-status-panel",
+      "checkpoint": "status",
+      "field": "Workspace (wrapped run-root leaf)",
+      "want_line": "                    F07-status-panel/<RUN_LEAF>/workspace",
+      "got_line": "                    <RUN_LEAF>/workspace",
+      "reason": "Recorded Linux x86_64 capture normalization gap (docs/xfx2-fx-capture.md, Linux cells vs macOS), not an XFX difference: the capture's longer path put F07-status-panel/ on the continuation line and left the parent prefix raw (see the previous entry). XFX's shorter run path keeps F07-status-panel/ on the first line and normalizes the continuation to <RUN_LEAF>/workspace; the workspace value is identical.",
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      }
+    }
+  ]
+}
