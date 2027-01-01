@@ -24,6 +24,7 @@ import {
   readTapeFrames,
   removeRun,
   STDOUT,
+  stopAllSessions,
   type Checkpoint,
   type Run,
 } from "./driver";
@@ -53,6 +54,11 @@ Environment:
   FX_SOURCE                FX source checkout for revision metadata and v1 session fixtures (default ~/repos/laputa-systems/fx)
   TMUX_BIN                 tmux binary (default found on PATH)
 
+Interruption:
+  Ctrl-C or SIGTERM kills the active tmux server and gateway, leaves frozen files
+  atomic (old or new, never partial), and dies by the signal (shell sees 130/143).
+  Re-running resumes from the frozen manifest; a second Ctrl-C forces exit.
+
 Examples:
   bun dev/parity/capture.ts --list
   bun dev/parity/capture.ts --record --attempts 2
@@ -60,19 +66,12 @@ Examples:
   bun dev/parity/capture.ts --check
 `;
 
-const activeSessions = new Set<Session>();
-let aborted = false;
-
 function stopEverything(): void {
-  for (const session of activeSessions) {
-    try {
-      session.tmux.kill();
-    } catch {}
-    try {
-      session.gateway.stop();
-    } catch {}
+  try {
+    stopAllSessions();
+  } catch (error) {
+    process.stderr.write(`capture: cleanup failed: ${String(error)}\n`);
   }
-  activeSessions.clear();
 }
 
 /// Ctrl-C and SIGTERM stop cooperatively: kill every live tmux server and
@@ -80,7 +79,7 @@ function stopEverything(): void {
 function installSignalHandlers(): void {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     const handler = (): void => {
-      aborted = true;
+      process.stderr.write(`capture: ${signal}: stopping; frozen outputs are atomic, re-run to resume\n`);
       stopEverything();
       process.removeListener(signal, handler);
       process.kill(process.pid, signal);
@@ -203,7 +202,6 @@ function makePreSession(run: Run, bin: string, cols: number, rows: number, scrat
       env: opts.env ?? {},
       tapePath,
     });
-    activeSessions.add(session);
     try {
       session.gateway.queue(new Reply([{ text: opts.reply }]));
       await session.submit(opts.prompt);
@@ -211,7 +209,6 @@ function makePreSession(run: Run, bin: string, cols: number, rows: number, scrat
       await session.settle(400);
       await session.exit();
     } finally {
-      activeSessions.delete(session);
       await session.close();
     }
     void scratch;
@@ -261,7 +258,6 @@ async function captureCase(def: CaseDef, attempt: number, scratch: string, bin: 
     settings: def.settings,
     env: { ...setupEnv },
   });
-  activeSessions.add(session);
   try {
     await def.run({ s: session, run, writeFile });
     const tapeBytes = readFileSync(run.tape);
@@ -296,7 +292,6 @@ async function captureCase(def: CaseDef, attempt: number, scratch: string, bin: 
     };
     return captured;
   } finally {
-    activeSessions.delete(session);
     await session.close();
   }
 }
@@ -701,5 +696,4 @@ async function main(): Promise<number> {
 
 installSignalHandlers();
 const status = await main();
-if (aborted) process.exit(130);
 process.exit(status);

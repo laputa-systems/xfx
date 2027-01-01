@@ -123,6 +123,14 @@ checkout used for `git rev-parse HEAD` and the v1 session fixtures;
 default `~/repos/laputa-systems/fx`), `TMPDIR` (scratch is always under the
 repo's `.work/tmp`, not the system temp).
 
+Each tmux server has its own `-L` name and its socket under the short
+`~/.s/xfx-fx-parity/tmux-<uid>/` directory (below the macOS 104-byte limit);
+the driver unlinks the socket after `kill-server`. Ctrl-C or SIGTERM stops the
+active case cooperatively: its tmux server and fake gateway are killed, frozen
+files are written through a temp sibling and rename so they are never partial,
+and the process re-raises the signal (the shell sees 130/143); re-running with
+`--record` resumes from the existing manifest and `--only` merges.
+
 **Linux.** This host is macOS arm64, so the frozen tapes came from the macOS
 FX 0.0.21 binary (SHA-256 in the manifest). On Linux, FX needs a Linux FX
 build of the same version; run the same capture driver against it

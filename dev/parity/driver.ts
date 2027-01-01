@@ -7,6 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { Buffer } from "node:buffer";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { FAKE_MODEL, startGateway, type Gateway } from "./gateway";
 
@@ -162,6 +163,45 @@ export const FIXED_ENV = {
 
 let sessionCounter = 0;
 
+/// Every live tmux server and gateway another process of this driver started,
+/// so a signal handler can stop them before dying. `Session.start` registers
+/// its cleanup before waiting for the composer.
+const activeCleanups = new Set<() => void>();
+const activeServers = new Set<string>();
+
+/// Short directory for this driver's tmux sockets, under ~/.s so the macOS
+/// 104-byte socket path limit stays far away.
+function tmuxRoot(): string {
+  return join(homedir(), ".s", "xfx-fx-parity");
+}
+
+function tmuxSocketPath(server: string, uid: number): string {
+  return join(tmuxRoot(), `tmux-${uid}`, server);
+}
+
+function tmuxClientEnv(home: string, tmp: string): Record<string, string> {
+  return {
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    HOME: home,
+    TMPDIR: tmp,
+    LANG: "en_US.UTF-8",
+    TMUX_TMPDIR: tmuxRoot(),
+  };
+}
+
+export function stopAllSessions(): void {
+  for (const cleanup of activeCleanups) cleanup();
+  for (const server of activeServers) {
+    spawnSync(Tmux.tmuxPath(), ["-L", server, "kill-server"], {
+      env: tmuxClientEnv(process.env.HOME ?? homedir(), process.env.TMPDIR ?? ""),
+      stdio: "ignore",
+    });
+    rmSync(tmuxSocketPath(server, process.getuid?.() ?? 0), { force: true });
+  }
+  activeCleanups.clear();
+  activeServers.clear();
+}
+
 export class Tmux {
   private constructor(
     readonly server: string,
@@ -199,6 +239,8 @@ export class Tmux {
       "-c",
       shellLine,
     ];
+    mkdirSync(tmuxRoot(), { recursive: true, mode: 0o700 });
+    activeServers.add(server);
     execFileSync(
       tmux,
       [
@@ -218,7 +260,7 @@ export class Tmux {
         opts.run.workspace,
         ...paneCommand,
       ],
-      { stdio: "pipe", env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: opts.run.home, TMPDIR: opts.run.tmp, LANG: "en_US.UTF-8" } },
+      { stdio: "pipe", env: tmuxClientEnv(opts.run.home, opts.run.tmp) },
     );
     return new Tmux(server, name, opts.run);
   }
@@ -226,7 +268,7 @@ export class Tmux {
   cmd(args: string[], options: { encoding?: BufferEncoding } = {}): string {
     const result = spawnSync(Tmux.tmuxPath(), ["-L", this.server, ...args], {
       encoding: options.encoding ?? "utf8",
-      env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: this.run.home, TMPDIR: this.run.tmp, LANG: "en_US.UTF-8" },
+      env: tmuxClientEnv(this.run.home, this.run.tmp),
     });
     if (result.status !== 0) {
       throw new Error(`tmux ${args.join(" ")} failed (${result.status}): ${result.stderr?.toString() ?? ""}`);
@@ -237,7 +279,7 @@ export class Tmux {
   tryRun(args: string[]): string {
     const result = spawnSync(Tmux.tmuxPath(), ["-L", this.server, ...args], {
       encoding: "utf8",
-      env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: this.run.home, TMPDIR: this.run.tmp, LANG: "en_US.UTF-8" },
+      env: tmuxClientEnv(this.run.home, this.run.tmp),
     });
     return result.status === 0 ? (result.stdout ?? "") : "";
   }
@@ -282,6 +324,8 @@ export class Tmux {
 
   kill(): void {
     this.tryRun(["kill-server"]);
+    rmSync(tmuxSocketPath(this.server, process.getuid?.() ?? 0), { force: true });
+    activeServers.delete(this.server);
   }
 }
 
@@ -298,7 +342,13 @@ export class Session {
   readonly checkpoints: Checkpoint[] = [];
   exitStatus: number | undefined;
   restoredModes: Record<string, string> | undefined;
-  private constructor(readonly run: Run, readonly tmux: Tmux, gateway: Gateway, readonly tapePath: string) {
+  private constructor(
+    readonly run: Run,
+    readonly tmux: Tmux,
+    gateway: Gateway,
+    readonly tapePath: string,
+    private readonly cleanup?: () => void,
+  ) {
     this.gateway = gateway;
   }
 
@@ -317,6 +367,12 @@ export class Session {
     const gateway = startGateway();
     const args = opts.args ?? [];
     const tapePath = opts.tapePath ?? opts.run.tape;
+    let tmux: Tmux | undefined;
+    const cleanup = (): void => {
+      tmux?.kill();
+      gateway.stop();
+    };
+    activeCleanups.add(cleanup);
     writeFileSync(join(opts.run.fxHome, "settings.json"), `${JSON.stringify(opts.settings ?? { provider: "gateway" })}\n`);
     const env: Record<string, string> = {
       ...FIXED_ENV,
@@ -329,16 +385,15 @@ export class Session {
       FX_TEST_GATEWAY_CHAT_URL: gateway.chatUrl,
       ...(opts.env ?? {}),
     };
-    let tmux: Tmux | undefined;
     try {
       tmux = Tmux.launch({ run: opts.run, bin: opts.bin, args, env, cols: opts.cols, rows: opts.rows });
-      const session = new Session(opts.run, tmux, gateway, tapePath);
+      const session = new Session(opts.run, tmux, gateway, tapePath, cleanup);
       await session.waitFor(() => hasEmptyComposer(session.tmux.capturePane()), "the empty composer");
       await session.settle();
       return session;
     } catch (error) {
-      tmux?.kill();
-      gateway.stop();
+      activeCleanups.delete(cleanup);
+      cleanup();
       throw error;
     }
   }
@@ -473,6 +528,7 @@ export class Session {
   async close(): Promise<void> {
     this.tmux.kill();
     this.gateway.stop();
+    if (this.cleanup) activeCleanups.delete(this.cleanup);
   }
 }
 
