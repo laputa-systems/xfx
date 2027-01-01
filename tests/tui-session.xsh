@@ -55,11 +55,61 @@ proc read_request(peer: TcpConnection) -> Result[Str, Error] {
   Ok(body.utf8() ?? "")
 }
 
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
+proc has(text: Str, needle: Str) -> Bool {
+  text.find(needle) != null or strip_ansi(text).find(needle) != null
+}
+
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
   loop {
-    return Ok(text) when text.find(needle) != null
+    return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
     left -= 1
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
@@ -114,6 +164,8 @@ proc serve_session(listener: TcpListener, home: Path, expected = "hello") {
 }
 
 proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime: Path, root: Path, modules: Str) {
+  # wide enough that the statusline shows session usage (full access in the second launch)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
   let saved = unix.tty_attrs(replica)?
   assert saved.echo and !saved.raw
   (home / "report.xsh").write("let a = unix.tty_attrs(0)?\nprint f\"raw={a.raw} echo={a.echo}\"\n")
@@ -124,23 +176,22 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
   var ready_tries = 0
-  while text.find("ready") == null and ready_tries < 150 {
+  while text.find("Run /help for commands") == null and ready_tries < 150 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ask | ready") != null, f"no ask ready frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  assert has(text, "ask · local-model · ?/131k · auto80%"), f"no ask statusline after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
   text = read_until(master, text, "allow read note.txt? [y/n]", 100)?
   let _ = unix.write_fd(master, bytes.from_text("y"))?
-  text = read_until(master, text, "end_turn", 200)?
-  assert text.find("local reply") != null
-  assert text.find("in 12 out 3") != null
-  assert text.find("> hello") != null
-  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
-  text = read_until(master, text, "\u{1b}[?1049l", 100)?
+  text = read_until(master, text, "in12 · ↓3", 200)?
+  assert has(text, "local reply")
+  assert has(text, "┃ hello")
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
+  text = read_until(master, text, "\u{1b}[<u", 100)?
   var tries = 0
   while tries < 1000 {
     tries += 1
@@ -201,6 +252,7 @@ test tui_session_prompt_permission_and_restore {
 }
 
 proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime: Path, root: Path, modules: Str) {
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
   let saved = unix.tty_attrs(replica)?
   assert saved.echo and !saved.raw
   (home / "report.xsh").write("let a = unix.tty_attrs(0)?\nprint f\"raw={a.raw} echo={a.echo}\"\n")
@@ -213,27 +265,26 @@ proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, 
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
   var ready_tries = 0
-  while text.find("ready") == null and ready_tries < 150 {
+  while text.find("Run /help for commands") == null and ready_tries < 150 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  assert has(text, "Run /help for commands"), f"no welcome frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello"))?
   let _ = unix.write_fd(master, bytes.from_text("\u{7}"))?
-  text = read_until(master, text, "> hello edited", 300)?
+  text = read_until(master, text, "┃ hello edited", 300)?
   let cooked = (home / "editor-stty.txt").read_text()?
   assert " icanon" in cooked and "-icanon" not in cooked, f"editor did not run on a cooked terminal: {cooked}"
   assert " echo " in cooked or "\techo" in cooked or "lflags:" in cooked, f"stty output missing: {cooked}"
   let _ = unix.write_fd(master, bytes.from_text("\r"))?
-  text = read_until(master, text, "end_turn", 300)?
-  assert text.find("local reply") != null
-  assert text.find("in 12 out 3") != null
-  assert text.find("> hello edited") != null
-  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
-  let _ = read_until(master, "", "\u{1b}[?1049l", 100)?
+  text = read_until(master, text, "in12 · ↓3", 300)?
+  assert has(text, "local reply")
+  assert has(text, "┃ hello edited")
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(master, "", "\u{1b}[<u", 100)?
   var tries = 0
   while tries < 1000 {
     tries += 1
@@ -333,24 +384,24 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   let pty_one = unix.open_pty()?
   defer unix.close_fd(pty_one.master)
   defer unix.close_fd(pty_one.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty_one.replica)?
   let first_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} 2>{home}/child1.err; echo tui=$? > '{home}/status1.txt'"])
   let _first = unix.spawn_with_tty(first_command, tty: pty_one.name)?
   var text = ""
   var tries = 0
-  while text.find("ready") == null and tries < 200 {
+  while text.find("Run /help for commands") == null and tries < 200 {
     tries += 1
     let ready = unix.poll_fd(pty_one.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
+  assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty_one.master, bytes.from_text("hello\r"))?
-  text = read_until(pty_one.master, text, "end_turn", 300)?
-  assert text.find("local reply") != null
-  assert text.find("in 12 out 3") != null
-  let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}"))?
-  let _ = read_until(pty_one.master, text, "\u{1b}[?1049l", 200)?
+  text = read_until(pty_one.master, text, "in12 · ↓3", 300)?
+  assert has(text, "local reply")
+  let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(pty_one.master, text, "\u{1b}[<u", 200)?
   var waited = 0
   while waited < 2000 {
     waited += 1
@@ -365,29 +416,29 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   let pty_two = unix.open_pty()?
   defer unix.close_fd(pty_two.master)
   defer unix.close_fd(pty_two.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty_two.replica)?
   let second_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} --resume {session_id} 2>{home}/child2.err; echo tui=$? > '{home}/status2.txt'"])
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
   var restored_tries = 0
-  while (restored.find("> hello") == null or restored.find("in 12 out 3") == null) and restored_tries < 200 {
+  while (restored.find("┃ hello") == null or restored.find("in12 · ↓3") == null) and restored_tries < 200 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) { restored += chunk.utf8() ?? "" }
     }
   }
-  assert restored.find("> hello") != null, f"restored history missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
-  assert restored.find("local reply") != null
-  assert restored.find("* read_file note.txt") != null
-  assert restored.find("read_file result: <path>note.txt</path>") != null
-  assert restored.find("in 12 out 3") != null
-  assert restored.find("ready") != null
+  assert has(restored, "┃ hello"), f"restored history missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
+  assert has(restored, "local reply")
+  assert has(restored, "● read_file note.txt")
+  assert has(restored, "read_file completed: <path>note.txt</path>")
+  assert has(restored, "in12 · ↓3")
+  assert has(restored, "Run /help for commands")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("again\r"))?
-  restored = read_until(pty_two.master, restored, "in 21 out 5", 300)?
-  assert restored.find("resumed reply") != null
-  assert restored.find("end_turn") != null
-  let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}"))?
-  let _ = read_until(pty_two.master, restored, "\u{1b}[?1049l", 200)?
+  restored = read_until(pty_two.master, restored, "in21 · ↓5", 300)?
+  assert has(restored, "resumed reply")
+  let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(pty_two.master, restored, "\u{1b}[<u", 200)?
   var waited_two = 0
   while waited_two < 2000 {
     waited_two += 1
@@ -551,10 +602,9 @@ test tui_store_committed_reports_history_and_usage {
     let found = store.committed(reopened)?
     assert found.history.len() == 2
     assert found.inputs == 19 and found.outputs == 6
-    let state = screen.restore(["> first", "reply"], screen.Usage(inputs: found.inputs, outputs: found.outputs))
-    assert state.status == "ready" and !state.busy
-    assert state.transcript == ["> first", "reply"]
-    assert state.usage == screen.Usage(inputs: 19, outputs: 6)
+    let state = screen.restore([screen.Prompt("first"), screen.Reply("reply")], screen.Usage(inputs: found.inputs, outputs: found.outputs, context: 0))
+    assert !state.busy and state.entries == [screen.Prompt("first"), screen.Reply("reply")]
+    assert state.usage == screen.Usage(inputs: 19, outputs: 6, context: 0)
     assert store.history(reopened)?.len() == 2
   }
 }

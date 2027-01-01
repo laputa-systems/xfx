@@ -54,7 +54,7 @@ export function xfxSettings(gateway: Gateway, mode: XfxMode): object {
         base_url: `${gateway.baseUrl}/v1`,
         auth: { type: "none" },
         model_metadata: {
-          [XFX_MODEL]: { context_window: 131072, max_output_tokens: 8192, reasoning_efforts: { low: { reasoning_effort: "low" } } },
+          [XFX_MODEL]: { context_window: 256000, max_output_tokens: 8192 },
         },
       },
     },
@@ -121,6 +121,7 @@ export class XfxSession {
   private readonly server: string;
   private readonly name: string;
   private readonly goPath: string;
+  private readonly exitPath: string;
   private readonly rawPath: string;
   private closed = false;
 
@@ -142,11 +143,15 @@ export class XfxSession {
     this.name = `t-${sequence}`;
     this.rawPath = tapePath.replace(/\.fxtape$/, ".raw");
     this.goPath = join(run.root, `go-${sequence}`);
+    // The exit status goes to a file, not the pane: the pane's stdout is the tape and the
+    // screen, and a marker printed there would overwrite the final screen (as it did
+    // before this fix) where the FX reference tape (FX_RECORD) never contains it.
+    this.exitPath = join(run.root, `exit-${sequence}`);
     this.header = buildTapeHeader(cols, rows);
   }
 
   /// Launch XFX with `xfxArgs` (tui options only, without the `tui` word) in
-  /// the run's tmux pane and wait for the ready footer. An early exit throws
+  /// the run's tmux pane and wait for the FX welcome header. An early exit throws
   /// XfxLaunchError carrying the exit status and stderr, so a missing launch
   /// flag is reported as the missing feature it is.
   static async start(opts: {
@@ -198,13 +203,13 @@ export class XfxSession {
       const deadline = Date.now() + (opts.readyTimeoutMs ?? 15_000);
       for (;;) {
         const pane = session.paneText();
-        if (pane.includes("| ready |")) break;
+        if (pane.includes("Run /help for commands")) break;
         const status = session.exitedStatus();
         if (status !== undefined) {
           throw new XfxLaunchError(status, session.stderrTail(), pane);
         }
         if (Date.now() > deadline) {
-          throw new XfxLaunchError(null, session.stderrTail(), pane, "no ready footer within the launch timeout");
+          throw new XfxLaunchError(null, session.stderrTail(), pane, "no welcome header within the launch timeout");
         }
         await Bun.sleep(20);
       }
@@ -223,7 +228,7 @@ export class XfxSession {
     mkdirSync(dirname(tapePath), { recursive: true });
     writeFileSync(this.rawPath, "");
     const words = [this.runtime.xsh, this.runtime.main, "--", "tui", ...xfxArgs].map(shellQuote).join(" ");
-    const shellLine = `while [ ! -e ${shellQuote(this.goPath)} ]; do sleep 0.02; done; ${words} 2>>${shellQuote(this.run.stderr)}; printf 'FX_EXITED=%s\\n' "$?"; exec sleep 3600`;
+    const shellLine = `while [ ! -e ${shellQuote(this.goPath)} ]; do sleep 0.02; done; ${words} 2>>${shellQuote(this.run.stderr)}; printf '%s\\n' "$?" > ${shellQuote(this.exitPath)}; exec sleep 3600`;
     const envArgs = Object.entries(env).map(([key, value]) => `${key}=${value}`);
     const paneCommand = ["/usr/bin/env", "-i", ...envArgs, "/bin/sh", "-c", shellLine];
     execTmux(
@@ -434,8 +439,9 @@ export class XfxSession {
   }
 
   exitedStatus(): number | undefined {
-    const match = this.scrollback().match(/FX_EXITED=(\d+)/);
-    return match ? Number(match[1]) : undefined;
+    if (!existsSync(this.exitPath)) return undefined;
+    const raw = readFileSync(this.exitPath, "utf8").trim();
+    return /^\d+$/.test(raw) ? Number(raw) : undefined;
   }
 
   async waitExit(timeoutMs = 10_000): Promise<number> {

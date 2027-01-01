@@ -103,10 +103,11 @@ test editor_notice_text_names_the_fix {
 }
 
 test editor_replace_resets_history_browsing_and_moves_cursor_to_end {
-  let line = input.insert(input.empty_line(), "draft")
-  let browsed = input.up(input.Line(text: "old", cursor: 3, history: ["old"], position: 0, draft: "draft"))
-  let replaced = input.replace(browsed, "new draft")
-  assert replaced.text == "new draft" and replaced.cursor == 9
+  let line = input.insert(input.empty(), "draft")
+  let browsed = input.history_up(input.Composer(text: "draft", cursor: 5, history: ["old"], position: -1, draft: ""))
+  assert browsed.text == "old" and browsed.position == 0 and browsed.draft == "draft"
+  let replaced = input.replace(browsed, "new draft\nsecond line")
+  assert replaced.text == "new draft\nsecond line" and replaced.cursor == 21
   assert replaced.position == -1 and replaced.draft == ""
   assert replaced.history == ["old"]
   assert input.apply(line, .Editor).text == "draft"

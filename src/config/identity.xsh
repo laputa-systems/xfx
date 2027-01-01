@@ -101,6 +101,8 @@ export type AcpConfig = {
   subagent: Subagent? = null,
   resume: Str? = null,
   compaction: Compaction = DEFAULT_COMPACTION,
+  context_window: Int? = null,
+  effort_levels: Bool = false,
 }
 
 type Auth = {type: Str, path: Str? = null}
@@ -444,6 +446,18 @@ proc subagent_of(raw: Map[Any], provider: Str, route: Route, parent_model: Str, 
   Ok(Subagent(model:, effort:, steps:, timeout_ms:, routes:))
 }
 
+# Whether the selected model's metadata declares reasoning effort levels.
+proc effort_levels_of(raw: Map[Any], provider: Str, model: Str) -> Result[Bool, Error] {
+  guard let providers = (raw.get("providers") ?? null).require(Map[Any]) else { return Ok(false) }
+  guard let connection = (providers.get(provider) ?? null).require(Map[Any]) else { return Ok(false) }
+  guard let metadata = (connection.get("model_metadata") ?? null).require(Map[Any]) else { return Ok(false) }
+  return Ok(false) unless model in metadata
+  guard let fields = (metadata.get(model) ?? null).require(Map[Any]) else { return Ok(false) }
+  return Ok(false) unless "reasoning_efforts" in fields
+  guard let levels = (fields.get("reasoning_efforts") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid model_metadata reasoning_efforts")) }
+  Ok(!levels.is_empty())
+}
+
 proc context_window_of(raw: Map[Any], provider: Str, model: Str) -> Result[Int?, Error] {
   guard let providers = (raw.get("providers") ?? null).require(Map[Any]) else { return Ok(null) }
   guard let connection = (providers.get(provider) ?? null).require(Map[Any]) else { return Ok(null) }
@@ -676,7 +690,9 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
   let subagent = subagent_of(raw, provider, route, model, effort, target)?
   let compaction = compaction_of(raw, provider, model)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:))
+  let context_window = context_window_of(raw, provider, model)?
+  let effort_levels = effort_levels_of(raw, provider, model)?
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

@@ -350,13 +350,60 @@ test journal_segments_acp_session_resume_recovers_pending_turn_in_newest_segment
   }
 }
 
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
 proc read_until_fd(fd: Int, collected: Str, needles: List[Str], attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
   loop {
     var ready = true
+    let visible = strip_ansi(text)
     for needle in needles {
-      if !(needle in text) { ready = false }
+      if !(needle in text) and !(needle in visible) { ready = false }
     }
     return Ok(text) when ready
     let wanted = needles.join(" | ")
@@ -388,18 +435,18 @@ proc map_of_request(body: Str) -> Result[List[Any], Error] {
 }
 
 proc drive_tui_resume(master: Int, replica: Int, tty_name: Str, home: Path, work: Path, runtime: Path, root: Path, modules: Str, session_id: Str, committed_before: store.Committed, summary_label: Str) {
-  let _ = replica
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
   let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low --resume {session_id} 2>{home}/child.err"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'"])
   let _child = unix.spawn_with_tty(command, tty: tty_name)?
-  let footer = f"in {committed_before.inputs} out {committed_before.outputs}"
-  var text = read_until_fd(master, "", ["ready", "> Conversation summary (compacted context):", f"> {summary_label}", footer], 300)?
-  assert "> Conversation summary (compacted context):" in text
+  let footer = f"in{committed_before.inputs} · ↓{committed_before.outputs}"
+  var text = read_until_fd(master, "", ["Run /help for commands", "┃ Conversation summary (compacted context):", f"┃ {summary_label}", footer], 300)?
+  assert "Conversation summary (compacted context):" in strip_ansi(text)
   let _ = unix.write_fd(master, bytes.from_text("again\r"))?
-  text = read_until_fd(master, text, ["tui reply", "end_turn", f"in {committed_before.inputs + 9} out {committed_before.outputs + 2}"], 400)?
-  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
-  let _ = read_until_fd(master, text, ["\u{1b}[?1049l"], 200)?
+  text = read_until_fd(master, text, ["tui reply", f"in{committed_before.inputs + 9} · ↓{committed_before.outputs + 2}"], 400)?
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until_fd(master, text, ["\u{1b}[<u"], 200)?
   wait until (home / "status.txt").exists() ?? false within 20s every 10ms
   assert (home / "status.txt").read_text()? == "tui=0\n"
   Ok(())

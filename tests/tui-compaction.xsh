@@ -35,11 +35,61 @@ proc read_request(peer: TcpConnection) -> Result[Str, Error] {
   Ok(body.utf8() ?? "")
 }
 
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
+proc has(text: Str, needle: Str) -> Bool {
+  text.find(needle) != null or strip_ansi(text).find(needle) != null
+}
+
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
   loop {
-    return Ok(text) when text.find(needle) != null
+    return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
     left -= 1
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
@@ -164,33 +214,35 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   let pty_one = unix.open_pty()?
   defer unix.close_fd(pty_one.master)
   defer unix.close_fd(pty_one.replica)
+  # wide enough that the default full-access statusline shows usage beside the danger note
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty_one.replica)?
   let first_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} 2>{home}/child1.err; echo tui=$? > '{home}/status1.txt'"])
   let _first = unix.spawn_with_tty(first_command, tty: pty_one.name)?
   var text = ""
   var tries = 0
-  while text.find("ready") == null and tries < 400 {
+  while text.find("Run /help for commands") == null and tries < 400 {
     tries += 1
     let ready = unix.poll_fd(pty_one.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
+  assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty_one.master, bytes.from_text(first_prompt() + "\r"))?
-  text = read_until(pty_one.master, text, "in 12 out 3", 600)?
-  assert text.find(first_reply()) != null
+  text = read_until(pty_one.master, text, "in12 · ↓3", 600)?
+  assert has(text, first_reply())
   let _ = unix.write_fd(pty_one.master, bytes.from_text(second_prompt() + "\r"))?
-  text = read_until(pty_one.master, text, "in 26 out 7", 600)?
-  assert text.find(second_reply()) != null
+  text = read_until(pty_one.master, text, "in26 · ↓7", 600)?
+  assert has(text, second_reply())
   let _ = unix.write_fd(pty_one.master, bytes.from_text("/compact\r"))?
   text = read_until(pty_one.master, text, "conversation continues", 900)?
-  assert text.find("compacted 4 messages into a summary; conversation continues") != null
-  text = read_until(pty_one.master, text, "in 46 out 12", 600)?
+  assert has(text, "compacted 4 messages into a summary; conversation continues")
+  text = read_until(pty_one.master, text, "in46 · ↓12", 600)?
   let _ = unix.write_fd(pty_one.master, bytes.from_text("after compact\r"))?
-  text = read_until(pty_one.master, text, "in 54 out 14", 600)?
-  assert text.find("after compact reply") != null
-  let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}"))?
-  let _ = read_until(pty_one.master, text, "\u{1b}[?1049l", 200)?
+  text = read_until(pty_one.master, text, "in54 · ↓14", 600)?
+  assert has(text, "after compact reply")
+  let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(pty_one.master, text, "\u{1b}[<u", 200)?
   var waited = 0
   while waited < 2000 {
     waited += 1
@@ -217,27 +269,28 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   let pty_two = unix.open_pty()?
   defer unix.close_fd(pty_two.master)
   defer unix.close_fd(pty_two.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty_two.replica)?
   let second_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} --resume {session_id} 2>{home}/child2.err; echo tui=$? > '{home}/status2.txt'"])
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
   var restored_tries = 0
-  while (restored.find("ready") == null or restored.find("in 61 out 15") == null) and restored_tries < 400 {
+  while (restored.find("Run /help for commands") == null or restored.find("in61 · ↓15") == null) and restored_tries < 400 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) { restored += chunk.utf8() ?? "" }
     }
   }
-  assert restored.find("ready") != null, f"resumed tui launch made no ready frame; err={(home / "child2.err").read_text() ?? "none"}"
-  assert restored.find("in 61 out 15") != null, f"resumed usage missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
-  assert restored.find("SUMMARY-OF-THE-THREAD decisions and open tasks") != null
-  assert restored.find("after compact reply") != null
-  assert restored.find("resumed reply") != null
+  assert has(restored, "Run /help for commands"), f"resumed tui launch made no welcome frame; err={(home / "child2.err").read_text() ?? "none"}"
+  assert has(restored, "in61 · ↓15"), f"resumed usage missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
+  assert has(restored, "SUMMARY-OF-THE-THREAD decisions and open tasks")
+  assert has(restored, "after compact reply")
+  assert has(restored, "resumed reply")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("resumed tui prompt\r"))?
-  restored = read_until(pty_two.master, restored, "in 67 out 16", 600)?
-  assert restored.find("resumed tui reply") != null
-  let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}"))?
-  let _ = read_until(pty_two.master, restored, "\u{1b}[?1049l", 200)?
+  restored = read_until(pty_two.master, restored, "in67 · ↓16", 600)?
+  assert has(restored, "resumed tui reply")
+  let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(pty_two.master, restored, "\u{1b}[<u", 200)?
   var waited_two = 0
   while waited_two < 2000 {
     waited_two += 1

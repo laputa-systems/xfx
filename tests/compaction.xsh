@@ -187,10 +187,10 @@ test compaction_observation_reports_original_entries_summary_and_usage {
 test compaction_screen_applies_marker_and_usage {
   var state = screen.empty()
   state = screen.apply(state, .Compacted(4, 20, 5))
-  assert state.transcript == ["~ compacted 4 messages into a summary; conversation continues"]
-  assert state.usage == screen.Usage(inputs: 20, outputs: 5)
-  assert state.status == "ready" and !state.busy
+  assert state.entries == [screen.Notice("compacted 4 messages into a summary; conversation continues")]
+  assert state.usage == screen.Usage(inputs: 20, outputs: 5, context: 20)
+  assert !state.busy
   let single = screen.apply(screen.empty(), .Compacted(1, 1, 1))
-  assert single.transcript == ["~ compacted 1 message into a summary; conversation continues"]
-  assert single.usage == screen.Usage(inputs: 1, outputs: 1)
+  assert single.entries == [screen.Notice("compacted 1 message into a summary; conversation continues")]
+  assert single.usage == screen.Usage(inputs: 1, outputs: 1, context: 1)
 }

@@ -109,20 +109,6 @@ Environment:
 // help names; anything not listed here has no documented XFX equivalent and
 // stays a recorded MISSING feature when its wait times out.
 const WAIT_OVERRIDES: Record<string, Record<string, string>> = {
-  "M05-permissions-switching": {
-    // FX's /permissions notices; XFX documents "mode set to <label>".
-    "Full access enabled: fx permission checks disabled": "mode set to full access",
-    "permissions: mode set to ask": "mode set to ask",
-    "auto ·": "mode set to auto",
-    "permissions reset to": "permissions reset to",
-  },
-  "M06-shift-tab-mode-cycle": {
-    // FX's statusline suffix; XFX's footer leads with the same label followed
-    // by " | status | usage | scroll".
-    "full access ·": "full access |",
-    "ask ·": "ask |",
-    "auto ·": "auto |",
-  },
   "T02-cancel-escape": {
     "Cancelled · What can fx do differently?": "cancelled |",
   },

@@ -34,11 +34,61 @@ proc read_request(peer: TcpConnection) -> Result[Str, Error] {
   Ok(body.utf8() ?? "")
 }
 
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
+proc has(text: Str, needle: Str) -> Bool {
+  text.find(needle) != null or strip_ansi(text).find(needle) != null
+}
+
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
   loop {
-    return Ok(text) when text.find(needle) != null
+    return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
     left -= 1
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
@@ -50,8 +100,8 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
 }
 
 proc last_frame(text: Str) -> Str {
-  let parts = text.split(separator: "\u{1b}[H\u{1b}[2J")
-  parts[-1]
+  let parts = text.split(separator: "\u{1b}[?25l\u{1b}[2J")
+  strip_ansi(parts[-1])
 }
 
 proc sse(rows: List[Any]) -> Result[Str, Error] {
@@ -162,14 +212,14 @@ proc launch_command(runtime: Path, root: Path, home: Path, modules: Str, tui_arg
 proc read_ready(master: Int, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = ""
   var tries = 0
-  while text.find(needle) == null and tries < attempts {
+  while !has(text, needle) and tries < attempts {
     tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find(needle) != null, f"no {needle} frame after {attempts} polls; text={text[-800..]}"
+  assert has(text, needle), f"no {needle} frame after {attempts} polls; text={strip_ansi(text)[-800..]}"
   Ok(text)
 }
 
@@ -182,8 +232,9 @@ proc wait_exit(home: Path) {
 }
 
 proc leave_tui(master: Int, text: Str) {
-  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
-  let _ = read_until(master, text, "\u{1b}[?1049l", 300)?
+  # the first Ctrl+C arms the exit cue; the second exits and restores the terminal
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(master, text, "\u{1b}[<u", 300)?
   Ok(())
 }
 
@@ -314,20 +365,20 @@ proc drive_default_full_access(home: Path, runtime: Path, root: Path, modules: S
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model --effort low"), tty: pty.name)?
-  var text = read_ready(pty.master, "full access | ready | in 0 out 0 | scroll 0", 400)?
+  var text = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("do work\r"))?
-  text = read_until(pty.master, text, "in 13 out 5", 600)?
-  assert text.find("all done") != null
-  assert text.find("end_turn") != null
-  assert text.find("[y/n]") == null, f"full access prompted: {text[-800..]}"
+  text = read_until(pty.master, text, "in13 · ↓5", 600)?
+  assert has(text, "all done")
+  assert !has(text, "[y/n]"), f"full access prompted: {text[-800..]}"
   assert (home / "work/note.txt").read_text()? == "edited by full access\n"
   assert (home / "work/shell.txt").read_text()? == "shell-ok"
   assert (home / "mail.started").exists() ?? false
   let _ = unix.write_fd(pty.master, bytes.from_text("again\r"))?
-  text = read_until(pty.master, text, "in 22 out 8", 600)?
-  assert text.find("second done") != null
-  assert text.find("[y/n]") == null
+  text = read_until(pty.master, text, "in22 · ↓8", 600)?
+  assert has(text, "second done")
+  assert !has(text, "[y/n]")
   assert (home / "work/again.txt").read_text()? == "again"
   leave_tui(pty.master, text)
   wait_exit(home)
@@ -338,13 +389,15 @@ proc drive_resumed_full_access(home: Path, runtime: Path, root: Path, modules: S
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, f"--resume {parent_id} --provider omlx --model local-model --effort low"), tty: pty.name)?
-  var restored = read_ready(pty.master, "full access | ready | in 22 out 8 | scroll 0", 400)?
-  assert restored.find("> do work") != null
+  var restored = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
+  assert has(restored, "in22 · ↓8")
+  assert has(restored, "┃ do work")
   let _ = unix.write_fd(pty.master, bytes.from_text("resume work\r"))?
-  restored = read_until(pty.master, restored, "in 29 out 10", 600)?
-  assert restored.find("resumed done") != null
-  assert restored.find("[y/n]") == null
+  restored = read_until(pty.master, restored, "in29 · ↓10", 600)?
+  assert has(restored, "resumed done")
+  assert !has(restored, "[y/n]")
   assert (home / "work/resumed.txt").read_text()? == "resumed"
   leave_tui(pty.master, restored)
   wait_exit(home)
@@ -418,18 +471,18 @@ proc drive_ask_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--ask --provider omlx --model local-model --effort low"), tty: pty.name)?
-  var text = read_ready(pty.master, "ask | ready | in 0 out 0 | scroll 0", 400)?
+  var text = read_ready(pty.master, "ask · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("first\r"))?
   text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
-  text = read_until(pty.master, text, "in 13 out 5", 600)?
-  assert text.find("ask one done") != null
+  text = read_until(pty.master, text, "in13 · ↓5", 600)?
+  assert has(text, "ask one done")
   assert (home / "work/denied.txt").exists()? == false
   let _ = unix.write_fd(pty.master, bytes.from_text("second\r"))?
   let second_text = read_until(pty.master, "", "allow shell? [y/n]", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("y"))?
-  text = read_until(pty.master, second_text, "in 22 out 8", 600)?
-  assert text.find("ask two done") != null
+  text = read_until(pty.master, second_text, "in22 · ↓8", 600)?
+  assert has(text, "ask two done")
   assert (home / "work/allowed.txt").read_text()? == "allowed"
   leave_tui(pty.master, text)
   wait_exit(home)
@@ -484,12 +537,12 @@ proc drive_auto_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--auto --provider omlx --model local-model --effort low"), tty: pty.name)?
-  var text = read_ready(pty.master, "auto | ready | in 0 out 0 | scroll 0", 400)?
+  var text = read_ready(pty.master, "auto · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("auto work\r"))?
   text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
-  text = read_until(pty.master, text, "in 13 out 5", 600)?
-  assert text.find("auto done") != null
+  text = read_until(pty.master, text, "in13 · ↓5", 600)?
+  assert has(text, "auto done")
   assert (home / "work/note.txt").read_text()? == "auto edited"
   assert (home / "work/auto.txt").read_text()? == "auto write"
   assert (home / "work/auto-run.txt").exists()? == false
@@ -565,50 +618,52 @@ proc drive_permissions_switch(home: Path, runtime: Path, root: Path, modules: St
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model --effort low"), tty: pty.name)?
-  var text = read_ready(pty.master, "full access | ready | in 0 out 0 | scroll 0", 400)?
+  var text = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("first\r"))?
-  text = read_until(pty.master, text, "in 13 out 5", 600)?
+  text = read_until(pty.master, text, "in13 · ↓5", 600)?
   assert (home / "work/one.txt").read_text()? == "one"
-  assert text.find("[y/n]") == null
+  assert !has(text, "[y/n]")
 
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions\r"))?
   text = read_until(pty.master, text, "permissions: full access", 400)?
   assert "permission rules:" in last_frame(text)
 
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions ask\r"))?
-  text = read_until(pty.master, text, "mode set to ask", 400)?
-  text = read_until(pty.master, text, "ask | end_turn | in 13 out 5 | scroll 0", 400)?
+  text = read_until(pty.master, text, "permissions: mode set to ask", 400)?
+  text = read_until(pty.master, text, "ask · local-model · 0k/131k 0% · CH? · auto80% · in13 · ↓5 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("second\r"))?
   text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
-  text = read_until(pty.master, text, "in 22 out 8", 600)?
+  text = read_until(pty.master, text, "in22 · ↓8", 600)?
   assert (home / "work/two.txt").exists()? == false
 
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions bad\r"))?
   let usage_text = read_until(pty.master, "", "usage: /permissions [ask|auto|full-access|reset]", 400)?
-  assert "~ usage: /permissions [ask|auto|full-access|reset]" in usage_text
+  assert "usage: /permissions [ask|auto|full-access|reset]" in usage_text
 
+  # /permissions yolo switches to full access, whose danger note takes the statusline row
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions yolo\r"))?
-  text = read_until(pty.master, text, "mode set to full access", 400)?
-  text = read_until(pty.master, text, "full access | end_turn | in 22 out 8 | scroll 0", 400)?
+  text = read_until(pty.master, text, "full access · local-model · 0k/131k 0% · CH? · auto80% · in22 · ↓8 · cost?", 400)?
+  assert has(text, "Full access enabled: fx permission checks disabled")
   let _ = unix.write_fd(pty.master, bytes.from_text("third\r"))?
-  text = read_until(pty.master, text, "in 31 out 11", 600)?
+  text = read_until(pty.master, text, "in31 · ↓11", 600)?
   assert (home / "work/three.txt").read_text()? == "three"
   assert last_frame(text).find("[y/n]") == null
 
   # Shift+Tab cycles full access -> ask -> auto -> full access.
   let _ = unix.write_fd(pty.master, bytes.from_text("\u{1b}[Z"))?
-  text = read_until(pty.master, text, "ask | end_turn | in 31 out 11 | scroll 0", 400)?
+  text = read_until(pty.master, text, "ask · local-model · 0k/131k 0% · CH? · auto80% · in31 · ↓11 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("\u{1b}[Z"))?
-  text = read_until(pty.master, text, "auto | end_turn | in 31 out 11 | scroll 0", 400)?
+  text = read_until(pty.master, text, "auto · local-model · 0k/131k 0% · CH? · auto80% · in31 · ↓11 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("\u{1b}[Z"))?
-  text = read_until(pty.master, text, "full access | end_turn | in 31 out 11 | scroll 0", 400)?
+  text = read_until(pty.master, text, "full access · local-model · 0k/131k 0% · CH? · auto80% · in31 · ↓11 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions auto\r"))?
-  text = read_until(pty.master, text, "auto | end_turn | in 31 out 11 | scroll 0", 400)?
+  text = read_until(pty.master, text, "auto · local-model · 0k/131k 0% · CH? · auto80% · in31 · ↓11 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions reset\r"))?
   text = read_until(pty.master, text, "permissions reset to ask", 400)?
-  text = read_until(pty.master, text, "ask | end_turn | in 31 out 11 | scroll 0", 400)?
+  text = read_until(pty.master, text, "ask · local-model · 0k/131k 0% · CH? · auto80% · in31 · ↓11 · cost?", 400)?
 
   leave_tui(pty.master, text)
   wait_exit(home)

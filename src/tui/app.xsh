@@ -16,6 +16,7 @@ use tui.input
 use tui.screen
 use tui.sessions
 use tui.term
+use tui.view
 use turn.runtime
 use unix
 
@@ -37,13 +38,13 @@ enum PermissionsCommand {
 }
 
 enum Work {
-  Poll(Str),
+  Poll(input.Incomplete),
   Turn(identity.Ask, Path),
   Compact(CompactionWork),
 }
 
 enum Done {
-  Ticked(List[input.Key], Str, Bool, term.Size),
+  Ticked(List[input.Key], input.Incomplete, Bool, term.Size),
   Turned(runtime.Outcome),
   TurnFailed(Str),
   Compacted(compact.Outcome),
@@ -69,73 +70,67 @@ proc tool_summary(value: Any) -> Str {
   clip_text(json.encode(value) ?? "", 80)
 }
 
-proc history_lines(messages: List[Any]) -> List[Str] {
+proc history_entries(messages: List[Any]) -> List[screen.Entry] {
   var tool_names: Map[Any] = {}
-  collect {
-    for value in messages {
-      if let Ok(fields) = value.require(Map[Any]) {
-        let role = field_text(fields, "role")
-        let content = field_text(fields, "content")
-        if role == "user" {
-          for part in content.split("\n") {
-            yield f"> {part}"
-          }
-        } else if role == "assistant" {
-          if !content.is_empty() {
-            for part in content.split("\n") {
-              yield part
-            }
-          }
-          let calls = fields.get("tool_calls") ?? null
-          if let Ok(items) = calls.require(List[Any]) {
-            for item in items {
-              if let Ok(call) = item.require(Map[Any]) {
-                let id = field_text(call, "id")
-                var name = ""
-                var arguments: Any = {}
-                let function_value = call.get("function") ?? null
-                if let Ok(function) = function_value.require(Map[Any]) {
-                  name = field_text(function, "name")
-                  let raw = field_text(function, "arguments")
-                  if let Ok(decoded) = json.decode(raw) { arguments = decoded }
-                }
-                if !id.is_empty() { tool_names[id] = name }
-                let summary = tool_summary(arguments)
-                let entry = if summary.is_empty() { f"* {name}" } else { f"* {name} {summary}" }
-                yield entry
-              }
-            }
-          }
-        } else if role == "tool" {
-          let id = field_text(fields, "tool_call_id")
-          var name = "tool"
-          if id in tool_names {
-            if let Ok(found) = (tool_names.get(id) ?? null).require(Str) { name = found }
-          }
-          let first = content.split("\n")[0]
-          yield f"  {name} result: {clip_text(first, 120)}"
+  var entries: List[screen.Entry] = []
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      let role = field_text(fields, "role")
+      let content = field_text(fields, "content")
+      if role == "user" {
+        entries += [screen.Prompt(content)]
+      } else if role == "assistant" {
+        if !content.is_empty() {
+          entries += [screen.Reply(content)]
         }
+        let calls = fields.get("tool_calls") ?? null
+        if let Ok(items) = calls.require(List[Any]) {
+          for item in items {
+            if let Ok(call) = item.require(Map[Any]) {
+              let id = field_text(call, "id")
+              var name = ""
+              var arguments: Any = {}
+              let function_value = call.get("function") ?? null
+              if let Ok(function) = function_value.require(Map[Any]) {
+                name = field_text(function, "name")
+                let raw = field_text(function, "arguments")
+                if let Ok(decoded) = json.decode(raw) { arguments = decoded }
+              }
+              if !id.is_empty() { tool_names[id] = name }
+              entries += [screen.ToolStart(name, tool_summary(arguments))]
+            }
+          }
+        }
+      } else if role == "tool" {
+        let id = field_text(fields, "tool_call_id")
+        var name = "tool"
+        if id in tool_names {
+          if let Ok(found) = (tool_names.get(id) ?? null).require(Str) { name = found }
+        }
+        let first = content.split("\n")[0]
+        entries += [screen.ToolEnd(name, "completed", clip_text(first, 120))]
       }
     }
   }
+  entries
 }
 
 proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
   let kind = field_text(event, "kind")
   if kind == "message" {
-    return screen.apply(current, .Assistant(field_text(event, "text")))
+    return screen.apply(current, .Replied(field_text(event, "text")))
   }
   if kind == "tool_start" {
-    return screen.apply(current, .ToolStart(field_text(event, "name"), tool_summary(event.get("arguments") ?? null)))
+    return screen.apply(current, .ToolStarted(field_text(event, "name"), tool_summary(event.get("arguments") ?? null)))
   }
   if kind == "tool_end" {
-    return screen.apply(current, .ToolEnd(field_text(event, "name"), field_text(event, "status"), clip_text(field_text(event, "text"), 120)))
+    return screen.apply(current, .ToolFinished(field_text(event, "name"), field_text(event, "status"), clip_text(field_text(event, "text"), 120)))
   }
   if kind == "compacted" {
     let raw = event.get("count") ?? null
     let count = if let Ok(found) = raw.require(Int) { found } else { 0 }
     let message = if count == 1 { "compacted 1 message into a summary; conversation continues" } else { f"compacted {count} messages into a summary; conversation continues" }
-    return screen.apply(current, .Notice(message))
+    return screen.apply(current, .ShowNotice(message))
   }
   current
 }
@@ -219,6 +214,20 @@ proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
 
+proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode) -> view.Chrome {
+  var effort = null
+  if cfg.effort_levels {
+    let name = identity.effort_name(cfg.effort)
+    if name != "low" { effort = name }
+  }
+  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:)
+}
+
+proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool) {
+  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint)
+  term.write(1, term.frame(frame))
+}
+
 proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] {
   let _ = session
   let _ = mode
@@ -283,16 +292,11 @@ proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done,
   match work {
     Poll(pending) => {
       let size = term.window(1)
-      let ready = unix.poll_fd(0, ["readable"], timeout_ms: POLL_MS)?
-      if ready.is_empty() {
-        return Ok(Ticked([], "", false, size)) when pending.is_empty()
-        let flushed = input.flush(pending)
-        return Ok(Ticked(flushed.keys, flushed.rest, false, size))
+      match term.read(0, pending, POLL_MS)? {
+        term.Keys(decoded, rest) => Ok(Ticked(decoded.keys, rest, false, size)),
+        term.Timeout(rest) => Ok(Ticked([], rest, false, size)),
+        term.Eof(rest) => Ok(Ticked([], rest, true, size)),
       }
-      let chunk = unix.read_fd(0, 4096)?
-      return Ok(Ticked([], pending, true, size)) when chunk.is_empty()
-      let decoded = input.decode(pending, chunk.utf8() ?? "")
-      Ok(Ticked(decoded.keys, decoded.rest, false, size))
     }
     Turn(ask, turn_dir) => {
       match turn_worker(ask, turn_dir) {
@@ -321,14 +325,14 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   let workspace = f"{fs.cwd()?.resolve()?}"
   var session_id = ""
   var mode = cfg.permission_mode
-  var current = screen.empty()
+  var state = screen.empty()
   var session_ready = false
   if let wanted = cfg.resume {
     let opened = store.begin(cfg.home, workspace, wanted, cfg.provider, cfg.model, true) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
     let found = store.committed(opened) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
     session_id = wanted
     session_ready = true
-    current = screen.restore(history_lines(found.history), screen.Usage(inputs: found.inputs, outputs: found.outputs))
+    state = screen.restore(history_entries(found.history), screen.Usage(inputs: found.inputs, outputs: found.outputs, context: 0))
   } else {
     session_id = random.secure_bytes(16)?.hex()
   }
@@ -344,13 +348,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
 
   let saved = term.enter_raw(0)?
   defer { let _ = term.restore_raw(0, saved) }
-  let entering = term.enter_screen(1)
+  term.enter_screen(1) ?? { |cause| return Err(cause) }
   defer { let _ = term.leave_screen(1) }
-  entering ?? { |cause| return Err(cause) }
 
   var size = term.window(1)
-  var line = input.empty_line()
-  var pending: Str = ""
+  var composer = input.empty()
+  var pending = input.empty_pending()
   var running = true
   var active = false
   var stop_signal = null
@@ -363,8 +366,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var active_dir = null
   var editor_signals = []
   var polling = true
+  var exit_armed = false
+  var turn_started = 0
   let user_home = fp"{e"HOME"?}"
-  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |cause| return Err(cause) }
+  paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |cause| return Err(cause) }
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -374,17 +379,17 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       skill_listing = found.listing
     }
     Err(cause) => {
-      current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
-      term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |problem| return Err(problem) }
+      state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
+      paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |problem| return Err(problem) }
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
-    current = screen.apply(current, .Notice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |problem| return Err(problem) }
+    state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
+    paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |problem| return Err(problem) }
   }
 
-  let initial: List[Work] = [Poll("")]
+  let initial: List[Work] = [Poll(input.empty_pending())]
   let queue = initial.to_queue()
   for done in queue |> par-map(jobs: 2) { |work| perform(work, cfg, control)? } {
     var dirty = false
@@ -406,8 +411,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       Turned(outcome) => {
         let batch = new_events(event_file, event_seen)
         event_seen = batch.seen
-        for event in batch.events { current = fold(current, event) }
-        current = screen.apply(current, .Settled(stop_of(outcome.stop), outcome.inputs, outcome.outputs))
+        for event in batch.events { state = fold(state, event) }
+        let now = time.monotonic() ?? turn_started
+        let seconds = if now > turn_started { (now - turn_started) / 1000000000 } else { 0 }
+        state = screen.apply(state, .Settled(stop_of(outcome.stop), seconds, outcome.inputs, outcome.outputs))
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
@@ -420,15 +427,15 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       TurnFailed(message) => {
         let batch = new_events(event_file, event_seen)
         event_seen = batch.seen
-        for event in batch.events { current = fold(current, event) }
-        current = screen.apply(current, .Failed(message))
+        for event in batch.events { state = fold(state, event) }
+        state = screen.apply(state, .Errored(message))
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
         dirty = true
       }
       Compacted(outcome) => {
-        current = screen.apply(current, .Compacted(outcome.summarized, outcome.inputs, outcome.outputs))
+        state = screen.apply(state, .Compacted(outcome.summarized, outcome.inputs, outcome.outputs))
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
@@ -439,7 +446,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         dirty = true
       }
       CompactFailed(message) => {
-        current = screen.apply(current, .Failed(message))
+        state = screen.apply(state, .Errored(message))
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
@@ -463,34 +470,34 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let _ = (control / "signal").write_atomic(signal)
         let _ = (control / "cancel").write_atomic("")
         running = false
-        if active { current = screen.apply(current, .Notice("interrupted")) }
+        if active { state = screen.apply(state, .ShowNotice("interrupted")) }
         dirty = true
       }
     }
 
     for key in keys {
-      guard current.permission == null else {
-        let pending_id = current.permission
+      guard state.permission == null else {
+        let request = state.permission
         match key {
           input.Insert(value) => {
             if value == "y" or value == "Y" {
-              if let dir = active_dir { answer_permission(dir, pending_id, true) ?? { |cause| return Err(cause) } }
-              current = screen.apply(current, .Resolved)
+              if let dir = active_dir { answer_permission(dir, request.id, true) ?? { |cause| return Err(cause) } }
+              state = screen.apply(state, .Resolved)
               dirty = true
             } else if value == "n" or value == "N" {
-              if let dir = active_dir { answer_permission(dir, pending_id, false) ?? { |cause| return Err(cause) } }
-              current = screen.apply(current, .Resolved)
+              if let dir = active_dir { answer_permission(dir, request.id, false) ?? { |cause| return Err(cause) } }
+              state = screen.apply(state, .Resolved)
               dirty = true
             }
           }
           input.Escape => {
-            if let dir = active_dir { answer_permission(dir, pending_id, false) ?? { |cause| return Err(cause) } }
-            current = screen.apply(current, .Resolved)
+            if let dir = active_dir { answer_permission(dir, request.id, false) ?? { |cause| return Err(cause) } }
+            state = screen.apply(state, .Resolved)
             dirty = true
           }
           input.Interrupt => {
             let _ = (control / "cancel").write_atomic("")
-            current = screen.apply(current, .Resolved)
+            state = screen.apply(state, .Resolved)
             dirty = true
           }
           else => {}
@@ -499,32 +506,40 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       }
       match key {
         input.Insert(value) => {
-          line = input.insert(line, value)
+          composer = input.insert(composer, value)
+          exit_armed = false
           dirty = true
         }
         input.Paste(value) => {
-          line = input.insert(line, value)
+          composer = input.insert(composer, value)
+          exit_armed = false
+          dirty = true
+        }
+        input.Newline => {
+          composer = input.newline(composer)
+          exit_armed = false
           dirty = true
         }
         input.Enter => {
-          let typed = line.text.trim()
-          line = input.submit(line)
+          exit_armed = false
+          let typed = composer.text.trim()
+          composer = input.submit(composer)
           if !typed.is_empty() {
             if let perm = permissions_command(typed) {
               match perm {
                 Show => {
-                  current = screen.apply(current, .Notice(permissions_summary(mode, cfg.permission)))
+                  state = screen.apply(state, .ShowNotice(permissions_summary(mode, cfg.permission)))
                 }
                 Set(next) => {
                   mode = next
-                  current = screen.apply(current, .Notice(f"mode set to {pmode.mode_label(next)}"))
+                  state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
                 }
                 Reset => {
                   mode = pmode.Ask
-                  current = screen.apply(current, .Notice("permissions reset to ask"))
+                  state = screen.apply(state, .ShowNote("permissions: permissions reset to ask, session grants cleared"))
                 }
                 Usage => {
-                  current = screen.apply(current, .Notice("usage: /permissions [ask|auto|full-access|reset]"))
+                  state = screen.apply(state, .ShowNotice("usage: /permissions [ask|auto|full-access|reset]"))
                 }
               }
             } else if let command = sessions.command(typed) {
@@ -534,16 +549,16 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   match sessions.list(cfg.home, workspace) {
                     Ok(listing) => {
                       let lines = sessions.render(listing, session_id)
-                      current = screen.apply(current, .Notice(lines.join("\n")))
+                      state = screen.apply(state, .ShowNotice(lines.join("\n")))
                     }
                     Err(cause) => {
-                      current = screen.apply(current, .Failed(f"session listing failed: {clip_text(cause.message, 160)}"))
+                      state = screen.apply(state, .Errored(f"session listing failed: {clip_text(cause.message, 160)}"))
                     }
                   }
                 }
                 sessions.Resume(argument) => {
                   if busy {
-                    current = screen.apply(current, .Notice("cannot switch sessions while a turn is running; cancel it first"))
+                    state = screen.apply(state, .ShowNotice("cannot switch sessions while a turn is running; cancel it first"))
                   } else {
                     match sessions.resume(cfg.home, workspace, cfg.provider, cfg.model, session_id, argument) {
                       Ok(choice) => {
@@ -551,37 +566,37 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                           sessions.Switched(id, history, inputs, outputs) => {
                             session_id = id
                             session_ready = true
-                            current = screen.restore(history_lines(history), screen.Usage(inputs:, outputs:))
-                            current = screen.apply(current, .Notice(f"resumed session {sessions.short_id(id)}"))
+                            state = screen.restore(history_entries(history), screen.Usage(inputs:, outputs:, context: 0))
+                            state = screen.apply(state, .ShowNotice(f"resumed session {sessions.short_id(id)}"))
                           }
                           sessions.Same(id) => {
-                            current = screen.apply(current, .Notice(f"already in session {sessions.short_id(id)}"))
+                            state = screen.apply(state, .ShowNotice(f"already in session {sessions.short_id(id)}"))
                           }
                           sessions.Refused(reason) => {
-                            current = screen.apply(current, .Notice(reason))
+                            state = screen.apply(state, .ShowNotice(reason))
                           }
                         }
                       }
                       Err(cause) => {
-                        current = screen.apply(current, .Failed(f"session navigation failed: {clip_text(cause.message, 160)}"))
+                        state = screen.apply(state, .Errored(f"session navigation failed: {clip_text(cause.message, 160)}"))
                       }
                     }
                   }
                 }
                 sessions.New => {
                   if busy {
-                    current = screen.apply(current, .Notice("cannot start a new session while a turn is running; cancel it first"))
+                    state = screen.apply(state, .ShowNotice("cannot start a new session while a turn is running; cancel it first"))
                   } else {
                     match random.secure_bytes(16) {
-                      Ok(bytes) => {
-                        let fresh = bytes.hex()
+                      Ok(fresh_bytes) => {
+                        let fresh = fresh_bytes.hex()
                         session_id = fresh
                         session_ready = false
-                        current = screen.empty()
-                        current = screen.apply(current, .Notice(f"new session {sessions.short_id(fresh)}"))
+                        state = screen.empty()
+                        state = screen.apply(state, .ShowNotice(f"new session {sessions.short_id(fresh)}"))
                       }
                       Err(cause) => {
-                        current = screen.apply(current, .Failed(f"new session failed: {clip_text(cause.message, 160)}"))
+                        state = screen.apply(state, .Errored(f"new session failed: {clip_text(cause.message, 160)}"))
                       }
                     }
                   }
@@ -591,9 +606,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               match parse_command(typed) {
                 CompactRequest(instructions) => {
                   if active {
-                    current = screen.apply(current, .Notice("cannot compact while a turn is running"))
+                    state = screen.apply(state, .ShowNotice("cannot compact while a turn is running"))
                   } else if !session_ready {
-                    current = screen.apply(current, .Notice("nothing to compact"))
+                    state = screen.apply(state, .ShowNotice("nothing to compact"))
                   } else {
                     pending_compact = instructions
                   }
@@ -602,10 +617,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   let text = explicit_prompt(skill_listing, typed) ?? typed
                   if active {
                     queued_prompt = text
-                    current = screen.apply(current, .Notice(f"queued: {typed}"))
+                    state = screen.apply(state, .ShowNotice(f"queued: {typed}"))
                   } else {
                     pending_prompt = text
-                    current = screen.apply(current, .Prompt(typed))
+                    state = screen.apply(state, .Submitted(typed))
                   }
                 }
               }
@@ -614,27 +629,29 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
         input.Interrupt => {
-          if active {
+          if exit_armed {
+            running = false
+          } else if active {
             let _ = (control / "cancel").write_atomic("")
-            current = screen.apply(current, .Notice("cancelling"))
-            dirty = true
-          } else if !line.text.is_empty() {
-            line = input.apply(line, .ClearLine)
+            exit_armed = true
             dirty = true
           } else {
-            running = false
+            composer = input.clear(composer)
+            exit_armed = true
+            dirty = true
           }
         }
         input.Eof => {
-          if !active and line.text.is_empty() { running = false }
+          if !active and composer.text.is_empty() { running = false }
         }
         input.Editor => {
-          if line.position >= 0 {
-            current = screen.apply(current, .Notice("external editing requires a plain draft; leave history browsing first"))
+          exit_armed = false
+          if composer.position >= 0 {
+            state = screen.apply(state, .ShowNotice("external editing requires a plain draft; leave history browsing first"))
           } else {
             term.restore_raw(0, saved) ?? { |cause| return Err(cause) }
             term.leave_screen(1) ?? { |cause| return Err(cause) }
-            let outcome = editor.edit(line.text)
+            let outcome = editor.edit(composer.text)
             let _ = term.enter_raw(0) ?? { |cause| return Err(cause) }
             term.enter_screen(1) ?? { |cause| return Err(cause) }
             for signal in unix.take_signals() ?? { |_| [] } {
@@ -643,37 +660,53 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             size = term.window(1)
             match outcome {
               editor.Edited(text) => {
-                line = input.replace(line, text)
+                composer = input.replace(composer, text)
               }
               editor.Canceled => {}
               editor.Failed(failure) => {
-                current = screen.apply(current, .Notice(editor.message(failure)))
+                state = screen.apply(state, .ShowNotice(editor.message(failure)))
               }
             }
           }
           dirty = true
         }
         input.PageUp => {
-          current = screen.apply(current, .Scrolled(size.rows))
+          state = screen.apply(state, .Scrolled(size.rows))
           dirty = true
         }
         input.PageDown => {
-          current = screen.apply(current, .Scrolled(0 - size.rows))
+          state = screen.apply(state, .Scrolled(0 - size.rows))
           dirty = true
         }
         input.Escape => {
           if active {
             let _ = (control / "cancel").write_atomic("")
-            current = screen.apply(current, .Notice("cancelling"))
+            state = screen.apply(state, .ShowNotice("cancelling"))
+            dirty = true
+          } else if exit_armed {
+            exit_armed = false
             dirty = true
           }
         }
         input.BackTab => {
           mode = pmode.mode_cycle(mode)
+          state = screen.apply(state, .ShowNote(""))
+          exit_armed = false
+          dirty = true
+        }
+        input.Up => {
+          composer = input.move_vertical(composer, view.input_width(size.cols), true)
+          exit_armed = false
+          dirty = true
+        }
+        input.Down => {
+          composer = input.move_vertical(composer, view.input_width(size.cols), false)
+          exit_armed = false
           dirty = true
         }
         else => {
-          line = input.apply(line, key)
+          composer = input.apply(composer, key)
+          exit_armed = false
           dirty = true
         }
       }
@@ -686,16 +719,16 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       match store.history(s) {
         Ok(history) => {
           if history.is_empty() {
-            current = screen.apply(current, .Notice("nothing to compact"))
+            state = screen.apply(state, .ShowNotice("nothing to compact"))
           } else {
             active = true
             active_dir = null
-            current = screen.apply(current, .Notice("compacting conversation"))
+            state = screen.apply(state, .ShowNotice("compacting conversation"))
             queue.push(Compact(CompactionWork(session: session_id, workspace:, instructions:)))
           }
         }
         Err(cause) => {
-          current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+          state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
         }
       }
       dirty = true
@@ -706,7 +739,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       pending_prompt = null
       if !session_ready {
         if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, cfg.model, false) {
-          current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+          state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
           dirty = true
         } else {
           session_ready = true
@@ -716,6 +749,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         match make_ask(cfg, workspace, session_id, text, context_text, mode) {
           Ok(ask) => {
             turn_seq += 1
+            turn_started = time.monotonic() ?? 0
             let dir = control / f"turn-{turn_seq}"
             let _ = dir.mkdir()
             let events = dir / "events.jsonl"
@@ -727,14 +761,14 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             queue.push(Turn(ask, dir))
           }
           Err(cause) => {
-            current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
+            state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
             dirty = true
           }
         }
       }
     }
 
-    if current.permission == null {
+    if state.permission == null {
       if let dir = active_dir {
         let request_path = dir / "request.json"
         if request_path.exists() ?? false {
@@ -745,7 +779,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               let key = field_text(fields, "key")
               let path = field_text(fields, "path")
               if !id.is_empty() {
-                current = screen.apply(current, .Permission(id, key, path))
+                state = screen.apply(state, .PermissionAsked(id, key, path))
                 dirty = true
               }
             }
@@ -755,7 +789,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      term.write(1, term.frame(screen.render_input(current, line.text, size.cols, size.rows, mode), size)) ?? { |cause| return Err(cause) }
+      paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |cause| return Err(cause) }
     }
 
     if running or active {

@@ -1,0 +1,255 @@
+##! Styled terminal rows for the TUI: cell widths, word wrapping, clipping and SGR encoding.
+
+use tui
+
+## Terminal attributes of one styled span; null colours keep the terminal's own.
+export type Style = {fg: Int?, bg: Int?, bold: Bool, faint: Bool, italic: Bool, underline: Bool, reverse: Bool}
+
+## A run of text sharing one style.
+export type Span = {text: Str, style: Style}
+
+## One terminal row: spans laid out left to right.
+export type Row = List[Span]
+
+## No colour and no attributes.
+export pure plain() -> Style {
+  Style(fg: null, bg: null, bold: false, faint: false, italic: false, underline: false, reverse: false)
+}
+
+## A foreground colour without attributes.
+export pure colour(fg: Int) -> Style {
+  Style(fg: fg, bg: null, bold: false, faint: false, italic: false, underline: false, reverse: false)
+}
+
+## Bold over the terminal's own foreground.
+export pure strong() -> Style {
+  Style(fg: null, bg: null, bold: true, faint: false, italic: false, underline: false, reverse: false)
+}
+
+## The same style with a foreground colour.
+export pure with_fg(style: Style, fg: Int) -> Style {
+  {...style, fg: fg}
+}
+
+## The same style made bold.
+export pure bolded(style: Style) -> Style {
+  {...style, bold: true}
+}
+
+pure attribute_codes(style: Style) -> List[Str] {
+  var codes: List[Str] = []
+  if style.bold { codes += ["1"] }
+  if style.faint { codes += ["2"] }
+  if style.italic { codes += ["3"] }
+  if style.underline { codes += ["4"] }
+  if style.reverse { codes += ["7"] }
+  codes
+}
+
+## An empty row.
+export pure empty_row() -> Row {
+  []
+}
+
+## A row with one span when the text is nonempty.
+export pure span(text: Str, style: Style) -> Row {
+  return [] when text.is_empty()
+  [Span(text:, style:)]
+}
+
+## The terminal cell width of one line of text; control characters and newlines are not layout.
+export pure cells(text: Str) -> Int {
+  tui.cell_width(text)
+}
+
+## Append text with a style, merging with the previous span when the style matches.
+export pure append(row: Row, text: Str, style: Style) -> Row {
+  return row when text.is_empty()
+  let count = row.len()
+  if count > 0 {
+    let last = row[count - 1]
+    if last.style == style {
+      return [@row[0..count - 1], Span(text: last.text + text, style:)]
+    }
+  }
+  [@row, Span(text:, style:)]
+}
+
+## Append every span of another row.
+export pure extend(row: Row, other: Row) -> Row {
+  var out = row
+  for item in other {
+    out = append(out, item.text, item.style)
+  }
+  out
+}
+
+## The cell width of a row.
+export pure row_width(row: Row) -> Int {
+  var total = 0
+  for item in row {
+    total += cells(item.text)
+  }
+  total
+}
+
+## The row's text without styles.
+export pure row_text(row: Row) -> Str {
+  var out = ""
+  for item in row {
+    out += item.text
+  }
+  out
+}
+
+## A row of spaces.
+export pure spaces(count: Int) -> Row {
+  return [] when count <= 0
+  [Span(text: " ".repeat(count) ?? "", style: plain())]
+}
+
+## The leading part of a row that fits in max_width cells.
+export pure clipped(row: Row, max_width: Int) -> Row {
+  return [] when max_width <= 0
+  var out: Row = []
+  var used = 0
+  for item in row {
+    break when used >= max_width
+    let w = cells(item.text)
+    if used + w <= max_width {
+      out = append(out, item.text, item.style)
+      used += w
+      continue
+    }
+    let part = tui.cell_clip(item.text, max_width - used)
+    out = append(out, part, item.style)
+    used = max_width
+  }
+  out
+}
+
+# Break a single word wider than one row into row-sized pieces.
+pure break_long(word: Row, width: Int) -> List[List[Span]] {
+  var rows: List[List[Span]] = []
+  var row: Row = []
+  var used = 0
+  for item in word {
+    let total = item.text.count_chars()
+    for index in range(total) {
+      let ch = item.text[index..index + 1]
+      let w = cells(ch)
+      if used + w > width and !row.is_empty() {
+        rows += [row]
+        row = []
+        used = 0
+      }
+      row = append(row, ch, item.style)
+      used += w
+    }
+  }
+  rows += [row] when !row.is_empty()
+  rows
+}
+
+## Word-wrap styled spans to width cells; runs keep their styles (a space between two words
+## keeps the style of the span it came from), spaces at a break are dropped, and a word wider
+## than the row is broken at the cell limit. Always returns at least one row.
+export pure wrap_spans(spans: Row, width: Int) -> List[List[Span]] {
+  let limit = if width < 1 { 1 } else { width }
+  var words: List[List[Span]] = []
+  var gaps: List[Style] = []
+  var current: Row = []
+  for item in spans {
+    let pieces = item.text.split(" ")
+    for index in range(pieces.len()) {
+      if index > 0 and !current.is_empty() {
+        words += [current]
+        gaps += [item.style]
+        current = []
+      }
+      current = append(current, pieces[index], item.style)
+    }
+  }
+  if !current.is_empty() {
+    words += [current]
+    gaps += [plain()]
+  }
+  return [empty_row()] when words.is_empty()
+
+  var rows: List[List[Span]] = []
+  var row: Row = []
+  var used = 0
+  for index in range(words.len()) {
+    let word = words[index]
+    let word_width = row_width(word)
+    if used > 0 and used + 1 + word_width <= limit {
+      row = append(row, " ", gaps[index - 1])
+      row = extend(row, word)
+      used += 1 + word_width
+      continue
+    }
+    if used > 0 {
+      rows += [row]
+      row = []
+      used = 0
+    }
+    if word_width <= limit {
+      row = word
+      used = word_width
+      continue
+    }
+    let pieces = break_long(word, limit)
+    for piece_index in range(pieces.len()) {
+      if piece_index + 1 == pieces.len() {
+        row = pieces[piece_index]
+        used = row_width(row)
+      } else {
+        rows += [pieces[piece_index]]
+      }
+    }
+  }
+  rows += [row] when !row.is_empty()
+  rows
+}
+
+## Word-wrap plain text in one style.
+export pure wrap(text: Str, width: Int, style: Style) -> List[List[Span]] {
+  wrap_spans(span(text, style), width)
+}
+
+## Word-wrap a paragraph of text that may contain newlines; each newline starts a new paragraph.
+export pure wrap_lines(text: Str, width: Int, style: Style) -> List[List[Span]] {
+  var rows: List[List[Span]] = []
+  for line in text.split("\n") {
+    rows += wrap(line, width, style)
+  }
+  rows
+}
+
+## Place a row at a cell column, overwriting the left row from that column on.
+export pure place_over(left: Row, right: Row, col: Int) -> Row {
+  let prefix = clipped(left, col)
+  let gap = col - row_width(prefix)
+  var out = prefix
+  out = extend(out, spaces(gap)) when gap > 0
+  extend(out, right)
+}
+
+## Encode one row as SGR-styled text with a reset after every styled span.
+export pure ansi(row: Row) -> Str {
+  var out = ""
+  for item in row {
+    let text = item.text
+    continue when text.is_empty()
+    let style = item.style
+    var codes = attribute_codes(style)
+    if let fg = style.fg { codes += [f"38;5;{fg}"] }
+    if let bg = style.bg { codes += [f"48;5;{bg}"] }
+    if codes.is_empty() {
+      out += text
+    } else {
+      out += f"\u{1b}[0;{codes.join(";")}m{text}\u{1b}[0m"
+    }
+  }
+  out
+}

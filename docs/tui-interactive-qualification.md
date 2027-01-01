@@ -1,5 +1,23 @@
 # Bounded interactive TUI qualification (usr FX-07 / PI-07 offline half)
 
+> **Footer and screen format changed (XFX-2, 2027-01-02).** The TUI now paints
+> the FX 0.0.21 screen described in [xfx2-tui-parity.md](xfx2-tui-parity.md):
+> main screen with FX's mode sequences, a `𝒇x v0.0.21 · Run /help for commands`
+> welcome header, `┃` prompt and reply gutter rows, a `┃` composer box with a
+> visible cursor, and a statusline row `<mode> · <model> · <context> ·
+> auto80% · in<N> · ↓<M> · cost?` (plus the full-access danger note or a
+> transient right-aligned note) instead of the one-line `<mode> | status |
+> in X out Y | scroll N` footer. Prompt rows show `┃ <text>` (bold), restored
+> history shows `┃ <prompt>` / reply rows / `● <tool>` and `    <tool>
+> completed: …` rows, notices are two-space gutter rows without a `~ ` prefix,
+> a resumed launch shows `?/<N>k` for unknown context and `CH?`,
+> `in<N> · ↓<M>` from the session totals, and Ctrl+C exits only on the second
+> press (the first arms `press ctrl+c again to exit`). Statements below that
+> quote the earlier footer text, `> <text>` / `* <tool>` / `~ <notice>` rows,
+> `end_turn`, or a single Ctrl+C exit describe the pre-XFX-2 qualification and
+> remain as historical evidence.
+
+
 This note records the offline-bounded interactive qualification of `xfx --profile interactive tui` for the usr retirement ledger rows `FX-07` and `PI-07`, and the follow-up TUI `--resume` and session-navigation parity items. The qualification test is producer-side evidence only: no live provider, and no ledger edit in `usr` (those rows stay with the `usr` captain). Both rows remain `pending` until the owner-gated live interactive session runs.
 
 ## Test

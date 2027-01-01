@@ -36,11 +36,61 @@ proc read_request(peer: TcpConnection) -> Result[Str, Error] {
   Ok(body.utf8() ?? "")
 }
 
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
+proc has(text: Str, needle: Str) -> Bool {
+  text.find(needle) != null or strip_ansi(text).find(needle) != null
+}
+
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
   loop {
-    return Ok(text) when text.find(needle) != null
+    return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
     left -= 1
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
@@ -171,25 +221,24 @@ proc drive_interactive_session(master: Int, replica: Int, tty_name: Str, home: P
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
   var ready_tries = 0
-  while text.find("ready") == null and ready_tries < 400 {
+  while text.find("Run /help for commands") == null and ready_tries < 400 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("full access | ready") != null, f"no full-access ready frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  assert has(text, "full access · local-model"), f"no full-access statusline; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
-  text = read_until(master, text, "in 19 out 6", 400)?
-  assert text.find("allow shell") == null, f"full access prompted: {text[-600..]}"
-  assert text.find("interactive reply") != null
-  assert text.find("end_turn") != null
+  text = read_until(master, text, "in19 · ↓6", 400)?
+  assert !has(text, "allow shell"), f"full access prompted: {text[-600..]}"
+  assert has(text, "interactive reply")
   let _ = unix.write_fd(master, bytes.from_text("second\r"))?
-  text = read_until(master, text, "in 24 out 8", 400)?
-  assert text.find("second reply") != null
-  assert text.find("end_turn") != null
-  let _ = unix.write_fd(master, bytes.from_text("\u{3}"))?
-  let _ = read_until(master, text, "\u{1b}[?1049l", 200)?
+  text = read_until(master, text, "in24 · ↓8", 400)?
+  assert has(text, "second reply")
+  # Ctrl+C arms the exit cue; a second Ctrl+C exits and restores the terminal
+  let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_until(master, text, "\u{1b}[<u", 200)?
   var tries = 0
   while tries < 2000 {
     tries += 1
@@ -266,6 +315,8 @@ test tui_interactive_profile_session_and_resume_qualification {
     let pty = unix.open_pty()?
     defer unix.close_fd(pty.master)
     defer unix.close_fd(pty.replica)
+    # wide enough that the full-access statusline shows the session usage beside the danger note
+    let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
     let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
       if job == "listen" {
         serve_profile_session(listener, home)

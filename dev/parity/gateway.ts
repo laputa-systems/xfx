@@ -6,7 +6,7 @@
 // for the XFX differential driver (`startChatGateway`), so one case script
 // feeds both programs the same model streams.
 export const FAKE_MODEL = "openai/gpt-5";
-export const XFX_MODEL = "local-model";
+export const XFX_MODEL = "openai/gpt-5";
 const TITLE_GENERATION_MARKER = "Generate a short title";
 
 export type Part =

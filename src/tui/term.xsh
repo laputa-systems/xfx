@@ -1,12 +1,23 @@
-##! Terminal ownership: raw mode, alternate screen and framed drawing.
+##! Terminal ownership: raw mode, FX's mode sequences, framed painting and input reads.
 
 use bytes
 use tui.input
+use tui.style
 use tui.view
 
-const ENTER_SEQ = "\u{1b}[?1049h\u{1b}[?25l\u{1b}[?2004h"
-const LEAVE_SEQ = "\u{1b}[?2004l\u{1b}[?25h\u{1b}[?1049l"
-const CLEAR_SEQ = "\u{1b}[H\u{1b}[2J"
+# FX's interactive mode enable sequence (src/ui/terminal/terminal.zig
+# interactive_mode_enable_sequence): modifyOtherKeys, kitty keyboard protocol,
+# bracketed paste, paste events, autowrap off — on the main screen, never the
+# alternate screen.
+const ENTER_SEQ = "\u{1b}[>4;2m\u{1b}[>1u\u{1b}[?2004h\u{1b}[?5522h\u{1b}[?7l"
+# FX's shutdown sequence (T11 tape frame 24-25 plus app_lifecycle.zig:1862):
+# every input mode restored, origin mode reset (which homes the cursor),
+# terminal colours returned, the window title cleared, autowrap re-enabled.
+# No alternate screen to leave. FX writes the trailing `?7h` after its own
+# recorder stops, so the frozen FX tape omits it while tmux reports
+# wrap_flag=1 after FX exits; XFX's stdout is recorded by the pane, so the
+# final replayed screen shows autowrap on.
+const LEAVE_SEQ = "\u{1b}[?2031l\u{1b}[?2026l\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1004l\u{1b}[?1006l\u{1b}[?1l\u{1b}>\u{1b}[4l\u{1b}[?6l\u{1b}[?2004l\u{1b}]110\u{1b}\\\u{1b}]111\u{1b}\\\u{1b}]7501;state=clear\u{1b}\\\u{1b}[?5522l\u{1b}[<u\u{1b}[>4;0m\u{1b}]0;\u{1b}\\\u{1b}[?7h\u{1b}[0m"
 
 ## Terminal attributes as reported by the host.
 export type TtyAttrs = {cflag: Int, control_chars: List[Int], crnl: Bool, echo: Bool, iflag: Int, ispeed: Int, lflag: Int, line: Int, oflag: Int, ospeed: Int, raw: Bool}
@@ -14,8 +25,8 @@ export type TtyAttrs = {cflag: Int, control_chars: List[Int], crnl: Bool, echo: 
 ## Terminal window size in cells.
 export type Size = {cols: Int, rows: Int}
 
-## One decoded terminal read.
-export enum Input { Keys(input.Decoded), Timeout, Eof }
+## One decoded terminal read: complete keys with what stays pending, a timeout or EOF.
+export enum Input { Keys(input.Decoded, input.Incomplete), Timeout(input.Incomplete), Eof(input.Incomplete) }
 
 ## Put a terminal descriptor into raw mode and return its saved attributes.
 export proc enter_raw(fd: Int) -> Result[TtyAttrs, Error] {
@@ -38,10 +49,17 @@ export proc window(fd: Int) -> Size {
   Size(cols: 80, rows: 24)
 }
 
-## Encode a full-screen alternate-mode frame for one rendered view.
-export pure frame(content: view.View, size: Size) -> Str {
-  let footer_row = if size.rows < 1 { 1 } else { size.rows }
-  CLEAR_SEQ + content.lines.join("\r\n") + f"\u{1b}[{footer_row};1H\u{1b}[2K" + content.footer
+## Encode one frame: clear the main screen, paint every row at its absolute position, then
+## place the cursor (visible only when the frame says so).
+export pure frame(content: view.Frame) -> Str {
+  var out = "\u{1b}[?25l\u{1b}[2J"
+  for index in range(content.rows.len()) {
+    out += f"\u{1b}[{index + 1};1H"
+    out += style.ansi(content.rows[index])
+  }
+  out += f"\u{1b}[{content.cursor_row + 1};{content.cursor_col + 1}H"
+  out += "\u{1b}[?25h" when content.cursor_visible
+  out
 }
 
 ## Write all bytes of terminal text to a descriptor, handling short writes.
@@ -57,25 +75,26 @@ export proc write(fd: Int, text: Str) -> Result[Unit, Error] {
   Ok(())
 }
 
-## Enter the alternate screen with hidden cursor and bracketed paste.
+## Enter the interactive screen: FX's mode sequences, main screen, hidden cursor until painted.
 export proc enter_screen(fd: Int) -> Result[Unit, Error] {
-  write(fd, ENTER_SEQ)
+  write(fd, ENTER_SEQ + "\u{1b}[?25l")
 }
 
-## Leave the alternate screen, restoring cursor and paste state.
+## Restore the terminal on exit: FX's shutdown sequence, leaving the last frame on screen.
 export proc leave_screen(fd: Int) -> Result[Unit, Error] {
   write(fd, LEAVE_SEQ)
 }
 
-## Wait up to timeout_ms for input, decoding bytes and retaining split escapes.
-export proc read(fd: Int, pending: Str, timeout_ms: Int) -> Result[Input, Error] {
+## Wait up to timeout_ms for input, keeping split escapes and split UTF-8 characters pending.
+export proc read(fd: Int, pending: input.Incomplete, timeout_ms: Int) -> Result[Input, Error] {
   let ready = unix.poll_fd(fd, ["readable"], timeout_ms:)?
   if ready.is_empty() {
-    return Ok(Keys(input.flush(pending))) when !pending.is_empty()
-    return Ok(Timeout)
+    let flushed = input.flush_incomplete(pending)
+    return Ok(Keys(flushed.decoded, flushed.rest)) when !flushed.decoded.keys.is_empty()
+    return Ok(Timeout(flushed.rest))
   }
   let chunk = unix.read_fd(fd, 4096)?
-  return Ok(Eof) when chunk.is_empty()
-  let text = chunk.utf8() ?? { |_| "" }
-  Ok(Keys(input.decode(pending, text)))
+  return Ok(Eof(pending)) when chunk.is_empty()
+  let fed = input.feed(pending, chunk)
+  Ok(Keys(fed.decoded, fed.rest))
 }

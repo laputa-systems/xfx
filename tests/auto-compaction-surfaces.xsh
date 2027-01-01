@@ -257,24 +257,26 @@ proc drive_tui(root: Path, modules: Str, home: Path, work: Path, session_id: Str
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
+  # wide enough that the full-access statusline shows usage beside the danger note
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
   var text = ""
   var tries = 0
-  while (text.find("ready") == null or text.find("in 26 out 7") == null) and tries < 600 {
+  while (text.find("Run /help for commands") == null or text.find("in26 · ↓7") == null) and tries < 600 {
     tries += 1
     let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame; err={(home / "tui.err").read_text() ?? "none"}"
-  assert text.find("in 26 out 7") != null, f"seeded usage missing; err={(home / "tui.err").read_text() ?? "none"}"
+  assert text.find("Run /help for commands") != null, f"no welcome frame; err={(home / "tui.err").read_text() ?? "none"}"
+  assert text.find("in26 · ↓7") != null, f"seeded usage missing; err={(home / "tui.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty.master, bytes.from_text("tui next\r"))?
-  text = read_pipe_until(pty.master, text, "in 55 out 14", 900)?
+  text = read_pipe_until(pty.master, text, "in55 · ↓14", 900)?
   assert text.find("tui reply") != null, "tui reply missing"
   assert text.find("compacted 4 messages into a summary; conversation continues") != null, "compaction notice missing"
-  let _ = unix.write_fd(pty.master, bytes.from_text("\u{3}"))?
-  let _ = read_pipe_until(pty.master, text, "\u{1b}[?1049l", 300)?
+  let _ = unix.write_fd(pty.master, bytes.from_text("\u{3}\u{3}"))?
+  let _ = read_pipe_until(pty.master, text, "\u{1b}[<u", 300)?
   wait until (home / "status.txt").exists() ?? false within 20s every 10ms
   assert (home / "status.txt").exists() ?? false, f"tui did not exit; err={(home / "tui.err").read_text() ?? "none"}"
   assert (home / "status.txt").read_text()? == "tui=0\n"
@@ -363,21 +365,22 @@ test auto_compaction_compaction_only_session_resumes_in_tui_and_acp {
     let pty = unix.open_pty()?
     defer unix.close_fd(pty.master)
     defer unix.close_fd(pty.replica)
+    let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
     let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
     var text = ""
     var tries = 0
-    while (text.find("ready") == null or text.find("in 47 out 13") == null or text.find("CRASH WINDOW SUMMARY") == null) and tries < 600 {
+    while (text.find("Run /help for commands") == null or text.find("in47 · ↓13") == null or text.find("CRASH WINDOW SUMMARY") == null) and tries < 600 {
       tries += 1
       let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
       if !ready.is_empty() {
         if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
       }
     }
-    assert text.find("ready") != null, f"no ready frame; err={(home / "tui.err").read_text() ?? "none"}"
-    assert text.find("in 47 out 13") != null, f"compaction usage missing in footer; err={(home / "tui.err").read_text() ?? "none"}"
+    assert text.find("Run /help for commands") != null, f"no welcome frame; err={(home / "tui.err").read_text() ?? "none"}"
+    assert text.find("in47 · ↓13") != null, f"compaction usage missing in statusline; err={(home / "tui.err").read_text() ?? "none"}"
     assert text.find("CRASH WINDOW SUMMARY") != null, "restored summary context missing"
-    let _ = unix.write_fd(pty.master, bytes.from_text("\u{3}"))?
-    let _ = read_pipe_until(pty.master, text, "\u{1b}[?1049l", 300)?
+    let _ = unix.write_fd(pty.master, bytes.from_text("\u{3}\u{3}"))?
+    let _ = read_pipe_until(pty.master, text, "\u{1b}[<u", 300)?
     wait until (home / "status.txt").exists() ?? false within 20s every 10ms
     assert (home / "status.txt").read_text()? == "tui=0\n"
     assert kinds_of(log_path.read_text()?)? == kinds

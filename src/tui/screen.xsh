@@ -1,51 +1,74 @@
-##! Pure screen state for the interactive terminal session.
-
-use permission.mode as pmode
-use tui.view
+##! Pure screen state for the interactive terminal session: transcript entries, usage and notices.
 
 ## Terminal state of the displayed turn.
 export enum Stop { EndTurn, Cancelled, Refused, MaxTurnRequests, MaxTokens, StoppedOn }
 
-## One input event folded into the screen.
-export enum Event {
+## One transcript entry; the view renders it at the terminal width.
+export enum Entry {
   Prompt(Str),
-  Assistant(Str),
+  Reply(Str),
   ToolStart(Str, Str),
   ToolEnd(Str, Str, Str),
-  Settled(Stop, Int, Int),
-  Compacted(Int, Int, Int),
-  Failed(Str),
+  Summary(Int, Int, Int),
   Notice(Str),
-  Permission(Str, Str, Str),
+  Failure(Str),
+}
+
+## One input event folded into the screen.
+export enum Event {
+  Submitted(Str),
+  Replied(Str),
+  ToolStarted(Str, Str),
+  ToolFinished(Str, Str, Str),
+  Settled(Stop, Int, Int, Int),
+  Compacted(Int, Int, Int),
+  Errored(Str),
+  ShowNotice(Str),
+  ShowNote(Str),
+  PermissionAsked(Str, Str, Str),
   Resolved,
   Scrolled(Int),
 }
 
-## Usage accumulated for the displayed session.
-export type Usage = {inputs: Int, outputs: Int}
+## One pending tool permission request.
+export type Permission = {id: Str, key: Str, path: Str}
+
+## Session token totals and the provider input tokens this run has used as context.
+export type Usage = {inputs: Int, outputs: Int, context: Int}
 
 ## Everything the renderer needs for one terminal frame.
-export type Screen = {transcript: List[Str], status: Str, usage: Usage, scroll: Int, busy: Bool, permission: Str?}
+export type Screen = {entries: List[Entry], usage: Usage, scroll: Int, busy: Bool, permission: Permission?, note: Str, pending: Int}
 
-const MAX_TRANSCRIPT = 2000
+const MAX_ENTRIES = 2000
 
-## A fresh screen with a ready status and no transcript entries.
+## A fresh screen with no transcript entries.
 export pure empty() -> Screen {
-  Screen(transcript: [], status: "ready", usage: Usage(inputs: 0, outputs: 0), scroll: 0, busy: false, permission: null)
+  Screen(entries: [], usage: Usage(inputs: 0, outputs: 0, context: 0), scroll: 0, busy: false, permission: null, note: "", pending: 0)
 }
 
-pure push(lines: List[Str], extra: List[Str]) -> List[Str] {
-  let combined = [@lines, @extra]
-  return combined when combined.len() <= MAX_TRANSCRIPT
-  combined[combined.len() - MAX_TRANSCRIPT..combined.len()]
+pure push(entries: List[Entry], entry: Entry) -> List[Entry] {
+  let combined = [@entries, entry]
+  return combined when combined.len() <= MAX_ENTRIES
+  combined[combined.len() - MAX_ENTRIES..combined.len()]
 }
 
-pure text_lines(prefix: Str, text: Str) -> List[Str] {
-  let parts = text.split("\n")
-  [f"{prefix}{part}" for part in parts]
+## FX's prompt token estimate: each whitespace-delimited span costs ceil(bytes / 4).
+export pure prompt_tokens(text: Str) -> Int {
+  var total = 0
+  var span = 0
+  for index in range(text.count_chars()) {
+    let ch = text[index..index + 1]
+    if ch == " " or ch == "\n" or ch == "\t" or ch == "\r" {
+      total += (span + 3) / 4
+      span = 0
+    } else {
+      span += ch.byte_len()
+    }
+  }
+  total + (span + 3) / 4
 }
 
-## Render one stop label for the status line.
+## Render one stop label for a notice row.
 export pure stop_label(stop: Stop) -> Str {
   match stop {
     EndTurn => "end_turn"
@@ -57,80 +80,65 @@ export pure stop_label(stop: Stop) -> Str {
   }
 }
 
-pure state(transcript: List[Str], status: Str, usage: Usage, scroll: Int, busy: Bool, permission: Str?) -> Screen {
-  Screen(transcript:, status:, usage:, scroll:, busy:, permission:)
+pure state(entries: List[Entry], usage: Usage, scroll: Int, busy: Bool, permission: Permission?, note: Str, pending: Int) -> Screen {
+  Screen(entries:, usage:, scroll:, busy:, permission:, note:, pending:)
 }
 
-## Restore a ready screen from committed transcript lines and usage totals.
-export pure restore(transcript: List[Str], usage: Usage) -> Screen {
-  state(push([], transcript), "ready", usage, 0, false, null)
+## Restore a screen from committed transcript entries and session usage totals.
+export pure restore(entries: List[Entry], usage: Usage) -> Screen {
+  state(entries, usage, 0, false, null, "", 0)
 }
 
 ## Fold one event into the screen; scroll changes do not disturb other state.
 export pure apply(screen: Screen, event: Event) -> Screen {
   match event {
-    Prompt(text) => {
-      state(push(screen.transcript, text_lines("> ", text)), "thinking", screen.usage, 0, true, screen.permission)
+    Submitted(text) => {
+      state(push(screen.entries, Prompt(text)), screen.usage, 0, true, screen.permission, "", prompt_tokens(text))
     }
-    Assistant(text) => {
-      state(push(screen.transcript, text_lines("", text)), "thinking", screen.usage, screen.scroll, true, screen.permission)
+    Replied(text) => {
+      state(push(screen.entries, Reply(text)), screen.usage, screen.scroll, true, screen.permission, screen.note, screen.pending)
     }
-    ToolStart(name, summary) => {
-      let entry = if summary.is_empty() { f"* {name}" } else { f"* {name} {summary}" }
-      state(push(screen.transcript, [entry]), f"tool: {name}", screen.usage, screen.scroll, true, screen.permission)
+    ToolStarted(name, summary) => {
+      state(push(screen.entries, ToolStart(name, summary)), screen.usage, screen.scroll, true, screen.permission, screen.note, screen.pending)
     }
-    ToolEnd(name, status, text) => {
-      let first = text.split("\n")[0]
-      let entry = f"  {name} {status}: {first}"
-      state(push(screen.transcript, [entry]), "thinking", screen.usage, screen.scroll, true, screen.permission)
+    ToolFinished(name, status, text) => {
+      state(push(screen.entries, ToolEnd(name, status, text)), screen.usage, screen.scroll, true, screen.permission, screen.note, screen.pending)
     }
-    Settled(stop, inputs, outputs) => {
-      let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs)
-      state(screen.transcript, stop_label(stop), usage, screen.scroll, false, null)
+    Settled(stop, seconds, inputs, outputs) => {
+      let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs, context: screen.usage.context + inputs)
+      var entries = push(screen.entries, Summary(seconds, screen.pending, outputs))
+      entries = push(entries, Notice(stop_label(stop))) unless stop is EndTurn
+      state(entries, usage, screen.scroll, false, null, screen.note, 0)
     }
     Compacted(count, inputs, outputs) => {
-      let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs)
+      let usage = Usage(inputs: screen.usage.inputs + inputs, outputs: screen.usage.outputs + outputs, context: screen.usage.context + inputs)
       let message = if count == 1 {
-        "~ compacted 1 message into a summary; conversation continues"
+        "compacted 1 message into a summary; conversation continues"
       } else {
-        f"~ compacted {count} messages into a summary; conversation continues"
+        f"compacted {count} messages into a summary; conversation continues"
       }
-      state(push(screen.transcript, [message]), "ready", usage, screen.scroll, false, null)
+      state(push(screen.entries, Notice(message)), usage, screen.scroll, false, null, screen.note, screen.pending)
     }
-    Failed(text) => {
-      state(push(screen.transcript, text_lines("! ", text)), "error", screen.usage, screen.scroll, false, null)
+    Errored(text) => {
+      state(push(screen.entries, Failure(text)), screen.usage, screen.scroll, false, null, screen.note, screen.pending)
     }
-    Notice(text) => {
-      state(push(screen.transcript, text_lines("~ ", text)), screen.status, screen.usage, screen.scroll, screen.busy, screen.permission)
+    ShowNotice(text) => {
+      state(push(screen.entries, Notice(text)), screen.usage, screen.scroll, screen.busy, screen.permission, screen.note, screen.pending)
     }
-    Permission(id, key, path) => {
-      let prompt = if path.is_empty() { f"allow {key}? [y/n]" } else { f"allow {key} {path}? [y/n]" }
-      state(screen.transcript, prompt, screen.usage, screen.scroll, screen.busy, id)
+    ShowNote(text) => {
+      state(screen.entries, screen.usage, screen.scroll, screen.busy, screen.permission, text, screen.pending)
+    }
+    PermissionAsked(id, key, path) => {
+      state(screen.entries, screen.usage, screen.scroll, screen.busy, Permission(id:, key:, path:), screen.note, screen.pending)
     }
     Resolved => {
-      state(screen.transcript, "thinking", screen.usage, screen.scroll, screen.busy, null)
+      state(screen.entries, screen.usage, screen.scroll, screen.busy, null, screen.note, screen.pending)
     }
     Scrolled(delta) => {
       let next = screen.scroll + delta
-      let clamped = if next < 0 { 0 } else if next > screen.transcript.len() { screen.transcript.len() } else { next }
-      state(screen.transcript, screen.status, screen.usage, clamped, screen.busy, screen.permission)
+      let limit = screen.entries.len()
+      let clamped = if next < 0 { 0 } else if next > limit { limit } else { next }
+      state(screen.entries, screen.usage, clamped, screen.busy, screen.permission, screen.note, screen.pending)
     }
   }
-}
-
-## The one-line footer: the active permission mode leads, as FX's statusline does,
-## followed by the turn status, token usage and scroll offset.
-export pure footer(screen: Screen, mode: pmode.Mode) -> Str {
-  let usage = f"in {screen.usage.inputs} out {screen.usage.outputs}"
-  f"{pmode.mode_label(mode)} | {screen.status} | {usage} | scroll {screen.scroll}"
-}
-
-## Render one terminal frame of the screen for the given size and permission mode.
-export pure render(screen: Screen, width: Int, height: Int, mode: pmode.Mode) -> view.View {
-  view.render(screen.transcript, width, height, screen.scroll, footer(screen, mode))
-}
-
-## Render the transcript with the editable prompt line above the footer.
-export pure render_input(screen: Screen, draft: Str, width: Int, height: Int, mode: pmode.Mode) -> view.View {
-  view.render([@screen.transcript, f"> {draft}"], width, height, screen.scroll, footer(screen, mode))
 }
