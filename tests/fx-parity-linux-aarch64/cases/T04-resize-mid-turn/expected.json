@@ -1,0 +1,1133 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T04-resize-mid-turn",
+  "row": "T",
+  "title": "a resize while a reply streams reflows the partial reply, then a shrink reflows the final screen",
+  "tape_sha256": "fabc061e19e5180b84d08d39882fb2df55497bfcc5449eee62b5d8b43229428d",
+  "checkpoints": [
+    {
+      "name": "streaming-80x24",
+      "frame": 17,
+      "cells": {
+        "cols": 80,
+        "rows": 24,
+        "cursor": {
+          "row": 9,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ resize test",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "resize test",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Resize partial line with enough words to wrap differently at eighty and at one",
+            "runs": [
+              {
+                "col": 9,
+                "width": 7,
+                "text": "partial",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  forty columns.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Generating (0s) (↑3 ↓26)",
+            "runs": [
+              {
+                "col": 1,
+                "width": 16,
+                "text": " Generating (0s)",
+                "fg": 252
+              },
+              {
+                "col": 17,
+                "width": 9,
+                "text": " (↑3 ↓26)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · ?/256k  Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 17,
+                "text": " · gpt-5 · ?/256k",
+                "fg": 245
+              },
+              {
+                "col": 30,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "bb560a92b03a07f99d1a48f0aad81d86c1e0d4f5f24adc73f883a80ef5254155"
+    },
+    {
+      "name": "resized-140x36",
+      "frame": 22,
+      "cells": {
+        "cols": 140,
+        "rows": 36,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ resize test",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "resize test",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Resize partial line with enough words to wrap differently at eighty and at one forty columns.",
+            "runs": [
+              {
+                "col": 9,
+                "width": 7,
+                "text": "partial",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "• Generating (0s) (↑3 ↓26)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 17,
+                "text": "• Generating (0s)",
+                "fg": 252
+              },
+              {
+                "col": 17,
+                "width": 9,
+                "text": " (↑3 ↓26)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · ?/256k · CH? · auto80% · in2 · ↓0 · cost?                           Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 52,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in2 · ↓0 · cost?",
+                "fg": 245
+              },
+              {
+                "col": 90,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "14e43845827c89948b73098bf9b1fe3952aacc39cd79c77d1cc7372c75dd433a"
+    },
+    {
+      "name": "completed-140x36",
+      "frame": 25,
+      "cells": {
+        "cols": 140,
+        "rows": 36,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ resize test",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "resize test",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Resize partial line with enough words to wrap differently at eighty and at one forty columns.",
+            "runs": [
+              {
+                "col": 9,
+                "width": 7,
+                "text": "partial",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?                       Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 56,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              },
+              {
+                "col": 90,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "168277a46576f0396af74f4564169e6737bda3a03ee79015bc799d56d617bf43"
+    },
+    {
+      "name": "shrunk-80x24",
+      "frame": 29,
+      "cells": {
+        "cols": 80,
+        "rows": 24,
+        "cursor": {
+          "row": 9,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ resize test",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "resize test",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Resize partial line with enough words to wrap differently at eighty and at one",
+            "runs": [
+              {
+                "col": 9,
+                "width": 7,
+                "text": "partial",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  forty columns.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256… Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 18,
+                "text": " · gpt-5 · 0k/256…",
+                "fg": 245
+              },
+              {
+                "col": 30,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "fc624f33d082235415a1a9f09e8f4652d3f70f2caf541707e61b81c233cf79ab"
+    }
+  ],
+  "final": {
+    "frame_count": 29,
+    "cells": {
+      "cols": 80,
+      "rows": 24,
+      "cursor": {
+        "row": 9,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ resize test",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 11,
+              "text": "resize test",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Resize partial line with enough words to wrap differently at eighty and at one",
+          "runs": [
+            {
+              "col": 9,
+              "width": 7,
+              "text": "partial",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "  forty columns.",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · 0k/256… Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 18,
+              "text": " · gpt-5 · 0k/256…",
+              "fg": 245
+            },
+            {
+              "col": 30,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "fc624f33d082235415a1a9f09e8f4652d3f70f2caf541707e61b81c233cf79ab"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "MucZ3IRK3IRS",
+      "records": 21,
+      "kinds": {
+        "session_created": 1,
+        "set": 7,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 9,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/t04-resize-mid-turn-1-RLivJj/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/t04-resize-mid-turn-1-RLivJj/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/t04-resize-mid-turn-1-RLivJj/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/t04-resize-mid-turn-1-RLivJj/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/t04-resize-mid-turn-1-RLivJj",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "MucZ3IRK3IRS",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/T04-resize-mid-turn/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t04-resize-mid-turn-1-RLivJj",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

@@ -48,7 +48,9 @@ export function copyV1Fixture(run: Run, kind: string, count = 1): string[] {
   // original workspace; write the same pointer under this workspace's hash.
   const continueDir = join(fixtures, kind, "continue");
   if (existsSync(continueDir)) {
-    for (const name of readdirSync(continueDir)) {
+    for (const name of readdirSync(continueDir).sort()) {
+      // AppleDouble resource-fork sidecars (._*) are not fixture data.
+      if (name.startsWith(".")) continue;
       const rememberedId = readFileSync(join(continueDir, name), "utf8").trim();
       if (rememberedId.length === 0) continue;
       const key = createHash("sha256").update(run.workspace).digest("hex");

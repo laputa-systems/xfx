@@ -1,0 +1,1054 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T07-compact-with-context",
+  "row": "T",
+  "title": "/compact summarizes the conversation and shows the compacted notice",
+  "tape_sha256": "3a26b02ff2184284ba480a2ee44c1ad07a731ba45c59b4c83499fcca8b4a556e",
+  "checkpoints": [
+    {
+      "name": "restored",
+      "frame": 9,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 15,
+                "text": " compact prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "compact prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  COMPACT_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 52,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "a6f42cc7d695435551209d38f0325deb25385453b3cf1d3b6cd8ed485bb35af2"
+    },
+    {
+      "name": "two-turns",
+      "frame": 19,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 14,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 15,
+                "text": " compact prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "compact prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  COMPACT_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ second prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "second prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  SECOND_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 57,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "f21317219eec1b7d7d8f314b198e3d80a10caa9bec10e6a160b010bb19c70b3e"
+    },
+    {
+      "name": "compacted",
+      "frame": 30,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 19,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 15,
+                "text": " compact prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ compact prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "compact prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  COMPACT_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ second prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "second prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  SECOND_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "» context: Compaction can drop the saved thinking of openai/gpt-5, so the next reply may miss some",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 8,
+                "text": "context:",
+                "fg": 255
+              },
+              {
+                "col": 10,
+                "width": 88,
+                "text": " Compaction can drop the saved thinking of openai/gpt-5, so the next reply may miss some",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "  context. Press Esc to cancel.",
+            "runs": [
+              {
+                "col": 2,
+                "width": 29,
+                "text": "context. Press Esc to cancel.",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "✓ Context compacted (0s)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "✓ ",
+                "fg": 252,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 22,
+                "text": "Context compacted (0s)",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in8 · ↓10 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 53,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "183c3f97efa4ff1ea78a3cf87b1498381de217a70edcf6e6c45eef48cf9cda16"
+    }
+  ],
+  "final": {
+    "frame_count": 30,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 19,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: compact prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 15,
+              "text": " compact prompt",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ compact prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 14,
+              "text": "compact prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  COMPACT_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ second prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 13,
+              "text": "second prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  SECOND_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "» context: Compaction can drop the saved thinking of openai/gpt-5, so the next reply may miss some",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 8,
+              "text": "context:",
+              "fg": 255
+            },
+            {
+              "col": 10,
+              "width": 88,
+              "text": " Compaction can drop the saved thinking of openai/gpt-5, so the next reply may miss some",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "  context. Press Esc to cancel.",
+          "runs": [
+            {
+              "col": 2,
+              "width": 29,
+              "text": "context. Press Esc to cancel.",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "✓ Context compacted (0s)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "✓ ",
+              "fg": 252,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 22,
+              "text": "Context compacted (0s)",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in8 · ↓10 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 53,
+              "text": " · gpt-5 · ?/256k · CH? · auto80% · in8 · ↓10 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "183c3f97efa4ff1ea78a3cf87b1498381de217a70edcf6e6c45eef48cf9cda16"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "LIGOgTcnkSrh",
+      "records": 36,
+      "kinds": {
+        "session_created": 1,
+        "set": 9,
+        "input_accepted": 2,
+        "turn_started": 2,
+        "item": 15,
+        "input_delivered": 2,
+        "turn_committed": 2,
+        "closed": 1,
+        "compacted": 1,
+        "snapshot": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/t07-compact-with-context-1-PMFhkd/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/t07-compact-with-context-1-PMFhkd/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/t07-compact-with-context-1-PMFhkd/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/t07-compact-with-context-1-PMFhkd/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/t07-compact-with-context-1-PMFhkd",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "LIGOgTcnkSrh",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T07-compact-with-context/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t07-compact-with-context-1-PMFhkd",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

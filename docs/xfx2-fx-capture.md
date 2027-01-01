@@ -6,6 +6,15 @@ is [xfx2-fx-inventory.md](xfx2-fx-inventory.md).
 
 ## What is frozen
 
+`tests/fx-parity/` is the macOS arm64 reference capture (FX 0.0.21 built at
+`aa4dc93ca90a`). `tests/fx-parity-linux-x86_64/` and
+`tests/fx-parity-linux-aarch64/` are the Linux captures of the same 46 cases,
+recorded with the Linux FX 0.0.21 binaries built from `aa1d57ed` (see
+"Linux" below); each directory is a self-contained reference set with its own
+`manifest.json` (`schema` stays `xfx2.fx-parity/v1`, `host` records
+`platform`/`arch`/`tmux`, `fx.sha256` names that set's Linux binary),
+cases/<id>/tape.fxtape and expected.json.
+
 - `tests/fx-parity/manifest.json` — reference metadata: FX binary path and
   SHA-256, version, build revision, source checkout revision, host and tmux
   versions, terminal environment (`TERM`, `COLORTERM`, `COLORFGBG`), theme,
@@ -108,7 +117,9 @@ cd ~/repos/xfx                 # or this worktree
 twice when `--attempts 2` is given, compares the normalized checkpoint cells
 and final screen (plus workspace effects, exit status and restored modes)
 between attempts, writes `tests/fx-parity/cases/<id>/` and
-`tests/fx-parity/manifest.json`. Intermediate repaint frames are timing
+`tests/fx-parity/manifest.json`. `--reference DIR` (or `--out DIR`) writes
+another reference set, e.g. `tests/fx-parity-linux-x86_64`; it never touches
+the macOS set. Intermediate repaint frames are timing
 dependent, so a case can repeat identical checkpoint cells while its frame
 count and concatenated stdout bytes differ; `manifest.json` `repeat` reports
 `screens_identical`, `stdout_bytes_identical` and `frame_counts` separately.
@@ -131,17 +142,95 @@ files are written through a temp sibling and rename so they are never partial,
 and the process re-raises the signal (the shell sees 130/143); re-running with
 `--record` resumes from the existing manifest and `--only` merges.
 
-**Linux.** This host is macOS arm64, so the frozen tapes came from the macOS
-FX 0.0.21 binary (SHA-256 in the manifest). On Linux, FX needs a Linux FX
-build of the same version; run the same capture driver against it
-(`FX_BIN=/path/to/fx-linux ~/.local/bin/bun dev/parity/capture.ts --record ...`)
-in a Linux checkout/CI job. The driver only uses `tmux`, `bun`, `python3` and
-the FX binary; the case set, gateway, tapes, checkpoints and normalization are
-host-independent. FX's own Linux path for its full regression corpus is
-`bun tests/e2e/real-path-corpus/run.ts` in the FX repository (its README marks
-the runner Linux-only because it reads `/proc`); our driver intentionally does
-not depend on `/proc` so it works on both hosts. Expect the same shells,
-paths and IDs normalized (`<SHELL>`, `<RUN>`, `<SESSION_ID>`, …).
+**Linux.** FX's Linux binaries are cross-compiled from this macOS arm64 host
+with the owned Zig 0.17.1 from a shallow checkout of
+`laputa-systems/fx` at `aa1d57ed` (FX 0.0.21, the manifest's `fx_source`
+revision) under `.work/tmp/fx-linux-build/src`. The flags are FX's release
+target definitions (`scripts/release.xsh`): `-Doptimize=ReleaseSafe` plus the
+CI CPU floor, and each artifact is a static musl ELF with no `PT_INTERP` or
+`PT_DYNAMIC`:
+
+```sh
+git init .work/tmp/fx-linux-build/src
+git -C .work/tmp/fx-linux-build/src fetch --depth=1 file://$HOME/repos/laputa-systems/fx aa1d57ed4964b8cfdc58385926292c485e2e7935
+git -C .work/tmp/fx-linux-build/src checkout FETCH_HEAD
+cd .work/tmp/fx-linux-build/src
+zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl -Dcpu=x86_64_v3+adx+aes+pclmul --prefix ../out/x86_64
+zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-linux-musl -Dcpu=baseline+aes+sha2 --prefix ../out/aarch64
+```
+
+(`dev/parity/linux-capture.sh build` runs this and copies both binaries to
+`.work/tmp/fx-linux-build/out/fx-0.0.21-<arch>-linux-musl`.)
+
+| Target | Binary | Bytes | SHA-256 | `fx --version` |
+| --- | --- | --- | --- | --- |
+| x86_64-linux-musl | `fx-0.0.21-x86_64-linux-musl` | 18,335,480 | `9c05b728d773edac25619c36288a828961543673660f2e43f8b38728e69ea302` | `0.0.21` (`build_revision` `aa1d57ed4964`) |
+| aarch64-linux-musl | `fx-0.0.21-aarch64-linux-musl` | 15,433,136 | `72332137fdf1999db84151af3ddbabefb4311344b048030e12a56565185b8bbb` | `0.0.21` (`build_revision` `aa1d57ed4964`) |
+
+The reference sets and where they were recorded:
+
+- `tests/fx-parity-linux-x86_64/` — threadripper (Alpine 3.25, native
+  x86_64), tmux 3.8a, bun 1.5.0 (linux-x64-musl), python3 3.14. Python's `fxtape.py`
+  is only used for manual replay commands; the driver itself needs `tmux`, `bun` and the FX binary.
+- `tests/fx-parity-linux-aarch64/` — `ctrs` arm64 VM, Ubuntu 26.04
+  container `xfx-linux-capture-arm64` (aarch64), tmux 3.6, bun 1.5.0
+  (linux-aarch64), python3 3.14.
+
+The driver is host-independent: it uses `tmux` (a private `-L` server with
+its socket under `~/.s/xfx-fx-parity`), `bun`, `python3` only for replay
+commands, and the FX binary; it never reads `/proc`. The case set, gateway,
+tapes, checkpoints and normalization are the same as on macOS (FX picks
+`/bin/zsh` when present and `/bin/bash` otherwise, normalized to `<SHELL>`;
+disposable run paths and session ids are substituted per run). On Linux the
+driver also chmods the disposable `~/.fx` to 0700 (FX requires its profile
+folder private, `SessionPathUnsafe` otherwise for `-c` cases) and skips
+AppleDouble `._*` sidecars in a fixture's `continue/` folder, so fixtures
+extracted from a macOS archive behave like a native checkout. On Linux run
+the same capture and check against the Linux binary and a separate reference
+set, leaving the frozen macOS `tests/fx-parity/` untouched:
+
+```sh
+FX_BIN=/path/to/fx-0.0.21-x86_64-linux-musl FX_SOURCE=/path/to/fx-checkout \
+  bun dev/parity/capture.ts --record --attempts 2 --reference tests/fx-parity-linux-x86_64
+FX_BIN=/path/to/fx-0.0.21-x86_64-linux-musl \
+  bun dev/parity/capture.ts --check --reference tests/fx-parity-linux-x86_64
+```
+
+`--reference DIR` is an alias of `--out DIR`; `--manifest DIR` is accepted too.
+`capture.ts --check` verifies that the FX binary's SHA-256 equals the selected
+manifest's `fx.sha256` (exit 2 otherwise), and `compare.ts` checks the same
+before comparing. `dev/parity/linux-capture.sh x86_64|aarch64 record|check|self-test|compare`
+wraps the threadripper ssh and ctrs container invocations with the recorded
+paths (`~/repos/xfx/.work/tmp/linux-capture/{tree,fx/fx,fx-source,xsh/xsh}` on
+threadripper; `/opt/{fx/fx,xsh/xsh,fx-source,xfx/tree}` in the container) and
+the pinned XSH release runtime (`12ec751eb`, static musl) used for the XFX
+compare driver on Linux. FX's own Linux path for its full regression corpus
+is `bun tests/e2e/real-path-corpus/run.ts` in the FX repository (its README
+marks the runner Linux-only because it reads `/proc`); our driver intentionally
+does not depend on `/proc`.
+
+**Linux results.** On both hosts `capture.ts --check` passes twice (46 cases,
+105 checkpoints, 0 failed) and `compare.ts --self-test` detects both negative
+controls. Compared with the macOS capture field by field (checkpoints, final
+screens, terminal state, effects, session record counts/kinds), both Linux
+sets are identical for 45 of 46 cases. Only `F07-status-panel`'s `status`
+checkpoint differs:
+
+- `/status` Auth is `AI_GATEWAY_API_KEY` on the Linux builds and `credential`
+  on the macOS frozen binary (FX commit `fe45ed5d1` "fix(auth): name the
+  gateway key when a request is rejected" is between the macOS build
+  `aa4dc93ca90a` and the Linux build `aa1d57ed4964`), and the Build row names
+  that revision (`aa1d57ed4964` vs `aa4dc93ca90a`).
+- On threadripper the longer run path (`/home/josh/repos/xfx/.work/tmp/linux-capture/tree/...`)
+  moves the wrapped Workspace row boundary so the capture's `<RUNS>/`
+  substitution (the run root's parent path) no longer matches that row; the
+  aarch64 container's shorter `/opt/xfx/tree/...` path wraps like macOS and
+  normalizes to `<RUNS>/` / `<RUN_LEAF>/workspace`. Recorded normalization gap,
+  not changed (the macOS frozen expectations depend on the current rules).
+
+Linux `expected.json` is the reference for Linux XFX runs: `compare.ts
+--reference tests/fx-parity-linux-<arch>` uses those cells and that set's
+`fx.sha256`.
 
 ## Comparing XFX against a frozen tape
 

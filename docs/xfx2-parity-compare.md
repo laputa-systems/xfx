@@ -10,12 +10,20 @@ mismatch:
 ```sh
 dev/parity/compare.sh                       # = bun dev/parity/compare.ts --check
 bun dev/parity/compare.ts --check --only G01-boot-idle-80x24,S04-approval-shell-ask
+bun dev/parity/compare.ts --check --reference tests/fx-parity-linux-x86_64 --fx /path/to/fx-linux
 bun dev/parity/compare.ts --list
 bun dev/parity/compare.ts --self-test       # both negative controls detected
 bun dev/parity/compare.ts --negate-cell     # cell mutation detected only
 bun dev/parity/compare.ts --negate-permission
 bun dev/parity/compare.ts --splits-only     # input-chunking subset only
 ```
+
+The reference directory defaults to `tests/fx-parity` (the macOS arm64
+capture). `--reference DIR` (also spelled `--manifest DIR` or `--out DIR`)
+selects another reference set, e.g. `tests/fx-parity-linux-x86_64` or
+`tests/fx-parity-linux-aarch64`; `compare.sh` passes its arguments through to
+`compare.ts`. The FX binary (`--fx` or `FX_BIN`, default `~/.local/bin/fx`)
+must have the SHA-256 recorded in the selected manifest's `fx.sha256`.
 
 The JSON report defaults to `.work/tmp/xfx-compare/report.json` (`--report
 PATH`), the disposable runs/tapes stay under `.work/tmp/xfx-compare/runs/` so
@@ -64,6 +72,44 @@ reference (`fx replay --cells` must be the same terminal engine).
   and `manifest.json`, checks side effects, runs the negative controls and the
   input-chunking subset, writes the report and prints the human summary.
 - `dev/parity/compare.sh` — the single unattended command wrapper.
+
+## Linux references
+
+The macOS arm64 capture in `tests/fx-parity/` stays the default. The same 46
+cases are also frozen for both Linux architectures, recorded on Linux with
+FX 0.0.21 cross-compiled from `aa1d57ed` (see
+[xfx2-fx-capture.md](xfx2-fx-capture.md) "Linux"):
+
+| Reference set | Host | FX binary SHA-256 |
+| --- | --- | --- |
+| `tests/fx-parity-linux-x86_64/` | threadripper (Alpine 3.25, x86_64, tmux 3.8a) | `9c05b728…` (`fx-0.0.21-x86_64-linux-musl`) |
+| `tests/fx-parity-linux-aarch64/` | ctrs arm64 Ubuntu 26.04 container, tmux 3.6 | `72332137…` (`fx-0.0.21-aarch64-linux-musl`) |
+
+Each set is a full `xfx2.fx-parity/v1` manifest (`host.platform` `linux`,
+`host.arch` `x64`/`arm64`, that set's `fx.sha256`) with its own tapes and
+expected cells. `--reference DIR` selects one and the FX binary SHA check is
+against the selected manifest. The launch pairing, normalizations, negative
+controls, split checks and report schema are unchanged; `--self-test` replays
+the selected set's frozen tapes through the selected Linux FX binary. On
+Linux the XFX driver uses the pinned XSH release runtime (static musl
+`12ec751eb`). On threadripper or in the ctrs container,
+`dev/parity/linux-capture.sh x86_64|aarch64 check|self-test|compare` runs the
+harness with the recorded paths; `compare.sh --reference
+tests/fx-parity-linux-x86_64` works there too.
+
+Verified on Linux: `capture.ts --check` twice per architecture (46 cases, 105
+checkpoints, 0 failed); `compare.ts --self-test` detects both negative
+controls with each Linux manifest and binary; representative compare on
+x86_64 (G01, M05, S02, S04, T11) = 4 DIFF + 1 MISSING and on aarch64 (G01,
+S04) = 2 DIFF, with the same first diffs as the macOS inventory at `57bbb85`.
+The Linux cells equal the macOS capture for 45 of 46 cases; only
+`F07-status-panel`'s `status` checkpoint differs (the `/status` Auth label and
+Build revision come from the newer FX build, and on threadripper the longer
+run path shifts the wrapped Workspace row past the capture's `<RUNS>/`
+substitution; see [xfx2-fx-capture.md](xfx2-fx-capture.md) "Linux results").
+For XFX comparison on Linux the Linux `expected.json` is the reference; a
+long run path can leave the `/status` Workspace row unnormalized on both
+sides in the same way, which is the recorded normalization gap.
 
 ## Launch-mode pairing (docs/roadmap.md)
 
@@ -419,4 +465,15 @@ Replay one failing checkpoint by hand with the report's commands, e.g.:
 ```sh
 python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
 ~/.local/bin/fx replay .work/tmp/cut.fxtape --cells
+```
+
+The report's replay commands name the FX binary the run used (`--fx` or
+`FX_BIN`, default `~/.local/bin/fx`), so a Linux run prints the Linux binary.
+On Linux the same commands run through `dev/parity/linux-capture.sh`:
+
+```sh
+dev/parity/linux-capture.sh x86_64 check
+dev/parity/linux-capture.sh x86_64 self-test
+dev/parity/linux-capture.sh x86_64 compare --only G01-boot-idle-80x24,S04-approval-shell-ask
+dev/parity/linux-capture.sh aarch64 check
 ```

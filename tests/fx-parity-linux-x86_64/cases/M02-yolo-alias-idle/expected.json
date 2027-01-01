@@ -1,0 +1,373 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "M02-yolo-alias-idle",
+  "row": "M",
+  "title": "--yolo is an alias for --full-access",
+  "tape_sha256": "9b7d2bdab3b88fd88c6c6cfb0ab04f06621752a099a3ff5fdb8e758b8dd9ad24",
+  "checkpoints": [
+    {
+      "name": "idle",
+      "frame": 8,
+      "cells": {
+        "cols": 100,
+        "rows": 24,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · ?/256k · auto80%            Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "1bf66aa78403409e65a6190eb091cebd080dd421b6d65439cfbfea9a0227ac84"
+    }
+  ],
+  "final": {
+    "frame_count": 8,
+    "cells": {
+      "cols": 100,
+      "rows": 24,
+      "cursor": {
+        "row": 2,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · ?/256k · auto80%            Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 27,
+              "text": " · gpt-5 · ?/256k · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 50,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "1bf66aa78403409e65a6190eb091cebd080dd421b6d65439cfbfea9a0227ac84"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/m02-yolo-alias-idle-1-lCkNCn/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/m02-yolo-alias-idle-1-lCkNCn/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/m02-yolo-alias-idle-1-lCkNCn/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/m02-yolo-alias-idle-1-lCkNCn/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/m02-yolo-alias-idle-1-lCkNCn",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/M02-yolo-alias-idle/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "m02-yolo-alias-idle-1-lCkNCn",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

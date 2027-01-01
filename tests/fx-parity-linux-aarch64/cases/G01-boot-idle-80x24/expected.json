@@ -1,0 +1,361 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "G01-boot-idle-80x24",
+  "row": "G",
+  "title": "bare fx boots idle at 80x24: welcome, composer, auto statusline",
+  "tape_sha256": "caf832e99dc5993695d07e7076b891c577266b98ff2986e5a707934ac3fbd62c",
+  "checkpoints": [
+    {
+      "name": "idle",
+      "frame": 8,
+      "cells": {
+        "cols": 80,
+        "rows": 24,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "91a81e01e83a624d1e92387298a17b34f34c7ae1c54f879375c3f2f84eb646cb"
+    }
+  ],
+  "final": {
+    "frame_count": 8,
+    "cells": {
+      "cols": 80,
+      "rows": 24,
+      "cursor": {
+        "row": 2,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · auto80%",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 27,
+              "text": " · gpt-5 · ?/256k · auto80%",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "91a81e01e83a624d1e92387298a17b34f34c7ae1c54f879375c3f2f84eb646cb"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [],
+  "substitutions": [
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/g01-boot-idle-80x24-1-RiACtB/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/g01-boot-idle-80x24-1-RiACtB/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/g01-boot-idle-80x24-1-RiACtB/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/g01-boot-idle-80x24-1-RiACtB/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/g01-boot-idle-80x24-1-RiACtB",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G01-boot-idle-80x24/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "g01-boot-idle-80x24-1-RiACtB",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

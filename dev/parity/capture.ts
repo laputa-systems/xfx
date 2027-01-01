@@ -6,9 +6,11 @@
 //
 // `--record` runs each case in a disposable HOME/FX_HOME/workspace against a
 // loopback fake gateway, records FX with FX_RECORD/FX_RECORD_INPUT, freezes
-// tape.fxtape + expected.json under tests/fx-parity/cases/<id>/ and writes
-// tests/fx-parity/manifest.json. `--check` replays the frozen tapes through
-// `fx replay --cells` and compares every checkpoint with expected.json.
+// tape.fxtape + expected.json under <out>/cases/<id>/ and writes
+// <out>/manifest.json (default tests/fx-parity, the macOS arm64 capture;
+// --reference/--out selects a Linux set such as tests/fx-parity-linux-x86_64).
+// `--check` replays the frozen tapes through `fx replay --cells` and compares
+// every checkpoint with expected.json.
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -37,14 +39,16 @@ const USAGE = `usage: bun dev/parity/capture.ts <command> [options]
 Record, freeze and verify the FX 0.0.21 reference capture for XFX-2.
 
 Commands:
-  --record                 run every case (or --only) against FX, write tests/fx-parity/cases/<id>/{tape.fxtape,expected.json} and tests/fx-parity/manifest.json
+  --record                 run every case (or --only) against FX, write <out>/cases/<id>/{tape.fxtape,expected.json} and <out>/manifest.json
   --check                  replay the frozen tapes through \`fx replay --cells\` and compare every checkpoint with expected.json
   --list                   print every case id, exercise row, size and title
 
 Options:
   --only ID,ID             run only the named case ids
   --attempts N             record each case N times and compare normalized screens and stdout bytes (default 2)
-  --out DIR                frozen output directory (default tests/fx-parity)
+  --out DIR                frozen output directory (default tests/fx-parity, the macOS arm64 capture)
+  --reference DIR          alias of --out; name the Linux capture, e.g. tests/fx-parity-linux-x86_64
+  --manifest DIR           alias of --out
   --scratch DIR            disposable run directory (default .work/tmp/fx-parity)
   --fx PATH                FX binary to capture and replay with (default ~/.local/bin/fx, or FX_BIN)
   -h, --help               print this help
@@ -600,8 +604,16 @@ function check(args: { only?: string[]; out: string; scratch: string; bin: strin
     return 2;
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    fx: { path: string; sha256: string; version: string };
     cases: Array<{ id: string; row: string; tape: string; expected: string; tape_sha256: string; checkpoints: Array<{ name: string }> }>;
   };
+  const binSha = existsSync(args.bin) ? sha256(readFileSync(args.bin)) : "";
+  if (binSha !== manifest.fx.sha256) {
+    console.error(
+      `capture: FX binary ${args.bin} sha256 ${binSha} does not match the manifest's reference ${manifest.fx.sha256}; replaying the frozen tapes with another FX build would not use the capture's terminal engine`,
+    );
+    return 2;
+  }
   const selected = args.only ? manifest.cases.filter((entry) => args.only!.includes(entry.id)) : manifest.cases;
   let failures = 0;
   let checkpointCount = 0;
@@ -646,7 +658,7 @@ function check(args: { only?: string[]; out: string; scratch: string; bin: strin
   return failures === 0 ? 0 : 1;
 }
 
-const VALUE_FLAGS = new Set(["--only", "--attempts", "--out", "--scratch", "--fx"]);
+const VALUE_FLAGS = new Set(["--only", "--attempts", "--out", "--reference", "--manifest", "--scratch", "--fx"]);
 const COMMAND_FLAGS = new Set(["--record", "--check", "--list", "-h", "--help"]);
 
 function usageError(message: string): number {
@@ -678,7 +690,7 @@ async function main(): Promise<number> {
   const problem = validateArgs(argv);
   if (problem !== undefined) return usageError(problem);
   const only = argValue("--only")?.split(",").filter(Boolean);
-  const out = resolve(argValue("--out") ?? DEFAULT_OUT);
+  const out = resolve(argValue("--out") ?? argValue("--reference") ?? argValue("--manifest") ?? DEFAULT_OUT);
   const scratch = resolve(argValue("--scratch") ?? DEFAULT_SCRATCH);
   const bin = resolve(argValue("--fx") ?? process.env.FX_BIN ?? FX_BIN_DEFAULT);
   if (process.argv.includes("--list")) {

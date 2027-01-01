@@ -1,0 +1,1224 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "G04-help-menu",
+  "row": "G",
+  "title": "/help opens the Commands 37 overlay with category tabs",
+  "tape_sha256": "a9eee350f477a3549438ff09559f95c59ce1f0d3aab2d670ccfbc2fffc2cddd5",
+  "checkpoints": [
+    {
+      "name": "help-all",
+      "frame": 14,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Commands 37  [All]  General  Session  Account  Model  Appearance  Security  Workspace  Media  …",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Commands 37",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 7,
+                "text": "General",
+                "fg": 245
+              },
+              {
+                "col": 29,
+                "width": 7,
+                "text": "Session",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 7,
+                "text": "Account",
+                "fg": 245
+              },
+              {
+                "col": 47,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 54,
+                "width": 10,
+                "text": "Appearance",
+                "fg": 245
+              },
+              {
+                "col": 66,
+                "width": 8,
+                "text": "Security",
+                "fg": 245
+              },
+              {
+                "col": 76,
+                "width": 9,
+                "text": "Workspace",
+                "fg": 245
+              },
+              {
+                "col": 87,
+                "width": 5,
+                "text": "Media",
+                "fg": 245
+              },
+              {
+                "col": 94,
+                "width": 1,
+                "text": "…",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  /help           show available slash commands",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/help",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 18,
+                "width": 29,
+                "text": "show available slash commands",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  /clear          start a fresh conversation while keeping managed processes",
+            "runs": [
+              {
+                "col": 2,
+                "width": 6,
+                "text": "/clear",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 58,
+                "text": "start a fresh conversation while keeping managed processes",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /status         show runtime configuration and the session ID",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/status",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 45,
+                "text": "show runtime configuration and the session ID",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /version        show the fx version",
+            "runs": [
+              {
+                "col": 2,
+                "width": 8,
+                "text": "/version",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 19,
+                "text": "show the fx version",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /quit           exit the interactive shell",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/quit",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 26,
+                "text": "exit the interactive shell",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /new            start a fresh session",
+            "runs": [
+              {
+                "col": 2,
+                "width": 4,
+                "text": "/new",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 21,
+                "text": "start a fresh session",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /reset          reset the current session context",
+            "runs": [
+              {
+                "col": 2,
+                "width": 6,
+                "text": "/reset",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 33,
+                "text": "reset the current session context",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /resume         resume a saved session",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/resume",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 22,
+                "text": "resume a saved session",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /launch         start another fx instance on this host",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/launch",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 38,
+                "text": "start another fx instance on this host",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /close          close the fx instance on screen",
+            "runs": [
+              {
+                "col": 2,
+                "width": 6,
+                "text": "/close",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 31,
+                "text": "close the fx instance on screen",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /agents         list the open agents and switch to one",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/agents",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 38,
+                "text": "list the open agents and switch to one",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /rename         rename the session, or name it again from recent messages",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/rename",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 57,
+                "text": "rename the session, or name it again from recent messages",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /fork           fork the session as it is, or before a prompt",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/fork",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 45,
+                "text": "fork the session as it is, or before a prompt",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /undo           undo the latest tracked file operation",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/undo",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 38,
+                "text": "undo the latest tracked file operation",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /copy           copy the latest reply or a named target from recent replies",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/copy",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 59,
+                "text": "copy the latest reply or a named target from recent replies",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /compact        summarize context into a fresh window",
+            "runs": [
+              {
+                "col": 2,
+                "width": 8,
+                "text": "/compact",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 37,
+                "text": "summarize context into a fresh window",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /provider       choose the model provider and how it signs in",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "/provider",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 45,
+                "text": "choose the model provider and how it signs in",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /stats          show terminal rendering counters",
+            "runs": [
+              {
+                "col": 2,
+                "width": 6,
+                "text": "/stats",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 32,
+                "text": "show terminal rendering counters",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     enter open     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 57,
+                "text": "↑↓ navigate     tab category     enter open     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "2f85ee9cc4a8943d2561c27175d69683ff1df6447705a1e8f342b6fd5904764c"
+    },
+    {
+      "name": "help-next-category",
+      "frame": 16,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Commands 5  All  [General]  Session  Account  Model  Appearance  Security  Workspace  Media  …",
+            "runs": [
+              {
+                "col": 0,
+                "width": 10,
+                "text": "Commands 5",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 12,
+                "width": 3,
+                "text": "All",
+                "fg": 245
+              },
+              {
+                "col": 17,
+                "width": 9,
+                "text": "[General]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 28,
+                "width": 7,
+                "text": "Session",
+                "fg": 245
+              },
+              {
+                "col": 37,
+                "width": 7,
+                "text": "Account",
+                "fg": 245
+              },
+              {
+                "col": 46,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 10,
+                "text": "Appearance",
+                "fg": 245
+              },
+              {
+                "col": 65,
+                "width": 8,
+                "text": "Security",
+                "fg": 245
+              },
+              {
+                "col": 75,
+                "width": 9,
+                "text": "Workspace",
+                "fg": 245
+              },
+              {
+                "col": 86,
+                "width": 5,
+                "text": "Media",
+                "fg": 245
+              },
+              {
+                "col": 93,
+                "width": 1,
+                "text": "…",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  /help       show available slash commands",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/help",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 14,
+                "width": 29,
+                "text": "show available slash commands",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  /clear      start a fresh conversation while keeping managed processes",
+            "runs": [
+              {
+                "col": 2,
+                "width": 6,
+                "text": "/clear",
+                "fg": 245
+              },
+              {
+                "col": 14,
+                "width": 58,
+                "text": "start a fresh conversation while keeping managed processes",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /status     show runtime configuration and the session ID",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "/status",
+                "fg": 245
+              },
+              {
+                "col": 14,
+                "width": 45,
+                "text": "show runtime configuration and the session ID",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /version    show the fx version",
+            "runs": [
+              {
+                "col": 2,
+                "width": 8,
+                "text": "/version",
+                "fg": 245
+              },
+              {
+                "col": 14,
+                "width": 19,
+                "text": "show the fx version",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  /quit       exit the interactive shell",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "/quit",
+                "fg": 245
+              },
+              {
+                "col": 14,
+                "width": 26,
+                "text": "exit the interactive shell",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     enter open     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 57,
+                "text": "↑↓ navigate     tab category     enter open     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "4618441f04585a73752647740c0a2e39cf9ff18720e36c9f9776e947dafc8775"
+    },
+    {
+      "name": "closed",
+      "frame": 18,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "433e4007123704f58924f89e96d15f819471263bdaf3c96b560a288b089da455"
+    }
+  ],
+  "final": {
+    "frame_count": 18,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 2,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · auto80%",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 27,
+              "text": " · gpt-5 · ?/256k · auto80%",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "433e4007123704f58924f89e96d15f819471263bdaf3c96b560a288b089da455"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/g04-help-menu-1-dNkbpM/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/g04-help-menu-1-dNkbpM/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/g04-help-menu-1-dNkbpM/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/g04-help-menu-1-dNkbpM/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/g04-help-menu-1-dNkbpM",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G04-help-menu/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "g04-help-menu-1-dNkbpM",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

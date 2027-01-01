@@ -78,7 +78,9 @@ Commands:
 Options:
   --only ID,ID            run only the named case ids
   --wait-ms N             wait timeout for XFX text/state waits (default 4000)
-  --out DIR               frozen reference directory (default tests/fx-parity)
+  --out DIR               frozen reference directory (default tests/fx-parity, the macOS arm64 capture)
+  --reference DIR         alias of --out; name the Linux capture, e.g. tests/fx-parity-linux-x86_64
+  --manifest DIR          alias of --out
   --scratch DIR           disposable run/scratch directory (default .work/tmp/xfx-compare)
   --report PATH           JSON report path (default <scratch>/report.json)
   --fx PATH               FX binary for \`fx replay --cells\` (default ~/.local/bin/fx, or FX_BIN)
@@ -335,6 +337,7 @@ type ManifestCase = {
 type Manifest = {
   schema: string;
   fx: { path: string; sha256: string; version: string; build_revision?: string | null };
+  host?: { platform: string; arch: string; tmux: string };
   cases: ManifestCase[];
 };
 
@@ -665,20 +668,20 @@ function screenRegion(diff: CellDiff, rows: number): string {
   return "screen";
 }
 
-function replayCommands(id: string, scratch: string, fxTape: string, xfxTape: string | null, fxFrame: number | null, xfxFrame: number | null) {
+function replayCommands(id: string, fxBin: string, scratch: string, fxTape: string, xfxTape: string | null, fxFrame: number | null, xfxFrame: number | null) {
   const python = `python3 dev/parity/fxtape.py slice`;
   const fxCut = join(scratch, "cuts", `${id}-fx-${fxFrame ?? "final"}.fxtape`);
   const fxReplay =
     fxFrame === null
-      ? `~/.local/bin/fx replay ${fxTape} --cells`
-      : `${python} ${fxTape} ${fxFrame} -o ${fxCut} && ~/.local/bin/fx replay ${fxCut} --cells`;
+      ? `${fxBin} replay ${fxTape} --cells`
+      : `${python} ${fxTape} ${fxFrame} -o ${fxCut} && ${fxBin} replay ${fxCut} --cells`;
   const xfxReplay =
     xfxTape === null
       ? null
       : xfxFrame === null
-        ? `~/.local/bin/fx replay ${xfxTape} --cells`
-        : `${python} ${xfxTape} ${xfxFrame} -o ${join(scratch, "cuts", `${id}-xfx-${xfxFrame}.fxtape`)} && ~/.local/bin/fx replay ${join(scratch, "cuts", `${id}-xfx-${xfxFrame}.fxtape`)} --cells`;
-  return { fx_replay: fxReplay, xfx_replay: xfxReplay, xfx_full_replay: xfxTape === null ? null : `~/.local/bin/fx replay ${xfxTape} --cells` };
+        ? `${fxBin} replay ${xfxTape} --cells`
+        : `${python} ${xfxTape} ${xfxFrame} -o ${join(scratch, "cuts", `${id}-xfx-${xfxFrame}.fxtape`)} && ${fxBin} replay ${join(scratch, "cuts", `${id}-xfx-${xfxFrame}.fxtape`)} --cells`;
+  return { fx_replay: fxReplay, xfx_replay: xfxReplay, xfx_full_replay: xfxTape === null ? null : `${fxBin} replay ${xfxTape} --cells` };
 }
 
 function makePreSession(
@@ -718,6 +721,7 @@ function makePreSession(
 type RunOptions = {
   runtime: XfxRuntime;
   fxBin: string;
+  out: string;
   scratch: string;
   only?: string[];
   waitMs: number;
@@ -729,7 +733,7 @@ type RunOptions = {
 async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestCase, opts: RunOptions): Promise<CaseResult> {
   const started = Date.now();
   const pairing = pairingOf(def);
-  const fxTape = resolve(OUT_DEFAULT, manifestCase.tape);
+  const fxTape = resolve(opts.out, manifestCase.tape);
   const area = areaOf(def.id);
   const base: CaseResult = {
     id: def.id,
@@ -754,7 +758,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
       checkpoint_frame: expected.checkpoints[0]?.frame ?? null,
       xfx_checkpoint_frame: null,
       xfx_replay: null,
-      fx_replay: replayCommands(def.id, opts.scratch, fxTape, null, expected.checkpoints[0]?.frame ?? null, null).fx_replay,
+      fx_replay: replayCommands(def.id, opts.fxBin, opts.scratch, fxTape, null, expected.checkpoints[0]?.frame ?? null, null).fx_replay,
       xfx_full_replay: null,
     },
     screen_text: null,
@@ -960,6 +964,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
     }
     const commands = replayCommands(
       def.id,
+      opts.fxBin,
       opts.scratch,
       fxTape,
       base.replay.xfx_tape,
@@ -1210,7 +1215,7 @@ type Report = {
   finished_at: string;
   fx: { bin: string; sha256: string; version: string; matches_manifest: boolean };
   xfx: { xsh: string; main: string; modules: string };
-  reference: { out: string; manifest_sha256: string; cases: number; checkpoints: number };
+  reference: { out: string; manifest_sha256: string; host: Record<string, unknown> | null; cases: number; checkpoints: number };
   pairing: { rule: string; cases: Record<string, { fx_args: string[]; xfx_args: string[]; mode: string; rule: string }> };
   normalizations: Array<{ what: string; rule: string; side: "both" | "xfx" }>;
   terminal_engine: { engine: string; fx_bin: string; fx_sha256: string; fx_tapes_replayed: number; xfx_tapes_replayed: number };
@@ -1388,7 +1393,7 @@ const NORMALIZATION_DOC: Report["normalizations"] = [
   { side: "both", what: "styled run columns", rule: "a run whose text changed length gets its width and later run columns adjusted (capture rule)" },
 ];
 
-const VALUE_FLAGS = new Set(["--only", "--wait-ms", "--out", "--scratch", "--report", "--fx"]);
+const VALUE_FLAGS = new Set(["--only", "--wait-ms", "--out", "--reference", "--manifest", "--scratch", "--report", "--fx"]);
 const COMMAND_FLAGS = new Set(["--check", "--list", "--self-test", "--negate-cell", "--negate-permission", "--no-splits", "--splits-only", "-h", "--help"]);
 
 function argValue(name: string): string | undefined {
@@ -1427,7 +1432,7 @@ async function main(): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const out = resolve(argValue("--out") ?? OUT_DEFAULT);
+  const out = resolve(argValue("--out") ?? argValue("--reference") ?? argValue("--manifest") ?? OUT_DEFAULT);
   const scratchArg = resolve(argValue("--scratch") ?? SCRATCH_DEFAULT);
   mkdirSync(scratchArg, { recursive: true });
   const scratch = realpathSync(scratchArg);
@@ -1527,7 +1532,7 @@ async function main(): Promise<number> {
         session.close();
       }
       try {
-        const split = await runSplitCase(def, { runtime, fxBin, scratch, only, waitMs }, whole);
+        const split = await runSplitCase(def, { runtime, fxBin, out, scratch, only, waitMs }, whole);
         console.log(`${split.equal ? "ok  " : "FAIL"} ${split.case}: ${split.detail}`);
         for (const [name, entry] of Object.entries(split.checkpoints)) {
           if (!entry.equal) console.log(`  ${name}: ${JSON.stringify(entry.diff)}`);
@@ -1564,7 +1569,7 @@ async function main(): Promise<number> {
     }
     const expected = JSON.parse(readFileSync(join(out, manifestCase.expected), "utf8")) as Expected;
     const collect = SPLIT_CASES.includes(def.id) ? new Map<string, Cells>() : undefined;
-    const result = await runCase(def, expected, manifestCase, { runtime, fxBin, scratch, only, waitMs, collect });
+    const result = await runCase(def, expected, manifestCase, { runtime, fxBin, out, scratch, only, waitMs, collect });
     if (collect !== undefined) wholeScreens.set(def.id, collect);
     results.push(result);
     console.log(`${result.status.padEnd(7)} ${def.id} (${result.duration_ms} ms)`);
@@ -1577,7 +1582,7 @@ async function main(): Promise<number> {
       if (def === undefined || manifestCase === undefined) continue;
       const expected = JSON.parse(readFileSync(join(out, manifestCase.expected), "utf8")) as Expected;
       try {
-        splits.push(await runSplitCase(def, { runtime, fxBin, scratch, only, waitMs }, wholeScreens.get(id) ?? new Map()));
+        splits.push(await runSplitCase(def, { runtime, fxBin, out, scratch, only, waitMs }, wholeScreens.get(id) ?? new Map()));
       } catch (error) {
         splits.push({
           case: id,
@@ -1604,6 +1609,7 @@ async function main(): Promise<number> {
     reference: {
       out,
       manifest_sha256: sha256(manifestBytes),
+      host: manifest.host ?? null,
       cases: manifest.cases.length,
       checkpoints: manifest.cases.reduce((sum, entry) => sum + entry.checkpoints.length, 0),
     },

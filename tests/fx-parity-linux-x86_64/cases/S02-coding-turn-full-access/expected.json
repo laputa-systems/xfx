@@ -1,0 +1,616 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S02-coding-turn-full-access",
+  "row": "S",
+  "title": "a real coding turn in full access: write_file, edit_file, shell and final reply",
+  "tape_sha256": "436b28e53422432c51980187c1cf120191b77f9f04a00c6535ee450ceeb34184",
+  "checkpoints": [
+    {
+      "name": "final",
+      "frame": 21,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 14,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ update note.txt and check it",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 28,
+                "text": "update note.txt and check it",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  I will edit note.txt and check it.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Edited a file, ran a command ✓",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 30,
+                "text": "Edited a file, ran a command ✓",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "├ Edited note.txt +4/-1 · 2 changes",
+            "runs": [
+              {
+                "col": 0,
+                "width": 9,
+                "text": "├ Edited ",
+                "fg": 245
+              },
+              {
+                "col": 9,
+                "width": 8,
+                "text": "note.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/note.txt"
+              },
+              {
+                "col": 17,
+                "width": 18,
+                "text": " +4/-1 · 2 changes",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "└ Ran wc, cat",
+            "runs": [
+              {
+                "col": 0,
+                "width": 6,
+                "text": "└ Ran ",
+                "fg": 245
+              },
+              {
+                "col": 6,
+                "width": 2,
+                "text": "wc",
+                "fg": 252
+              },
+              {
+                "col": 8,
+                "width": 2,
+                "text": ", ",
+                "fg": 245
+              },
+              {
+                "col": 10,
+                "width": 3,
+                "text": "cat",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  CODING_TURN_DONE",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 52,
+                "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 37,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "3a78757638f0fd72a3efec62877b6fb18ce073d76674b793e7abcb7742992777"
+    }
+  ],
+  "final": {
+    "frame_count": 21,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 14,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ update note.txt and check it",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 28,
+              "text": "update note.txt and check it",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  I will edit note.txt and check it.",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Edited a file, ran a command ✓",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 30,
+              "text": "Edited a file, ran a command ✓",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "├ Edited note.txt +4/-1 · 2 changes",
+          "runs": [
+            {
+              "col": 0,
+              "width": 9,
+              "text": "├ Edited ",
+              "fg": 245
+            },
+            {
+              "col": 9,
+              "width": 8,
+              "text": "note.txt",
+              "fg": 245,
+              "link": "file://<WORKSPACE>/note.txt"
+            },
+            {
+              "col": 17,
+              "width": 18,
+              "text": " +4/-1 · 2 changes",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "└ Ran wc, cat",
+          "runs": [
+            {
+              "col": 0,
+              "width": 6,
+              "text": "└ Ran ",
+              "fg": 245
+            },
+            {
+              "col": 6,
+              "width": 2,
+              "text": "wc",
+              "fg": 252
+            },
+            {
+              "col": 8,
+              "width": 2,
+              "text": ", ",
+              "fg": 245
+            },
+            {
+              "col": 10,
+              "width": 3,
+              "text": "cat",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  CODING_TURN_DONE",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 52,
+              "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 37,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 50,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "3a78757638f0fd72a3efec62877b6fb18ce073d76674b793e7abcb7742992777"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {
+    "note.txt": {
+      "sha256": "d619277e67912dfccfe1910eb510d915f3c8a1ede049aa8e1515d9e23103e734",
+      "content": "hello\nfx world\nsecond line\n"
+    }
+  },
+  "sessions": [
+    {
+      "id": "A12zBLQcKFJn",
+      "records": 46,
+      "kinds": {
+        "session_created": 1,
+        "set": 10,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 31,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/s02-coding-turn-full-access-1-DNedJc/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/s02-coding-turn-full-access-1-DNedJc/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/s02-coding-turn-full-access-1-DNedJc/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/s02-coding-turn-full-access-1-DNedJc/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/s02-coding-turn-full-access-1-DNedJc",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "A12zBLQcKFJn",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S02-coding-turn-full-access/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s02-coding-turn-full-access-1-DNedJc",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

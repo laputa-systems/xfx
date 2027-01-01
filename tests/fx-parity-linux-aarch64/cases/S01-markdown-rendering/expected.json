@@ -1,0 +1,783 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S01-markdown-rendering",
+  "row": "S",
+  "title": "a streamed Markdown reply: heading, inline styles, links, lists, quote and code fence",
+  "tape_sha256": "de3a5568fd73c46ba0951569674c6e53d3f38398c65b45c169efa89288ce4dfe",
+  "checkpoints": [
+    {
+      "name": "rendered",
+      "frame": 19,
+      "cells": {
+        "cols": 100,
+        "rows": 40,
+        "cursor": {
+          "row": 26,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ show markdown",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "show markdown",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Heading one",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Heading one",
+                "bold": true,
+                "underline": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Some bold and italic and inline and link.",
+            "runs": [
+              {
+                "col": 7,
+                "width": 4,
+                "text": "bold",
+                "bold": true
+              },
+              {
+                "col": 16,
+                "width": 6,
+                "text": "italic",
+                "italic": true
+              },
+              {
+                "col": 27,
+                "width": 6,
+                "text": "inline",
+                "fg": 255
+              },
+              {
+                "col": 38,
+                "width": 4,
+                "text": "link",
+                "fg": 75,
+                "underline": true,
+                "link": "https://example.com"
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  • bullet a",
+            "runs": [
+              {
+                "col": 2,
+                "width": 2,
+                "text": "• ",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "  • bullet b with a long line that wraps at some point because it is long enough to exceed the",
+            "runs": [
+              {
+                "col": 2,
+                "width": 2,
+                "text": "• ",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "    eighty column width",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "    1. first",
+            "runs": [
+              {
+                "col": 4,
+                "width": 2,
+                "text": "1.",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "    2. second",
+            "runs": [
+              {
+                "col": 4,
+                "width": 2,
+                "text": "2.",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  │ quoted text",
+            "runs": [
+              {
+                "col": 2,
+                "width": 2,
+                "text": "│ ",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ─ zig ───────────",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "─ zig ───────────",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "  const x = 1;",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "const",
+                "fg": 252
+              },
+              {
+                "col": 12,
+                "width": 1,
+                "text": "1",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "  fn main() void {}",
+            "runs": [
+              {
+                "col": 2,
+                "width": 2,
+                "text": "fn",
+                "fg": 252
+              },
+              {
+                "col": 12,
+                "width": 4,
+                "text": "void",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "  ─────────────────",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "─────────────────",
+                "faint": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Done.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 56,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "deb56c2291cf08b6eba3ad11b0bf853748f3d98cbc8cab66403c2f75d8674b02"
+    }
+  ],
+  "final": {
+    "frame_count": 19,
+    "cells": {
+      "cols": 100,
+      "rows": 40,
+      "cursor": {
+        "row": 26,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ show markdown",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 13,
+              "text": "show markdown",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Heading one",
+          "runs": [
+            {
+              "col": 2,
+              "width": 11,
+              "text": "Heading one",
+              "bold": true,
+              "underline": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Some bold and italic and inline and link.",
+          "runs": [
+            {
+              "col": 7,
+              "width": 4,
+              "text": "bold",
+              "bold": true
+            },
+            {
+              "col": 16,
+              "width": 6,
+              "text": "italic",
+              "italic": true
+            },
+            {
+              "col": 27,
+              "width": 6,
+              "text": "inline",
+              "fg": 255
+            },
+            {
+              "col": 38,
+              "width": 4,
+              "text": "link",
+              "fg": 75,
+              "underline": true,
+              "link": "https://example.com"
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  • bullet a",
+          "runs": [
+            {
+              "col": 2,
+              "width": 2,
+              "text": "• ",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "  • bullet b with a long line that wraps at some point because it is long enough to exceed the",
+          "runs": [
+            {
+              "col": 2,
+              "width": 2,
+              "text": "• ",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "    eighty column width",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "    1. first",
+          "runs": [
+            {
+              "col": 4,
+              "width": 2,
+              "text": "1.",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "    2. second",
+          "runs": [
+            {
+              "col": 4,
+              "width": 2,
+              "text": "2.",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  │ quoted text",
+          "runs": [
+            {
+              "col": 2,
+              "width": 2,
+              "text": "│ ",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  ─ zig ───────────",
+          "runs": [
+            {
+              "col": 2,
+              "width": 17,
+              "text": "─ zig ───────────",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "  const x = 1;",
+          "runs": [
+            {
+              "col": 2,
+              "width": 5,
+              "text": "const",
+              "fg": 252
+            },
+            {
+              "col": 12,
+              "width": 1,
+              "text": "1",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "  fn main() void {}",
+          "runs": [
+            {
+              "col": 2,
+              "width": 2,
+              "text": "fn",
+              "fg": 252
+            },
+            {
+              "col": 12,
+              "width": 4,
+              "text": "void",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "  ─────────────────",
+          "runs": [
+            {
+              "col": 2,
+              "width": 17,
+              "text": "─────────────────",
+              "faint": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Done.",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 56,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "deb56c2291cf08b6eba3ad11b0bf853748f3d98cbc8cab66403c2f75d8674b02"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "TQihW1quI5vS",
+      "records": 21,
+      "kinds": {
+        "session_created": 1,
+        "set": 7,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 9,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/s01-markdown-rendering-1-bf4Zku/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/s01-markdown-rendering-1-bf4Zku/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/s01-markdown-rendering-1-bf4Zku/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/s01-markdown-rendering-1-bf4Zku/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/s01-markdown-rendering-1-bf4Zku",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "TQihW1quI5vS",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S01-markdown-rendering/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s01-markdown-rendering-1-bf4Zku",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

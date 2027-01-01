@@ -1,0 +1,573 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S03-tool-error-and-shell-output",
+  "row": "S",
+  "title": "a failing shell command and a missing-file read show their result rows",
+  "tape_sha256": "0f5137854b4352680c5071075c6506719f60c125e4faaac79ecc5430e32fd609",
+  "checkpoints": [
+    {
+      "name": "final",
+      "frame": 20,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 12,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ run a failing command and read a missing file",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 45,
+                "text": "run a failing command and read a missing file",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Ran a command ✗",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Ran a command ✗",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "├ Exited 3 printf · out-lineerr-line",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "├ Exited 3 ",
+                "fg": 245
+              },
+              {
+                "col": 11,
+                "width": 6,
+                "text": "printf",
+                "fg": 252
+              },
+              {
+                "col": 17,
+                "width": 19,
+                "text": " · out-lineerr-line",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 57,
+                "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ERRORS_SHOWN",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑12 ↓15)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 14,
+                "text": "  0s (↑12 ↓15)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 37,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "e6ed06299206cc603c208ffb02eb6e6b262adee7e14d7f0c9b76b244447863d9"
+    }
+  ],
+  "final": {
+    "frame_count": 20,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 12,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ run a failing command and read a missing file",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 45,
+              "text": "run a failing command and read a missing file",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Ran a command ✗",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 15,
+              "text": "Ran a command ✗",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "├ Exited 3 printf · out-lineerr-line",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "├ Exited 3 ",
+              "fg": 245
+            },
+            {
+              "col": 11,
+              "width": 6,
+              "text": "printf",
+              "fg": 252
+            },
+            {
+              "col": 17,
+              "width": 19,
+              "text": " · out-lineerr-line",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 57,
+              "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  ERRORS_SHOWN",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑12 ↓15)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 14,
+              "text": "  0s (↑12 ↓15)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 37,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 50,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "e6ed06299206cc603c208ffb02eb6e6b262adee7e14d7f0c9b76b244447863d9"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "gPPtgUNUWHlJ",
+      "records": 35,
+      "kinds": {
+        "session_created": 1,
+        "set": 9,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 21,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/s03-tool-error-and-shell-output-1-dhEcOp/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/s03-tool-error-and-shell-output-1-dhEcOp/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/s03-tool-error-and-shell-output-1-dhEcOp/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/s03-tool-error-and-shell-output-1-dhEcOp/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/s03-tool-error-and-shell-output-1-dhEcOp",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "gPPtgUNUWHlJ",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S03-tool-error-and-shell-output/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s03-tool-error-and-shell-output-1-dhEcOp",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

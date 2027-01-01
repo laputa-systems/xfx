@@ -6,7 +6,7 @@
 // records the new size.
 import { execFileSync, spawnSync } from "node:child_process";
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { FAKE_MODEL, startGateway, type Gateway } from "./gateway";
@@ -122,6 +122,9 @@ export function makeRun(rootBase: string, caseId: string, attempt: number): Run 
     trace: join(root, "trace.log"),
   };
   mkdirSync(run.fxHome, { recursive: true });
+  // FX requires its profile folder private (0700); `~/.fx` must not inherit
+  // the umask's 0755 or v1 `-c` remember reads fail with SessionPathUnsafe.
+  chmodSync(run.fxHome, 0o700);
   mkdirSync(run.workspace, { recursive: true });
   mkdirSync(run.tmp, { recursive: true });
   writeFileSync(run.stderr, "");
