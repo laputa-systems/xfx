@@ -31,8 +31,9 @@ proc request_of(payload: Map[Any]) -> Result[client.Request, Error] {
   Ok(client.Request(headers:, body: body_text))
 }
 
-## Send one serialized provider submission and return its recorded reply.
-export proc run_submit(effect: step.Effect, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[step.Finding, Error] {
+## Send one serialized provider submission and return its recorded reply. progress (a file) receives
+## streamed text deltas and retry/rejection records; retries counts transient retries after the first try.
+export proc run_submit(effect: step.Effect, cancel: Path?, deadline: Int?, global_cancel: Path?, progress: Path? = null, retries: Int = 0) -> Result[step.Finding, Error] {
   fail "unexpected submit operation" unless effect.operation == "provider.submit"
   let payload = effect.payload
   let outbound = request_of(payload)?
@@ -45,19 +46,19 @@ export proc run_submit(effect: step.Effect, cancel: Path?, deadline: Int?, globa
   let is_gateway = gateway_value.require(Bool) ?? false
   let retry_value = retryable_value.require(Bool) ?? false
   let is_responses = responses_value.require(Bool) ?? false
-  let reply = execute_request(url, timeout_ms, model, is_gateway, is_responses, outbound, retry_value, cancel, deadline, global_cancel)?
+  let reply = execute_request(url, timeout_ms, model, is_gateway, is_responses, outbound, retry_value, cancel, deadline, global_cancel, progress, retries)?
   Ok(.Applied(step.reply_record(reply)))
 }
 
-proc execute_request(url: Str, timeout_ms: Int, model: Str, gateway: Bool, responses: Bool, outbound: client.Request, retryable: Bool, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[wire.Reply, Error] {
+proc execute_request(url: Str, timeout_ms: Int, model: Str, gateway: Bool, responses: Bool, outbound: client.Request, retryable: Bool, cancel: Path?, deadline: Int?, global_cancel: Path?, progress: Path? = null, retries: Int = 0) -> Result[wire.Reply, Error] {
   if cancel == null and deadline == null and global_cancel == null {
-    return client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, null, null, null)
+    return client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, null, null, null, progress, retries)
   }
   var outcome: Result[wire.Reply, Error] = Ok(wire.Reply(text: "", calls: [], inputs: 0, outputs: 0, accounted: false, limited: false))
   let work = [0, 1].to_queue()
   for result in work |> par-map(jobs: 2) { |index|
     if index == 0 {
-      client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, cancel, deadline, global_cancel)
+      client.exchange_request(url, time.millis(timeout_ms), model, gateway, outbound, retryable, responses, cancel, deadline, global_cancel, progress, retries)
     } else {
       await_cancel(cancel, deadline, global_cancel)
     }

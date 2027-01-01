@@ -4,17 +4,24 @@ use tui
 use permission.mode as pmode
 use tui.commands
 use tui.input
+use tui.markdown
 use tui.overlay
+use tui.panels
 use tui.screen
+use tui.story
 use tui.style
 
 # FX's default auto-compaction threshold percent shown in the statusline.
 const AUTO_COMPACT_PERCENT = 80
 const VERSION_LABEL = "𝒇x"
 const FULL_ACCESS_NOTE = "Full access enabled: fx permission checks disabled"
+const INTERRUPT_NOTE = "esc again to interrupt"
+const CANCELLED_NOTE = "What can fx do differently?"
+const REJECTED_HINT = "⚠ The provider rejected this request · press Esc"
 
-## What the statusline shows besides the screen: permission mode, model, context window and theme.
-export type Chrome = {mode: pmode.Mode, model: Str, context_window: Int?, effort: Str?, theme: Str = "fx"}
+## What the statusline shows besides the screen: permission mode, model, context window,
+## theme and workspace.
+export type Chrome = {mode: pmode.Mode, model: Str, context_window: Int?, effort: Str?, theme: Str = "fx", workspace: Str = ""}
 
 ## One painted frame: rows from the top of the screen plus the composer cursor (0-based).
 export type Frame = {rows: List[List[style.Span]], cursor_row: Int, cursor_col: Int, cursor_visible: Bool}
@@ -75,25 +82,6 @@ export pure welcome() -> List[List[style.Span]] {
   welcome_coloured(commands.default_palette())
 }
 
-# Inline Markdown spans: paired **text** renders bold, an unclosed ** stays literal.
-pure inline_spans(text: Str, base: style.Style) -> style.Row {
-  let pieces = text.split("**")
-  if pieces.len() == 1 { return style.span(text, base) }
-  let pairs = (pieces.len() - 1) / 2
-  var row = style.empty_row()
-  for index in range(pieces.len()) {
-    let piece = pieces[index]
-    if index > pairs * 2 {
-      row = style.append(row, "**" + piece, base)
-    } else if index % 2 == 1 {
-      row = style.append(row, piece, style.bolded(base))
-    } else {
-      row = style.append(row, piece, base)
-    }
-  }
-  row
-}
-
 # Prompt rows: the ┃ rail in the theme's user-card marker colour, one space, then the prompt text in bold.
 pure prompt_rows(text: Str, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
   let limit = input_width(width)
@@ -102,20 +90,6 @@ pure prompt_rows(text: Str, width: Int, palette: commands.Palette) -> List[List[
     for wrapped in style.wrap(line, limit, style.strong()) {
       var row = style.span("┃", palette.marker)
       row = style.append(row, " ", style.plain())
-      row = style.extend(row, wrapped)
-      rows += [row]
-    }
-  }
-  rows
-}
-
-# Reply rows: a two-space gutter and inline Markdown wrapped at the terminal width.
-pure reply_rows(text: Str, width: Int) -> List[List[style.Span]] {
-  let limit = input_width(width)
-  var rows: List[List[style.Span]] = []
-  for line in text.split("\n") {
-    for wrapped in style.wrap_spans(inline_spans(line, style.plain()), limit) {
-      var row = style.span("  ", style.plain())
       row = style.extend(row, wrapped)
       rows += [row]
     }
@@ -137,13 +111,37 @@ pure gutter_rows(text: Str, width: Int, tint: style.Style) -> List[List[style.Sp
   rows
 }
 
-# The turn summary row `  0s (↑2 ↓5)` in the statusline colour.
-pure summary_row(seconds: Int, inputs: Int, outputs: Int, palette: commands.Palette) -> style.Row {
-  let text = f"  {duration_label(seconds)} (↑{token_count(inputs)} ↓{token_count(outputs)})"
+# The turn summary row `  0s (↑2 ↓5)`, led by the turn recap when it has one.
+pure summary_row(seconds: Int, inputs: Int, outputs: Int, recap: Str, palette: commands.Palette) -> style.Row {
+  let text = f"  {recap}{duration_label(seconds)} (↑{token_count(inputs)} ↓{token_count(outputs)})"
   style.span(text, palette.statusline)
 }
 
-# Tool call rows until the FX tool projection replaces them.
+# The `▪ Cancelled · <text>` row: a warning marker, the label in the hint colour and a plain tail.
+pure cancel_row(text: Str, palette: commands.Palette) -> style.Row {
+  var row = style.span("▪", palette.warning)
+  row = style.append(row, " ", style.plain())
+  row = style.append(row, "Cancelled", palette.hint)
+  row = style.append(row, " · " + text, style.plain()) unless text.is_empty()
+  row
+}
+
+# A provider rejection body row `! {body}`.
+pure rejected_row(body: Str, palette: commands.Palette) -> style.Row {
+  var row = style.span("! ", style.bolded(palette.accent))
+  style.append(row, body, palette.notice_text)
+}
+
+# A resolved question: `  1) <title>` and the muted answer under it.
+pure question_resolution_rows(title: Str, answer: Str, palette: commands.Palette) -> List[List[style.Span]] {
+  var rows: List[List[style.Span]] = [style.span("  " + title, style.plain())]
+  if !answer.is_empty() {
+    rows += [style.span("     " + answer, palette.statusline)]
+  }
+  rows
+}
+
+# Tool call rows for restored history entries.
 pure tool_start_row(name: Str, summary: Str, palette: commands.Palette) -> style.Row {
   var row = style.span("  ● ", palette.hint)
   row = style.append(row, name, palette.accent)
@@ -226,15 +224,6 @@ pure system_rows(label: Str, text: Str, width: Int, palette: commands.Palette) -
   rows
 }
 
-# The `▪ Cancelled · <text>` row: a warning marker, the label in the hint colour and a plain tail.
-pure cancel_row(text: Str, palette: commands.Palette) -> style.Row {
-  var row = style.span("▪", palette.warning)
-  row = style.append(row, " ", style.plain())
-  row = style.append(row, "Cancelled", palette.hint)
-  row = style.append(row, " · " + text, style.plain()) unless text.is_empty()
-  row
-}
-
 # A `✗ Failed` / `✓ Context compacted (0s)` row: a bold warning glyph and the text.
 pure status_line_row(glyph: Str, text: Str, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
   let chunks = wrap_words(text, if width > 4 { width - 4 } else { 1 }, if width > 4 { width - 4 } else { 1 })
@@ -262,34 +251,69 @@ pure tool_line_row(text: Str, palette: commands.Palette) -> style.Row {
 }
 
 # The rows of one transcript entry at the terminal width.
-pure entry_rows(entry: screen.Entry, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
+pure entry_rows(entry: screen.Entry, width: Int, palette: commands.Palette, workspace: Str) -> List[List[style.Span]] {
   match entry {
     screen.Prompt(text) => prompt_rows(text, width, palette)
-    screen.Reply(text) => reply_rows(text, width)
-    screen.Summary(seconds, inputs, outputs) => [summary_row(seconds, inputs, outputs, palette)]
+    screen.Reply(text) => markdown.rows(text, width, palette)
+    screen.Streaming(text) => markdown.rows(text, width, palette)
+    screen.Summary(seconds, inputs, outputs, recap) => [summary_row(seconds, inputs, outputs, recap, palette)]
     screen.Notice(text) => gutter_rows(text, width, palette.statusline)
     screen.Failure(text) => gutter_rows(text, width, palette.accent)
     screen.ToolStart(name, summary) => [tool_start_row(name, summary, palette)]
     screen.ToolEnd(name, status, text) => [tool_end_row(name, status, text, palette)]
+    screen.ToolGroup(calls) => story.group_rows(calls, width, workspace, palette)
     screen.SystemLine(label, text) => system_rows(label, text, width, palette)
     screen.InfoLine(text) => [style.span(text, palette.dim)]
     screen.CancelLine(text) => [cancel_row(text, palette)]
     screen.FailedLine(text) => status_line_row("✗", text, width, palette)
     screen.SuccessLine(text) => status_line_row("✓", text, width, palette)
     screen.ToolLine(text) => [tool_line_row(text, palette)]
+    screen.CancelledNotice => [cancel_row(CANCELLED_NOTE, palette)]
+    screen.Rejected(body) => [rejected_row(body, palette)]
+    screen.RejectedHint => [style.span(REJECTED_HINT, palette.accent)]
+    screen.Question(title, answer) => question_resolution_rows(title, answer, palette)
   }
+}
+
+# The transient row above the composer: a retry wait when one is pending, else the turn's
+# activity row (`• Generating (0s) (↑3 ↓4)`), whose marker blinks with the elapsed second.
+pure activity_rows(view: screen.Screen, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
+  if let pending_wait = view.waiting {
+    return [style.clipped(style.span("⚠ " + pending_wait, palette.accent), width)]
+  }
+  guard let activity = view.activity else { return [] }
+  let label = if activity.phase == "generating" { "Generating" } else { "Working" }
+  let outputs = view.tokens.outputs_settled + view.tokens.estimate
+  var row = style.empty_row()
+  if activity.blink {
+    row = style.append(row, f"• {label}", palette.accent)
+    row = style.append(row, f" ({activity.seconds}s)", palette.accent)
+  } else {
+    row = style.append(row, " ", style.plain())
+    row = style.append(row, f" {label}", palette.accent)
+    row = style.append(row, f" ({activity.seconds}s)", palette.accent)
+  }
+  row = style.append(row, f" (↑{token_count(view.tokens.inputs)} ↓{token_count(outputs)})", palette.statusline)
+  [style.clipped(row, width)]
 }
 
 ## The transcript rows from the welcome header down: blocks separated by one blank row,
 ## with a trailing blank row after a non-prompt block. A resumed session has no header.
-export pure transcript(view: screen.Screen, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
+export pure transcript(view: screen.Screen, width: Int, palette: commands.Palette, workspace: Str = "") -> List[List[style.Span]] {
   var rows: List[List[style.Span]] = []
   if view.welcome { rows = welcome_coloured(palette) }
   for index in range(view.entries.len()) {
     if index > 0 { rows += [style.empty_row()] }
-    rows += entry_rows(view.entries[index], width, palette)
+    rows += entry_rows(view.entries[index], width, palette, workspace)
   }
-  if !view.entries.is_empty() and !(view.entries[-1] is screen.Prompt(_)) {
+  let show_activity = view.permission == null and view.question == null and (view.waiting != null or view.activity != null)
+  if show_activity {
+    if !rows.is_empty() or !view.entries.is_empty() { rows += [style.empty_row()] }
+    rows += activity_rows(view, width, palette)
+  }
+  let last_is_prompt = !view.entries.is_empty() and view.entries[-1] is screen.Prompt(_)
+  let panel_open = view.permission != null or view.question != null
+  if !view.entries.is_empty() and (!last_is_prompt or panel_open) {
     rows += [style.empty_row()]
   }
   rows
@@ -344,11 +368,12 @@ pure status_left(view: screen.Screen, chrome: Chrome, limit: Int, palette: comma
   } else if let total = chrome.context_window {
     row = metric(row, f"?/{total / 1000}k", dim, limit)
   }
-  if usage.inputs > 0 {
+  let reported = usage.known or usage.inputs > 0
+  if reported {
     row = metric(row, "CH?", dim, limit)
   }
   row = metric(row, f"auto{AUTO_COMPACT_PERCENT}%", dim, limit)
-  if usage.inputs > 0 {
+  if reported {
     row = metric(row, usage_count("in", usage.inputs), dim, limit)
     row = metric(row, usage_count("↓", usage.outputs), dim, limit)
     row = metric(row, "cost?", dim, limit)
@@ -366,7 +391,7 @@ pure fitted_note(note: Str, width: Int) -> Str {
 }
 
 ## The statusline row: either the armed quit cue, the pending permission prompt, or the mode
-## statusline with the full-access danger note or a transient right-aligned status note.
+## statusline with the armed interrupt hint, the full-access danger note or a status note.
 export pure statusline(view: screen.Screen, chrome: Chrome, width: Int, exit_hint: Bool, palette: commands.Palette) -> style.Row {
   if let request = view.permission {
     let prompt = if request.path.is_empty() { f"allow {request.key}? [y/n]" } else { f"allow {request.key} {request.path}? [y/n]" }
@@ -379,7 +404,9 @@ export pure statusline(view: screen.Screen, chrome: Chrome, width: Int, exit_hin
   var right_text = ""
   var right_style = dim
   var keep = false
-  if chrome.mode is pmode.FullAccess and width >= style.cells(FULL_ACCESS_NOTE) {
+  if view.interrupt_armed {
+    right_text = fitted_note(INTERRUPT_NOTE, width)
+  } else if chrome.mode is pmode.FullAccess and width >= style.cells(FULL_ACCESS_NOTE) {
     right_text = FULL_ACCESS_NOTE
     right_style = palette.accent
     keep = true
@@ -456,16 +483,27 @@ pure footer_rows(panel: overlay.Panel?, view: screen.Screen, draft: Str, width: 
   [@composer, style.empty_row(), statusline(view, chrome, width, exit_hint, palette)]
 }
 
-## Compose one frame: transcript at the top, then the footer (composer and statusline,
-## or the open overlay); when the screen overflows the footer stays and the transcript scrolls.
+## Compose one frame: transcript at the top, then the footer — the approval or question panel
+## while a turn waits on the person, else the open overlay, else the composer and statusline.
+## When the screen overflows the footer stays and the transcript scrolls above it.
 export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, height: Int, chrome: Chrome, exit_hint: Bool, activation: overlay.Activation? = null) -> Frame {
   let palette = commands.palette(chrome.theme)
   var panel: overlay.Panel? = null
   if let active = activation {
     panel = overlay.render(active.state, active.ctx, palette, width, height)
   }
-  let rows = transcript(view, width, palette)
-  let footer = footer_rows(panel, view, draft, width, chrome, exit_hint, palette)
+  let rows = transcript(view, width, palette, chrome.workspace)
+  var footer: List[List[style.Span]] = []
+  var panel_open = false
+  if let permission = view.permission {
+    footer = panels.approval_rows(permission, width, palette)
+    panel_open = true
+  } else if let question = view.question {
+    footer = panels.question_rows(question, width, palette)
+    panel_open = true
+  } else {
+    footer = footer_rows(panel, view, draft, width, chrome, exit_hint, palette)
+  }
   let footer_count = footer.len()
   var out: List[List[style.Span]] = []
   var footer_top = rows.len()
@@ -485,6 +523,9 @@ export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, he
   var clipped_rows: List[List[style.Span]] = []
   for row in visible {
     clipped_rows += [style.clipped(row, width)]
+  }
+  if panel_open {
+    return Frame(rows: clipped_rows, cursor_row: footer_top + footer_count - 1, cursor_col: 0, cursor_visible: false)
   }
   let position = input.cursor_at(draft, cursor, input_width(width))
   var cursor_row = footer_top + position.row

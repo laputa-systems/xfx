@@ -11,6 +11,7 @@ use process
 use session.store
 use time
 use unix
+use tui.input as input
 
 type ToolCall = {id: Str, name: Str, arguments: Str}
 
@@ -87,6 +88,7 @@ proc has(text: Str, needle: Str) -> Bool {
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -94,7 +96,9 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -170,7 +174,14 @@ proc system_text(request: Map[Any]) -> Result[Str, Error] {
 }
 
 proc full_access_tools() -> List[Str] {
-  ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
+  ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent", "ask_user_question"]
+}
+
+proc classifier_reply(decision: Str) -> Result[Str, Error] {
+  sse([
+    {id: "chat-classifier", model: "local-model", choices: [{index: 0, delta: {tool_calls: [{index: 0, id: "permission_decision_1", type: "function", function: {name: "permission_decision", arguments: json.encode({risk: "low", decision: decision, rationale: "test fixture"})?}}]}, finish_reason: null}]},
+    {id: "chat-classifier", model: "local-model", choices: [{index: 0, delta: {}, finish_reason: "tool_calls"}]},
+  ])
 }
 
 proc stencil_settings(port: Int) -> Map[Any] {
@@ -211,12 +222,17 @@ proc launch_command(runtime: Path, root: Path, home: Path, modules: Str, tui_arg
 
 proc read_ready(master: Int, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = ""
+  var tail = b""
   var tries = 0
   while !has(text, needle) and tries < attempts {
     tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, needle), f"no {needle} frame after {attempts} polls; text={strip_ansi(text)[-800..]}"
@@ -453,7 +469,7 @@ test tui_defaults_to_full_access_tools_and_no_prompts {
 proc serve_ask_mode(listener: TcpListener) {
   let first = listener.accept(timeout: 90s)?
   let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
-  assert tool_names(request_one)? == ["read_file", "write_file", "shell"]
+  assert tool_names(request_one)? == ["read_file", "write_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let write_call = ToolCall(id: "call-write", name: "write_file", arguments: json.encode({path: "denied.txt", content: "never"})?)
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: json.encode({action: "run", command: "printf denied > denied.txt"})?)
@@ -485,13 +501,13 @@ proc drive_ask_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--ask --provider omlx --model local-model --effort low"), tty: pty.name)?
   var text = read_ready(pty.master, "ask · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("first\r"))?
-  text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
+  text = read_until(pty.master, text, "Permission needed · Choose one", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
   text = read_until(pty.master, text, "in15 · ↓5", 600)?
   assert has(text, "ask one done")
   assert (home / "work/denied.txt").exists()? == false
   let _ = unix.write_fd(pty.master, bytes.from_text("second\r"))?
-  let second_text = read_until(pty.master, "", "allow shell? [y/n]", 600)?
+  let second_text = read_until(pty.master, "", "Permission needed · Choose one", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("y"))?
   text = read_until(pty.master, second_text, "in24 · ↓8", 600)?
   assert has(text, "ask two done")
@@ -527,12 +543,17 @@ test tui_ask_mode_follows_settings_and_prompts {
 proc serve_auto_mode(listener: TcpListener) {
   let first = listener.accept(timeout: 90s)?
   let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
-  assert tool_names(request_one)? == ["read_file", "write_file", "edit_file", "shell"]
+  assert tool_names(request_one)? == ["read_file", "write_file", "edit_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let edit_call = ToolCall(id: "call-edit", name: "edit_file", arguments: json.encode({path: "note.txt", old_string: "secret note", new_string: "auto edited"})?)
   let write_call = ToolCall(id: "call-write", name: "write_file", arguments: json.encode({path: "auto.txt", content: "auto write"})?)
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: json.encode({action: "run", command: "printf auto > auto-run.txt"})?)
   answer(first, tool_sse([read_call, edit_call, write_call, shell_call], 7, 3)?)
+  # Auto mode asks the safety review about the shell call before prompting; a caution holds it.
+  let reviewer = listener.accept(timeout: 90s)?
+  let review_request: Map[Any] = json.decode(read_request(reviewer)?)?.require()?
+  assert tool_names(review_request)? == ["permission_decision"]
+  answer(reviewer, classifier_reply("caution")?)
   let second = listener.accept(timeout: 90s)?
   let after: Map[Any] = json.decode(read_request(second)?)?.require()?
   let results = messages_of(after)?
@@ -552,7 +573,7 @@ proc drive_auto_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--auto --provider omlx --model local-model --effort low"), tty: pty.name)?
   var text = read_ready(pty.master, "auto · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("auto work\r"))?
-  text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
+  text = read_until(pty.master, text, "Permission needed · Choose one", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
   text = read_until(pty.master, text, "in15 · ↓5", 600)?
   assert has(text, "auto done")
@@ -604,7 +625,7 @@ proc serve_permissions_switch(listener: TcpListener) {
   # Turn two after `/permissions ask`: the configured settings tools and rules apply.
   let third = listener.accept(timeout: 90s)?
   let request_two: Map[Any] = json.decode(read_request(third)?)?.require()?
-  assert tool_names(request_two)? == ["read_file", "write_file", "edit_file", "shell"]
+  assert tool_names(request_two)? == ["read_file", "write_file", "edit_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let shell_call = ToolCall(id: "call-two", name: "shell", arguments: json.encode({action: "run", command: "printf two > two.txt"})?)
   answer(third, tool_sse([read_call, shell_call], 4, 2)?)
@@ -642,6 +663,8 @@ proc drive_permissions_switch(home: Path, runtime: Path, root: Path, modules: St
 
   let _ = unix.write_fd(pty.master, bytes.from_text("/permissions\r"))?
   text = read_until(pty.master, text, "Configured rules", 400)?
+  # The panel's last rows may arrive in a later pty read than the first ones.
+  text = read_until(pty.master, text, "Change mode", 400)?
   assert has(text, "  Mode                full access")
   assert has(text, "  Change mode         /permissions ask, auto, full-access, or reset")
 
@@ -650,7 +673,7 @@ proc drive_permissions_switch(home: Path, runtime: Path, root: Path, modules: St
   text = read_until(pty.master, text, "permissions: mode set to ask", 400)?
   text = read_until(pty.master, text, "ask · local-model · 0k/131k 0% · CH? · auto80% · in15 · ↓5 · cost?", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("second\r"))?
-  text = read_until(pty.master, text, "allow shell? [y/n]", 600)?
+  text = read_until(pty.master, text, "Permission needed · Choose one", 600)?
   let _ = unix.write_fd(pty.master, bytes.from_text("n"))?
   text = read_until(pty.master, text, "in24 · ↓8", 600)?
   assert (home / "work/two.txt").exists()? == false

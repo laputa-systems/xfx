@@ -6,6 +6,7 @@ use config.secrets as secrets
 use json
 use provider.wire
 use tools.edit
+use tools.question
 use tools.read
 use tools.shell
 
@@ -133,6 +134,8 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
       tools += [toolbox.schema()]
     } else if name == "subagent" {
       tools += [subagent.schema()]
+    } else if name == "ask_user_question" {
+      tools += [question.schema()]
     }
   }
   for extra in extra_tools { tools += [extra] }
@@ -171,37 +174,79 @@ proc rejection_message(status: Int, detail: Str, headers: List[Header]) -> Str {
 }
 
 ## Send one encoded provider submission with the serialized route and model identity.
-export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, responses: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
+##
+## With progress set, each streamed text delta and each retry or rejection is appended to that file
+## as a JSON line for an interactive projection. With retries above zero, transient server and
+## rate-limit rejections wait the backoff schedule (1s, 2s, 4s, ...) and resend until the budget
+## is spent; cancellation and a steering request end the wait and the request at once.
+export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, responses: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null, progress: Path? = null, retries: Int = 0) -> Result[wire.Reply, Error] {
   if responses {
-    return exchange_responses(url, timeout, model, outbound, cancel, deadline, global_cancel)
+    return exchange_responses(url, timeout, model, outbound, cancel, deadline, global_cancel, progress)
   }
-  for attempt in range(2) {
+  let delays_ms = [1000, 2000, 4000, 8000, 16000, 30000]
+  var retried_429 = false
+  var retry_index = 0
+  loop {
     match wire.watch(cancel, deadline, global_cancel) {
       Ok(_) => ()
       Err(cause) => { return Err(cause) }
     }
     let response = net.open({method: "POST", url: url, headers: outbound.headers, body: bytes.from_text(outbound.body), redirects: 0, timeout: timeout, max_body_bytes: 1048576})?
-    if response.status == 429 and attempt == 0 and retryable {
+    if response.status == 429 and !retried_429 and retryable {
       let delays = [h.value for h in response.headers if h.name.lower() == "retry-after"]
-      continue if delays == ["0"]
+      if delays == ["0"] {
+        retried_429 = true
+        continue
+      }
     }
     if response.status != 200 {
       var detail = ""
       if let Ok(part) = response.read(4096, timeout: 200ms) {
         if let found = part { detail = found.utf8() ?? "" }
       }
+      if retryable and retry_index < retries and retryable_status(response.status) {
+        let at = if retry_index < delays_ms.len() { retry_index } else { delays_ms.len() - 1 }
+        let wait_ms = delays_ms[at]
+        wire.note_progress(progress, {op: "retry", label: retry_label(response.status), seconds: wait_ms / 1000, try: retry_index + 2})
+        retry_wait(wait_ms, cancel, deadline, global_cancel)?
+        retry_index += 1
+        continue
+      }
+      wire.note_progress(progress, {op: "reject", status: response.status, body: detail.trim()})
       fail rejection_message(response.status, detail, response.headers)
     }
     let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
     fail "expected event stream" unless types == ["text/event-stream"]
-    let reply = wire.receive(response, model, gateway, cancel, deadline, global_cancel)?
+    let reply = wire.receive(response, model, gateway, cancel, deadline, global_cancel, progress)?
     fail "unsolicited Gateway tool" if gateway and !reply.calls.is_empty()
     return Ok(reply)
   }
   fail "retry limit"
 }
 
-proc exchange_responses(url: Str, timeout: Duration, model: Str, outbound: Request, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[wire.Reply, Error] {
+proc retry_label(status: Int) -> Str {
+  return "Rate limited" when status == 429
+  "Provider error"
+}
+
+proc retryable_status(status: Int) -> Bool {
+  status == 408 or status == 429 or (status >= 500 and status <= 599)
+}
+
+proc retry_wait(ms: Int, cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[Unit, Error] {
+  let started = time.monotonic() ?? 0
+  loop {
+    match wire.watch(cancel, deadline, global_cancel) {
+      Ok(_) => ()
+      Err(cause) => { return Err(cause) }
+    }
+    let now = time.monotonic() ?? 0
+    return Ok(()) when now - started >= ms * 1000000
+    time.sleep(25ms)
+  }
+}
+
+proc exchange_responses(url: Str, timeout: Duration, model: Str, outbound: Request, cancel: Path?, deadline: Int?, global_cancel: Path?, progress: Path? = null) -> Result[wire.Reply, Error] {
   fail "subscription route requires a loopback broker" unless rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1/responses$".matches(url)
   let auth = broker_authorization()?
   match wire.watch(cancel, deadline, global_cancel) {
@@ -216,10 +261,11 @@ proc exchange_responses(url: Str, timeout: Duration, model: Str, outbound: Reque
       if let part = bytes { detail = part.utf8() ?? "" }
     }
     let code = failure_code(detail)
+    wire.note_progress(progress, {op: "reject", status: response.status, body: detail.trim()})
     fail f"subscription route rejected ({response.status}): {code}" unless code.is_empty()
     fail f"subscription route rejected ({response.status})"
   }
   let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
   fail "expected event stream" unless types == ["text/event-stream"]
-  wire.receive_responses(response, model, cancel, deadline, global_cancel)
+  wire.receive_responses(response, model, cancel, deadline, global_cancel, progress)
 }

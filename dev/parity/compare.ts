@@ -108,19 +108,20 @@ Environment:
 // entry is a text XFX produces today and docs/xfx2-full-access.md or the TUI
 // help names; anything not listed here has no documented XFX equivalent and
 // stays a recorded MISSING feature when its wait times out.
-const WAIT_OVERRIDES: Record<string, Record<string, string>> = {
-  "S04-approval-shell-ask": {
-    // FX's approval panel title; XFX documents its footer prompt
-    // "allow <key>[ <path>]? [y/n]".
-    "Permission needed · Choose one": "allow shell? [y/n]",
-  },
-};
+// --- documented XFX wait/key adaptations -------------------------------------
+//
+// FX expectations whose behaviour XFX documents under different words. Every
+// entry is a text XFX produces today and docs/xfx2-full-access.md or the TUI
+// help names; anything not listed here has no documented XFX equivalent and
+// stays a recorded MISSING feature when its wait times out.
+//
+// No wait or key overrides remain: XFX renders FX's own words and takes FX's
+// own keys for every case (the statusline mode switches, the cancelled row, the
+// approval panel answered by 1-3).
+const WAIT_OVERRIDES: Record<string, Record<string, string>> = {};
 
-// FX keystrokes whose documented XFX equivalent is a different key: the
-// approval panel's choice 1 (allow) is XFX's `y` (allow once).
-const KEY_OVERRIDES: Record<string, Record<string, string>> = {
-  "S04-approval-shell-ask": { "1": "y" },
-};
+// FX keystrokes whose documented XFX equivalent is a different key: none.
+const KEY_OVERRIDES: Record<string, Record<string, string>> = {};
 
 /// Cases whose input steps are replayed under different chunk boundaries to
 /// prove XFX's decoded screens do not depend on how input is split.

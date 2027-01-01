@@ -15,7 +15,7 @@ export error InputError = Invalid(message: Str)
 ## Harness version reported by `--version`, `agentInfo.version` and observation records.
 export const VERSION = "0.0.21"
 ## Every built-in tool name; full-access interactive turns offer all of them.
-export const TOOLS = ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
+export const TOOLS = ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent", "ask_user_question"]
 
 ## Render the effort at the provider boundary.
 export pure effort_name(effort: Effort) -> Str {

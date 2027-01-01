@@ -305,6 +305,7 @@ pure tool_class(config: Config, name: Str) -> Str {
   return "shell" when name == "shell" and name in config.tools
   return "toolbox" when name == "toolbox" and name in config.tools
   return "subagent" when name == "subagent" and name in config.tools
+  return "question" when name == "ask_user_question" and name in config.tools
   return "mcp" when name in mcp_names(config.extra_tools)
   "unknown"
 }
@@ -440,7 +441,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
     }
     let candidate = if kind == "read" or kind == "edit" { read_candidate(parsed.map) } else { null }
     let key = permission_key(kind, call.name)
-    var rule = permission.decide_mode(state.config.permission_mode, state.config.policy, key, candidate)
+    var rule = if kind == "question" { permission.Allow } else { permission.decide_mode(state.config.permission_mode, state.config.policy, key, candidate) }
     if !state.config.interactive and (rule == .Ask or rule == .Stop or rule == .Cancel) { rule = .Deny }
     var choice = ""
     if rule == .Ask {

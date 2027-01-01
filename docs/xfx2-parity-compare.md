@@ -55,8 +55,10 @@ reference (`fx replay --cells` must be the same terminal engine).
   comment keepalives, finish + usage + `[DONE]`). FX's shell tool input
   (`{request:{action,command,...}}`) is translated to XFX's schema
   (`{action, command[, timeout_ms]}`); other tool inputs are identical.
-  `ask_user_question` passes through so XFX records its rejection (XFX has no
-  such tool). `XFX_MODEL = "local-model"`, `prompt_tokens=3`,
+  `ask_user_question` passes through unchanged (XFX now offers the tool). A
+  request whose body names the `permission_decision` safety-review tool is
+  answered with the same `clear` classifier reply the FX capture gateway serves
+  and counted in `classifierCount()`. `XFX_MODEL = "local-model"`, `prompt_tokens=3`,
   `completion_tokens=5` mirror the FX gateway's `inputTokens.total=3` /
   `outputTokens.total=5`.
 - `dev/parity/cases.ts` is reused unchanged: every case, keystroke script,
@@ -140,15 +142,10 @@ prompt). Subagent/MCP surfaces stay unconfigured as in the FX capture.
 An FX expectation whose behaviour XFX documents under different wording is
 mapped only where `docs/xfx2-full-access.md` or the XFX TUI help names the
 equivalent; everything else stays a recorded MISSING when the wait times out.
-
-| Case | FX wait text | XFX wait text |
-| --- | --- | --- |
-| M05 | `Full access enabled: fx permission checks disabled` | `mode set to full access` |
-| M05 | `permissions: mode set to ask` | `mode set to ask` |
-| M05 | `auto ·` | `mode set to auto` |
-| M06 | `full access ·`, `ask ·`, `auto ·` | `full access |`, `ask |`, `auto |` (footer label) |
-| T02, T03 | `Cancelled · What can fx do differently?` | `cancelled |` (footer status label) |
-| S04 | `Permission needed · Choose one` and key `1` | `allow shell? [y/n]` and key `y` (allow once) |
+There are no wait or key overrides today: XFX shows FX's own words and takes
+FX's own keys for the cases that used them before — the statusline mode switches
+(M05, M06), the `▪ Cancelled · What can fx do differently?` row (T02, T03) and
+the `Permission needed · Choose one` approval panel answered by `1`–`3` (S04).
 
 ## Normalizations
 

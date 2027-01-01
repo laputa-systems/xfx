@@ -8,6 +8,7 @@ use process
 use session.store
 use time
 use unix
+use tui.input as input
 
 proc first_prompt() -> Str { "first prompt alpha alpha alpha alpha alpha alpha alpha alpha" }
 proc first_reply() -> Str { "first reply beta beta beta beta beta beta beta beta" }
@@ -88,6 +89,7 @@ proc has(text: Str, needle: Str) -> Bool {
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -95,7 +97,9 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -229,12 +233,17 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   let first_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} 2>{home}/child1.err; echo tui=$? > '{home}/status1.txt'"])
   let _first = unix.spawn_with_tty(first_command, tty: pty_one.name)?
   var text = ""
+  var tail = b""
   var tries = 0
   while text.find("Run /help for commands") == null and tries < 400 {
     tries += 1
     let ready = unix.poll_fd(pty_one.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
@@ -283,12 +292,17 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   let second_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} --resume {session_id} 2>{home}/child2.err; echo tui=$? > '{home}/status2.txt'"])
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
+  var restored_tail = b""
   var restored_tries = 0
   while (restored.find("session resumed: ") == null or restored.find("in43 · ↓10") == null) and restored_tries < 400 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) { restored += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) {
+        let split = input.utf8_split(bytes.concat([restored_tail, chunk]))
+        restored += split.text
+        restored_tail = split.rest
+      }
     }
   }
   assert has(restored, "session resumed: "), f"resumed tui launch made no resume notice; err={(home / "child2.err").read_text() ?? "none"}"

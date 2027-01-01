@@ -289,10 +289,49 @@ export type Gateway = {
   stop(): void;
 };
 
+/// The scripted safety-review reply FX's capture gateway serves
+/// (`permissionDecision`), encoded as an OpenAI chat-completions stream: one
+/// `permission_decision` tool call decided `clear`, a `tool_calls` finish and
+/// `[DONE]`, with no usage chunk, exactly like FX's reply.
+function chatPermissionDecision(model: string): Response {
+  const id = "chat-classifier";
+  const events = [
+    {
+      id,
+      model,
+      choices: [
+        {
+          index: 0,
+          delta: {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "permission_decision_1",
+                type: "function",
+                function: {
+                  name: "permission_decision",
+                  arguments: JSON.stringify({ risk: "low", decision: "clear", rationale: "test fixture" }),
+                },
+              },
+            ],
+          },
+          finish_reason: null,
+        },
+      ],
+    },
+    { id, model, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  ];
+  return new Response(`${events.map((value) => `data: ${JSON.stringify(value)}\n\n`).join("")}data: [DONE]\n\n`, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
 /// A loopback openai-chat-completions fake for the XFX driver: the same
-/// scripted replies served at `/v1/chat/completions`. It never answers the
-/// AI Gateway catalog or the permission classifier; XFX has no classifier, so
-/// `classifierCount()` stays 0 and the comparison surfaces the gap.
+/// scripted replies served at `/v1/chat/completions`. A request whose body
+/// carries the `permission_decision` safety-review tool is answered with the
+/// same `clear` classifier reply FX's capture gateway serves and counted as a
+/// classifier request.
 export function startChatGateway(model = XFX_MODEL): Gateway {
   const replies: Array<() => Response> = [];
   const bodies: string[] = [];
@@ -312,7 +351,7 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
         bodies.push(body);
         if (body.includes('"permission_decision"')) {
           classifiers += 1;
-          return new Response("no classifier", { status: 500 });
+          return chatPermissionDecision(model);
         }
         if (body.includes(TITLE_GENERATION_MARKER)) return chatFinishOnly(model);
         const next = replies.shift();

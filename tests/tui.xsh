@@ -75,7 +75,7 @@ test tui_view_mode_labels_and_notes {
   assert texts(narrow)[4] == "full access · gpt-5 · ?/256k  Full access enabled: fx permission checks disabled"
   var credited = screen.apply(screen.empty(), .Submitted("hello"))
   credited = screen.apply(credited, .Replied("replies settle the turn"))
-  credited = screen.apply(credited, .Settled(screen.EndTurn, 0, 3, 5))
+  credited = screen.apply(credited, .Settled(screen.EndTurn, 0, 3, 5, ""))
   let narrow_used = view.compose(credited, "", 0, 60, 20, chrome(pmode.Auto), false)
   assert texts(narrow_used)[-1] == "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in3 · ↓5 · cost?"
   let narrow_full = view.compose(credited, "", 0, 80, 24, chrome(pmode.FullAccess), false)
@@ -108,7 +108,7 @@ test tui_view_prompt_reply_summary_and_statusline {
   var state = screen.empty()
   state = screen.apply(state, .Submitted("hello"))
   state = screen.apply(state, .Replied("replies settle the turn"))
-  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5))
+  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5, ""))
   let frame = view.compose(state, "", 0, 80, 24, chrome(pmode.Auto), false)
   let rows = texts(frame)
   assert rows[0] == "𝒇x v0.0.21 · Run /help for commands"
@@ -127,7 +127,7 @@ test tui_view_reply_wraps_and_styles_at_narrow_width {
   var state = screen.empty()
   state = screen.apply(state, .Submitted("reflow"))
   state = screen.apply(state, .Replied("A paragraph with **bold** words and a long sentence that wraps at one twenty columns and then again when the terminal narrows to sixty columns."))
-  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5))
+  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5, ""))
   let wide = view.compose(state, "", 0, 120, 32, chrome(pmode.Auto), false)
   let wide_rows = texts(wide)
   assert wide_rows[4] == "  A paragraph with bold words and a long sentence that wraps at one twenty columns and then again when the terminal"
@@ -340,16 +340,52 @@ test tui_screen_folds_prompt_tools_and_usage {
   assert state.entries.is_empty() and !state.busy
   state = screen.apply(state, .Submitted("read note"))
   assert state.busy and state.pending == 2
-  state = screen.apply(state, .ToolStarted("read_file", "note.txt"))
-  state = screen.apply(state, .ToolFinished("read_file", "completed", "ok line\nsecond"))
-  state = screen.apply(state, .Replied("answer\nline two"))
-  state = screen.apply(state, .Settled(screen.EndTurn, 1, 12, 3))
-  assert !state.busy
-  assert state.entries[-2..] == [screen.Reply("answer\nline two"), screen.Summary(1, 2, 3)]
-  assert state.usage == screen.Usage(inputs: 12, outputs: 3, context: 12)
-  state = screen.apply(state, .Settled(screen.Cancelled, 0, 4, 0))
-  assert state.entries[-1] == screen.Notice("cancelled")
-  assert state.usage == screen.Usage(inputs: 16, outputs: 3, context: 16)
+  assert state.usage.known and state.activity != null
+  state = screen.apply(state, .ToolBegan("call-1", "read_file", {path: "note.txt"}))
+  state = screen.apply(state, .ToolEnded("call-1", "completed", "ok line\nsecond"))
+  state = screen.apply(state, .StepDone("answer\nline two", 5))
+  state = screen.apply(state, .Settled(screen.EndTurn, 1, 12, 3, ""))
+  assert !state.busy and state.activity == null
+  assert state.entries[-2..] == [screen.Reply("answer\nline two"), screen.Summary(1, 2, 5, "")]
+  assert state.usage == screen.Usage(inputs: 12, outputs: 3, context: 12, known: true)
+  state = screen.apply(state, .Submitted("again"))
+  state = screen.apply(state, .Settled(screen.Cancelled, 0, 4, 0, ""))
+  assert state.entries[-1] == screen.CancelledNotice
+  assert state.usage == screen.Usage(inputs: 16, outputs: 3, context: 16, known: true)
+}
+
+test tui_screen_streams_partial_text_and_token_progress {
+  var state = screen.empty()
+  state = screen.apply(state, .Submitted("stream it"))
+  state = screen.apply(state, .Delta("First "))
+  state = screen.apply(state, .Delta("**part**"))
+  assert state.entries[-1] == screen.Streaming("First **part**")
+  assert state.stream_open and state.activity != null
+  # prompt "stream it" is 3 tokens; the partial reply estimates 4
+  assert state.tokens == screen.Tokens(inputs: 3, outputs_settled: 0, estimate: 4)
+  state = screen.apply(state, .StepDone("First **part**", 5))
+  assert state.entries[-1] == screen.Reply("First **part**")
+  assert state.tokens == screen.Tokens(inputs: 3, outputs_settled: 5, estimate: 0)
+  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5, ""))
+  assert state.entries[-1] == screen.Summary(0, 3, 5, "")
+}
+
+test tui_screen_steer_banks_the_partial_estimate {
+  var state = screen.empty()
+  state = screen.apply(state, .Submitted("first question"))
+  state = screen.apply(state, .Delta("PARTIAL_STEER"))
+  state = screen.apply(state, .Steer("steer message"))
+  assert state.entries[-2..] == [screen.Reply("PARTIAL_STEER"), screen.Prompt("steer message")]
+  assert state.steer_pending and !state.stream_open
+  state = screen.apply(state, .Delta("ignored until the next request starts"))
+  assert state.entries[-1] == screen.Prompt("steer message")
+  state = screen.apply(state, .StreamStart)
+  state = screen.apply(state, .Delta("AFTER_STEER_PARTIAL"))
+  assert state.entries[-1] == screen.Streaming("AFTER_STEER_PARTIAL")
+  assert state.tokens.outputs_settled == 4
+  state = screen.apply(state, .StepDone("AFTER_STEER_PARTIAL", 5))
+  state = screen.apply(state, .Settled(screen.EndTurn, 0, 3, 5, ""))
+  assert state.entries[-1] == screen.Summary(0, 4, 9, "")
 }
 
 test tui_screen_tracks_permission_note_and_scroll {

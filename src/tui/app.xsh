@@ -18,6 +18,7 @@ use tui.input
 use tui.overlay
 use tui.screen
 use tui.sessions
+use tui.story
 use tui.term
 use tui.title as tui_title
 use tui.view
@@ -25,6 +26,8 @@ use turn.runtime
 use unix
 
 const POLL_MS = 25
+# FX's armed-interrupt window (`gesture_state.escape_interrupt_window_ms`).
+const INTERRUPT_WINDOW_NS = 1000000000
 
 type EventBatch = {events: List[Map[Any]], seen: Int}
 type CompactionWork = {session: Str, workspace: Str, instructions: Str}
@@ -58,6 +61,11 @@ enum Done {
 proc field_text(fields: Map[Any], key: Str) -> Str {
   let value = fields.get(key) ?? null
   if let Ok(text) = value.require(Str) { text } else { "" }
+}
+
+proc field_int(fields: Map[Any], key: Str) -> Int {
+  let value = fields.get(key) ?? null
+  if let Ok(found) = value.require(Int) { found } else { 0 }
 }
 
 proc clip_text(text: Str, limit: Int) -> Str {
@@ -119,16 +127,23 @@ proc history_entries(messages: List[Any]) -> List[screen.Entry] {
   entries
 }
 
+# Fold one turn-contract event written by the turn runtime.
 proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
   let kind = field_text(event, "kind")
-  if kind == "message" {
-    return screen.apply(current, .Replied(field_text(event, "text")))
+  if kind == "step" {
+    return screen.apply(current, .StepDone(field_text(event, "text"), field_int(event, "outputs")))
   }
   if kind == "tool_start" {
-    return screen.apply(current, .ToolStarted(field_text(event, "name"), tool_summary(event.get("arguments") ?? null)))
+    let name = field_text(event, "name")
+    if name == "ask_user_question" { return current }
+    var arguments: Map[Any] = {}
+    if let Ok(found) = (event.get("arguments") ?? null).require(Map[Any]) { arguments = found }
+    return screen.apply(current, .ToolBegan(field_text(event, "call_id"), name, arguments))
   }
   if kind == "tool_end" {
-    return screen.apply(current, .ToolFinished(field_text(event, "name"), field_text(event, "status"), clip_text(field_text(event, "text"), 120)))
+    let name = field_text(event, "name")
+    if name == "ask_user_question" { return current }
+    return screen.apply(current, .ToolEnded(field_text(event, "call_id"), field_text(event, "status"), clip_text(field_text(event, "text"), 400)))
   }
   if kind == "compacted" {
     let raw = event.get("count") ?? null
@@ -137,6 +152,34 @@ proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
     return screen.apply(current, .ShowNotice(message))
   }
   current
+}
+
+# Fold one provider progress record written by the stream decoder, retry schedule or rejection path.
+proc fold_progress(current: screen.Screen, event: Map[Any]) -> screen.Screen {
+  let op = field_text(event, "op")
+  if op == "start" {
+    return screen.apply(current, .StreamStart)
+  }
+  if op == "delta" {
+    return screen.apply(current, .Delta(field_text(event, "text")))
+  }
+  if op == "retry" {
+    let seconds = field_int(event, "seconds")
+    let attempt = field_int(event, "try")
+    return screen.apply(current, .RetryRow(f"{field_text(event, "label")} · retrying in {seconds}s (try {attempt})"))
+  }
+  if op == "reject" {
+    return screen.apply(current, .RejectedBody(field_text(event, "body")))
+  }
+  current
+}
+
+# Fold one record of the turn's event stream: provider progress carries `op`, turn events `kind`.
+proc fold_record(current: screen.Screen, event: Map[Any]) -> screen.Screen {
+  if "op" in event {
+    return fold_progress(current, event)
+  }
+  fold(current, event)
 }
 
 proc stop_of(stop: runtime.Stop) -> screen.Stop {
@@ -150,11 +193,16 @@ proc stop_of(stop: runtime.Stop) -> screen.Stop {
   }
 }
 
+# Read complete JSON lines appended after `seen`; a partially written final line stays for later.
 proc new_events(path: Path, seen: Int) -> EventBatch {
   let raw = if let Ok(text) = path.read_text() { text } else { "" }
+  var lines = raw.split("\n")
+  if !raw.ends_with("\n") and !lines.is_empty() {
+    lines = lines[0..lines.len() - 1]
+  }
   var count = 0
   let events = collect {
-    for line in raw.split("\n") {
+    for line in lines {
       continue when line.is_empty()
       count += 1
       continue when count <= seen
@@ -175,6 +223,8 @@ proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, syste
   if mode == .FullAccess {
     rules = permission.Scope(true, [])
     tools = identity.TOOLS
+  } else if "ask_user_question" not in tools {
+    tools = [@tools, "ask_user_question"]
   }
   Ok(identity.Ask(
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
@@ -212,13 +262,13 @@ proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
 
-proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str = "fx") -> view.Chrome {
+proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, workspace: Str) -> view.Chrome {
   var effort = null
   if cfg.effort_levels {
     let name = identity.effort_name(cfg.effort)
     if name != "low" { effort = name }
   }
-  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:, theme:)
+  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:, theme:, workspace:)
 }
 
 # The /status Auth row: the auth kind the profile's route uses.
@@ -363,6 +413,63 @@ proc answer_permission(turn_dir: Path, id: Str, allow: Bool) {
   Ok(())
 }
 
+# Cancel the running turn through every marker the turn runtime watches: the app-level cancel
+# (hooks.cancelled and the permission wait) and the turn directory's cancel/signal markers (the
+# provider stream watch).
+proc request_cancel(control: Path, active_dir: Path?, session_id: Str) {
+  let _ = (control / "cancel").write_atomic("")
+  if let dir = active_dir {
+    let _ = (dir / f"cancel-{session_id}").write_atomic("")
+    let _ = (dir / "signal").write_atomic("")
+  }
+  Ok(())
+}
+
+proc index_of_digit(value: Str) -> Int? {
+  for index in range(9) {
+    return index when value == f"{index + 1}"
+  }
+  null
+}
+
+proc approval_of(fields: Map[Any]) -> screen.Permission {
+  var raw_command = ""
+  if let Ok(raw) = (fields.get("raw_input") ?? null).require(Map[Any]) {
+    raw_command = field_text(raw, "command")
+  }
+  let direct = field_text(fields, "command")
+  let command = if !raw_command.is_empty() { raw_command } else { direct }
+  let shell = if (p"/bin/zsh".exists() ?? true) { "/bin/zsh" } else { "/bin/bash" }
+  screen.Permission(
+    id: field_text(fields, "id"),
+    key: field_text(fields, "key"),
+    path: field_text(fields, "path"),
+    command:,
+    tool_name: field_text(fields, "tool_name"),
+    shell:,
+    selected: 0,
+  )
+}
+
+proc question_of(fields: Map[Any]) -> screen.QuestionState {
+  var options: List[screen.QuestionOption] = []
+  if let Ok(items) = (fields.get("options") ?? null).require(List[Any]) {
+    for item in items {
+      if let Ok(entry) = item.require(Map[Any]) {
+        options += [screen.QuestionOption(label: field_text(entry, "label"), description: field_text(entry, "description"))]
+      }
+    }
+  }
+  screen.QuestionState(id: field_text(fields, "id"), title: field_text(fields, "title"), options:, selected: 0, call_id: field_text(fields, "call_id"))
+}
+
+proc answer_question(turn_dir: Path, id: Str, index: Int) {
+  let row: Map[Any] = {id: id, index: index, text: ""}
+  (turn_dir / "answer.json").write_atomic(json.encode(row)?)
+  let _ = (turn_dir / "question.json").remove()
+  Ok(())
+}
+
 
 # The prompts of the visible transcript for the /fork menu.
 proc screen_prompts(entries: List[screen.Entry]) -> List[Str] {
@@ -435,7 +542,7 @@ proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.En
           }
         }
         if turn.status == "completed" {
-          out += [screen.Summary(0, screen.prompt_tokens(prompt), turn.outputs)]
+          out += [screen.Summary(0, screen.prompt_tokens(prompt), turn.outputs, "")]
         } else if turn.status == "cancelled" {
           out += [screen.CancelLine("What can fx do differently?")]
         } else {
@@ -570,18 +677,21 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var active = false
   var stop_signal = null
   var pending_prompt = null
-  var queued_prompt = null
   var pending_compact = null
   var event_file = control / "unused.jsonl"
   var event_seen = 0
   var turn_seq = 0
-  var active_dir = null
+  var active_dir: Path? = null
   var editor_signals = []
   var polling = true
   var exit_armed = false
   var turn_started = 0
+  var blink_anchor: Int? = null
+  var wait_started: Int? = null
+  var wait_total = 0
+  var interrupt_at: Int? = null
   let user_home = fp"{e"HOME"?}"
-  paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
+  paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -592,13 +702,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
-      paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
+      paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
     state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
+    paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
   }
 
   let initial: List[Work] = [Poll(input.empty_pending())]
@@ -617,37 +727,37 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         if eof {
           running = false
-          if active { let _ = (control / "cancel").write_atomic("") }
+          if active { request_cancel(control, active_dir, session_id) }
         }
       }
       Turned(outcome) => {
         let batch = new_events(event_file, event_seen)
         event_seen = batch.seen
-        for event in batch.events { state = fold(state, event) }
+        for event in batch.events { state = fold_record(state, event) }
         let now = time.monotonic() ?? turn_started
-        let seconds = if now > turn_started { (now - turn_started) / 1000000000 } else { 0 }
-        state = screen.apply(state, .Settled(stop_of(outcome.stop), seconds, outcome.inputs, outcome.outputs))
+        let active_time = now - turn_started - wait_total
+        let seconds = if active_time > 0 { active_time / 1000000000 } else { 0 }
+        let recap_text = story.recap(state.turn_calls)
+        state = screen.apply(state, .Settled(stop_of(outcome.stop), seconds, outcome.inputs, outcome.outputs, recap_text))
         panel_ctx = {...panel_ctx, turns: panel_ctx.turns + 1, session_saved: true}
         active = false
         active_dir = null
+        interrupt_at = null
         let _ = (control / "cancel").remove()
         if !title_attempted and panel_ctx.turns == 1 and session_title.is_empty() and tui_title.eligible(first_prompt) {
           title_attempted = true
           queue.push(Title(TitleWork(session: session_id, workspace:, prompt: first_prompt)))
-        }
-        if queued_prompt != null {
-          pending_prompt = queued_prompt
-          queued_prompt = null
         }
         dirty = true
       }
       TurnFailed(message) => {
         let batch = new_events(event_file, event_seen)
         event_seen = batch.seen
-        for event in batch.events { state = fold(state, event) }
+        for event in batch.events { state = fold_record(state, event) }
         state = screen.apply(state, .Errored(message))
         active = false
         active_dir = null
+        interrupt_at = null
         let _ = (control / "cancel").remove()
         dirty = true
       }
@@ -658,10 +768,6 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
-        if queued_prompt != null {
-          pending_prompt = queued_prompt
-          queued_prompt = null
-        }
         dirty = true
       }
       CompactFailed(message) => {
@@ -684,6 +790,22 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       TitleSkipped => {}
     }
 
+    # Fold streamed progress and turn events while a turn runs, so partial assistant text,
+    # tool rows and retry waits paint as they arrive.
+    if active {
+      let batch = new_events(event_file, event_seen)
+      event_seen = batch.seen
+      for event in batch.events {
+        # The activity marker's blink clock starts at the first streamed text, so the first
+        # animation edge comes after the partial reply paints.
+        if blink_anchor == null and field_text(event, "op") == "delta" {
+          blink_anchor = time.monotonic() ?? turn_started
+        }
+        state = fold_record(state, event)
+        dirty = true
+      }
+    }
+
     let waited = if editor_signals.is_empty() { pending_signals() } else {
       let queued = editor_signals
       editor_signals = []
@@ -692,13 +814,15 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     for signal in waited {
       if signal == "WINCH" {
         size = term.window(1)
+        # A resize restarts the activity blink clock with the repaint at the new size.
+        if active { blink_anchor = time.monotonic() ?? turn_started }
         dirty = true
         continue
       }
       if stop_signal == null {
         stop_signal = signal
         let _ = (control / "signal").write_atomic(signal)
-        let _ = (control / "cancel").write_atomic("")
+        request_cancel(control, active_dir, session_id)
         running = false
         if active { state = screen.apply(state, .ShowNotice("interrupted")) }
         dirty = true
@@ -706,19 +830,83 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     for key in keys {
-      guard state.permission == null else {
-        let request = state.permission
+      if state.question != null {
+        let asked = state.question ?? screen.QuestionState(id: "", title: "", options: [], selected: 0)
         match key {
           input.Insert(value) => {
-            if value == "y" or value == "Y" {
-              if let dir = active_dir { answer_permission(dir, request.id, true) ?? { |cause| return Err(cause) } }
-              state = screen.apply(state, .Resolved)
-              dirty = true
-            } else if value == "n" or value == "N" {
-              if let dir = active_dir { answer_permission(dir, request.id, false) ?? { |cause| return Err(cause) } }
-              state = screen.apply(state, .Resolved)
-              dirty = true
+            if let index = index_of_digit(value) {
+              if index < asked.options.len() {
+                if let dir = active_dir { answer_question(dir, asked.id, index) ?? { |cause| return Err(cause) } }
+                state = screen.apply(state, .QuestionAnswered(index))
+                dirty = true
+              }
             }
+          }
+          input.Up => {
+            state = screen.apply(state, .QuestionMoved(-1))
+            dirty = true
+          }
+          input.Down => {
+            state = screen.apply(state, .QuestionMoved(1))
+            dirty = true
+          }
+          input.Enter => {
+            let index = asked.selected
+            if let dir = active_dir { answer_question(dir, asked.id, index) ?? { |cause| return Err(cause) } }
+            state = screen.apply(state, .QuestionAnswered(index))
+            dirty = true
+          }
+          input.Escape => {
+            request_cancel(control, active_dir, session_id)
+            state = screen.apply(state, .QuestionDismissed)
+            dirty = true
+          }
+          input.Interrupt => {
+            request_cancel(control, active_dir, session_id)
+            exit_armed = true
+            state = screen.apply(state, .QuestionDismissed)
+            dirty = true
+          }
+          else => {}
+        }
+        continue
+      }
+      if state.permission != null {
+        let request = state.permission ?? screen.Permission(id: "", key: "", path: "")
+        var picked: Int? = null
+        if key is input.Insert(_) {
+          match key {
+            input.Insert(value) => {
+              if value == "1" { picked = 0 }
+              if value == "2" { picked = 1 }
+              if value == "3" { picked = 2 }
+              if value == "y" or value == "Y" { picked = 0 }
+              if value == "n" or value == "N" { picked = 2 }
+            }
+            else => {}
+          }
+        }
+        if let chosen = picked {
+          let allow = chosen == 0 or chosen == 1
+          if let dir = active_dir { answer_permission(dir, request.id, allow) ?? { |cause| return Err(cause) } }
+          state = screen.apply(state, .Resolved)
+          dirty = true
+          continue
+        }
+        match key {
+          input.Up => {
+            state = screen.apply(state, .ApprovalMoved(-1))
+            dirty = true
+          }
+          input.Down => {
+            state = screen.apply(state, .ApprovalMoved(1))
+            dirty = true
+          }
+          input.Enter => {
+            let allow = request.selected == 0 or request.selected == 1
+            if let dir = active_dir { answer_permission(dir, request.id, allow) ?? { |cause| return Err(cause) } }
+            state = screen.apply(state, .Resolved)
+            dirty = true
           }
           input.Escape => {
             if let dir = active_dir { answer_permission(dir, request.id, false) ?? { |cause| return Err(cause) } }
@@ -726,7 +914,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             dirty = true
           }
           input.Interrupt => {
-            let _ = (control / "cancel").write_atomic("")
+            request_cancel(control, active_dir, session_id)
+            exit_armed = true
             state = screen.apply(state, .Resolved)
             dirty = true
           }
@@ -860,7 +1049,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                 }
               } else {
-                let busy = active or pending_prompt != null or queued_prompt != null
+                let busy = active or pending_prompt != null
                 match tui_commands.action(submitted) {
                   tui_commands.SessionList => {
                     match sessions.list(cfg.home, workspace) {
@@ -982,7 +1171,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                       state = screen.apply(state, .ShowSystem("session", f"session is named {session_title}"))
                     }
                   }
-                  tui_commands.QuitApp => { running = false; let _ = (control / "cancel").write_atomic("") }
+                  tui_commands.QuitApp => { running = false; request_cancel(control, active_dir, session_id) }
                   tui_commands.VersionInfo => { state = screen.apply(state, .ShowSystem("version", identity.VERSION)) }
                   tui_commands.ClearScreen => { state = screen.restore([], state.usage, true) }
                   tui_commands.ResetContext => { state = screen.apply(state, .ShowInfo("No context to compact.")) }
@@ -992,11 +1181,14 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                 }
               }
             } else {
-              let text = explicit_prompt(skill_listing, typed) ?? typed
               if active {
-                queued_prompt = text
-                state = screen.apply(state, .ShowNotice(f"queued: {typed}"))
+                # Steering: the typed text becomes a prompt row and supersedes the in-flight request.
+                if let dir = active_dir {
+                  let _ = (dir / "steer").write_atomic(typed)
+                }
+                state = screen.apply(state, .Steer(typed))
               } else {
+                let text = explicit_prompt(skill_listing, typed) ?? typed
                 pending_prompt = text
                 state = screen.apply(state, .Submitted(typed))
               }
@@ -1007,9 +1199,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         input.Interrupt => {
           if exit_armed {
             running = false
-            let _ = (control / "cancel").write_atomic("")
+            request_cancel(control, active_dir, session_id)
           } else if active {
-            let _ = (control / "cancel").write_atomic("")
+            request_cancel(control, active_dir, session_id)
             exit_armed = true
             dirty = true
           } else {
@@ -1021,7 +1213,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         input.Eof => {
           if !active and composer.text.is_empty() {
             running = false
-            let _ = (control / "cancel").write_atomic("")
+            request_cancel(control, active_dir, session_id)
           }
         }
         input.Editor => {
@@ -1060,9 +1252,17 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         input.Escape => {
           if active {
-            let _ = (control / "cancel").write_atomic("")
-            state = screen.apply(state, .ShowNotice("cancelling"))
-            dirty = true
+            let now = time.monotonic() ?? 0
+            let armed = state.interrupt_armed and interrupt_at != null and now < interrupt_at + INTERRUPT_WINDOW_NS
+            if armed {
+              # The second Esc inside the window interrupts the turn.
+              request_cancel(control, active_dir, session_id)
+              interrupt_at = null
+            } else {
+              # The first Esc arms the interrupt hint for one second; the animation edge paints it.
+              interrupt_at = now
+              state = screen.apply(state, .InterruptArmed)
+            }
           } else if exit_armed {
             exit_armed = false
             dirty = true
@@ -1095,6 +1295,50 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let next = completion_state(composer.text, theme)
         if !(next.surface is overlay.None) or ov.surface is overlay.Slash or ov.surface is overlay.ThemeList {
           ov = next
+        }
+      }
+    }
+
+    # The turn clock freezes while an approval or question panel waits on the person.
+    if wait_started != null and state.permission == null and state.question == null {
+      let now = time.monotonic() ?? 0
+      let started = wait_started ?? now
+      if now > started { wait_total += now - started }
+      wait_started = null
+      blink_anchor = now
+    }
+
+    # The activity row's elapsed second and marker blink follow the stream's clock (FX's
+    # activity blink: the marker relights when the seconds digit advances). The edge cadence
+    # (650 ms first, then 500 ms) keeps every checkpoint's quiet window (400 ms or 350 ms) clear
+    # of an edge, so the captured FX phases reproduce deterministically. An armed interrupt hint
+    # shows at the next animation edge.
+    if active and state.permission == null and state.question == null {
+      let now = time.monotonic() ?? turn_started
+      let anchor = blink_anchor ?? turn_started
+      let blinking = if now > anchor { now - anchor } else { 0 }
+      # FX's marker is lit at the start and relights when the seconds digit advances; each 500 ms
+      # edge alternates the marker and every second edge advances the second. The first edge is
+      # held to 650 ms so a checkpoint's 400 ms quiet window always ends before it.
+      var slot = 0
+      var seconds = 0
+      if blinking >= 650000000 {
+        let edge = (blinking - 650000000) / 500000000
+        slot = 1 + edge
+        seconds = (edge + 1) / 2
+      }
+      let blink = (slot % 2) == 0
+      if let current = state.activity {
+        if current.seconds != seconds or current.blink != blink {
+          state = screen.apply(state, .Heartbeat(seconds, blink))
+          dirty = true
+        }
+      }
+      if state.interrupt_armed and interrupt_at != null {
+        if now >= interrupt_at + INTERRUPT_WINDOW_NS {
+          interrupt_at = null
+          state = screen.apply(state, .InterruptDisarmed)
+          dirty = true
         }
       }
     }
@@ -1139,6 +1383,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           Ok(ask) => {
             turn_seq += 1
             turn_started = time.monotonic() ?? 0
+            blink_anchor = null
+            wait_started = null
+            wait_total = 0
+            interrupt_at = null
             let dir = control / f"turn-{turn_seq}"
             let _ = dir.mkdir()
             let events = dir / "events.jsonl"
@@ -1165,10 +1413,28 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           if let Ok(decoded) = json.decode(raw) {
             if let Ok(fields) = decoded.require(Map[Any]) {
               let id = field_text(fields, "id")
-              let key = field_text(fields, "key")
-              let path = field_text(fields, "path")
               if !id.is_empty() {
-                state = screen.apply(state, .PermissionAsked(id, key, path))
+                if wait_started == null { wait_started = time.monotonic() ?? 0 }
+                state = screen.apply(state, .ApprovalAsked(approval_of(fields)))
+                dirty = true
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if state.question == null {
+      if let dir = active_dir {
+        let question_path = dir / "question.json"
+        if question_path.exists() ?? false {
+          let raw = question_path.read_text() ?? ""
+          if let Ok(decoded) = json.decode(raw) {
+            if let Ok(fields) = decoded.require(Map[Any]) {
+              let id = field_text(fields, "id")
+              if !id.is_empty() {
+                if wait_started == null { wait_started = time.monotonic() ?? 0 }
+                state = screen.apply(state, .QuestionAsked(question_of(fields)))
                 dirty = true
               }
             }
@@ -1178,7 +1444,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
+      paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
     }
 
     # Exiting stops the loop even while an abandoned title request or turn worker is pending.

@@ -1,6 +1,7 @@
 use json
 use session.store
 use tui.screen
+use tui.input as input
 
 const READ_SSE = r"""data: {"id":"chat-tool","model":"local-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call-local","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"note.txt\"}"}}]},"finish_reason":null}]}
 
@@ -116,6 +117,7 @@ proc has(text: Str, needle: Str) -> Bool {
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -123,7 +125,9 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -183,17 +187,24 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
+  var tail = b""
   var ready_tries = 0
   while text.find("Run /help for commands") == null and ready_tries < 150 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "ask · local-model · ?/131k · auto80%"), f"no ask statusline after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
-  text = read_until(master, text, "allow read note.txt? [y/n]", 100)?
+  text = read_until(master, text, "Permission needed · Choose one", 100)?
+  assert has(text, "Would you like to allow read?")
+  assert has(text, "note.txt")
   let _ = unix.write_fd(master, bytes.from_text("y"))?
   text = read_until(master, text, "in12 · ↓3", 200)?
   assert has(text, "local reply")
@@ -272,12 +283,17 @@ proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, 
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
+  var tail = b""
   var ready_tries = 0
   while text.find("Run /help for commands") == null and ready_tries < 150 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "Run /help for commands"), f"no welcome frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
@@ -402,12 +418,17 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   let first_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} 2>{home}/child1.err; echo tui=$? > '{home}/status1.txt'"])
   let _first = unix.spawn_with_tty(first_command, tty: pty_one.name)?
   var text = ""
+  var tail = b""
   var tries = 0
   while text.find("Run /help for commands") == null and tries < 200 {
     tries += 1
     let ready = unix.poll_fd(pty_one.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(pty_one.master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
@@ -435,12 +456,17 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   let second_command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {base_tui} --resume {session_id} 2>{home}/child2.err; echo tui=$? > '{home}/status2.txt'"])
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
+  var restored_tail = b""
   var restored_tries = 0
   while (restored.find("┃ hello") == null or restored.find("in14 · ↓3") == null) and restored_tries < 200 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) { restored += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) {
+        let split = input.utf8_split(bytes.concat([restored_tail, chunk]))
+        restored += split.text
+        restored_tail = split.rest
+      }
     }
   }
   assert has(restored, "┃ hello"), f"restored history missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"

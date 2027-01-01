@@ -3,8 +3,9 @@
 use tui
 
 ## Terminal attributes of one styled span; null colours keep the terminal's own.
-## A truecolor slot carries its `#rrggbb` text in `fg_hex`/`bg_hex` (themes).
-export type Style = {fg: Int?, bg: Int?, bold: Bool, faint: Bool, italic: Bool, underline: Bool, reverse: Bool, fg_hex: Str? = null, bg_hex: Str? = null}
+## A truecolor slot carries its `#rrggbb` text in `fg_hex`/`bg_hex` (themes);
+## `link` wraps the span in an OSC 8 hyperlink to its URL.
+export type Style = {fg: Int?, bg: Int?, bold: Bool, faint: Bool, italic: Bool, underline: Bool, reverse: Bool, fg_hex: Str? = null, bg_hex: Str? = null, link: Str? = null}
 
 ## A run of text sharing one style.
 export type Span = {text: Str, style: Style}
@@ -40,6 +41,26 @@ export pure with_fg(style: Style, fg: Int) -> Style {
 ## The same style made bold.
 export pure bolded(style: Style) -> Style {
   {...style, bold: true}
+}
+
+## The same style made faint.
+export pure fainted(style: Style) -> Style {
+  {...style, faint: true}
+}
+
+## The same style made italic.
+export pure italicised(style: Style) -> Style {
+  {...style, italic: true}
+}
+
+## The same style underlined.
+export pure underlined(style: Style) -> Style {
+  {...style, underline: true}
+}
+
+## The same style carrying an OSC 8 hyperlink to url.
+export pure linked(style: Style, url: Str) -> Style {
+  {...style, link: url}
 }
 
 pure attribute_codes(style: Style) -> List[Str] {
@@ -285,10 +306,12 @@ export pure ansi(row: Row) -> Str {
     if let bg = style.bg_hex {
       if let found = truecolor_code(bg, 48) { codes += [found] }
     }
+    let opened = if let url = style.link { f"\u{1b}]8;;{url}\u{1b}\\" } else { "" }
+    let closed = if style.link != null { "\u{1b}]8;;\u{1b}\\" } else { "" }
     if codes.is_empty() {
-      out += text
+      out += opened + text + closed
     } else {
-      out += f"\u{1b}[0;{codes.join(";")}m{text}\u{1b}[0m"
+      out += opened + f"\u{1b}[0;{codes.join(";")}m{text}\u{1b}[0m" + closed
     }
   }
   out

@@ -10,6 +10,7 @@ use session.observe
 use session.store
 use time
 use unix
+use tui.input as input
 
 const SUMMARY_ACP = "ACP AUTO SUMMARY decisions and open tasks"
 const SUMMARY_TUI = "TUI AUTO SUMMARY decisions and open tasks"
@@ -238,6 +239,7 @@ test auto_compaction_fires_in_an_acp_session_prompt {
 proc read_pipe_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when text.find(needle) != null
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -245,7 +247,9 @@ proc read_pipe_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Res
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -261,12 +265,17 @@ proc drive_tui(root: Path, modules: Str, home: Path, work: Path, session_id: Str
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
   var text = ""
+  var tail = b""
   var tries = 0
   while (text.find("session resumed:") == null or text.find("in26 · ↓7") == null) and tries < 600 {
     tries += 1
     let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(pty.master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert text.find("session resumed:") != null, f"no resume notice; text={text[-300..]}; err={(home / "tui.err").read_text() ?? "none"}"
@@ -368,12 +377,17 @@ test auto_compaction_compaction_only_session_resumes_in_tui_and_acp {
     let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
     let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
     var text = ""
+    var tail = b""
     var tries = 0
     while (text.find("session resumed:") == null or text.find("in26 · ↓7") == null or text.find("CRASH WINDOW SUMMARY") == null) and tries < 600 {
       tries += 1
       let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
       if !ready.is_empty() {
-        if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
+        if let Ok(chunk) = unix.read_fd(pty.master, 65536) {
+          let split = input.utf8_split(bytes.concat([tail, chunk]))
+          text += split.text
+          tail = split.rest
+        }
       }
     }
     assert text.find("session resumed:") != null, f"no resume notice; text={text[-300..]}; err={(home / "tui.err").read_text() ?? "none"}"

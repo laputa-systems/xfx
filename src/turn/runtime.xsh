@@ -8,6 +8,7 @@ use composition.toolbox
 use config.identity
 use mcp.children
 use permission.rules as permission
+use permission.mode as pmode
 use provider.wire
 use random
 use session.admission
@@ -15,7 +16,9 @@ use session.child as child_session
 use session.compact
 use session.route_fallback
 use session.store
+use tools.question as question_tool
 use tools.shell
+use turn.classifier as classifier
 use turn.exec
 use turn.step
 
@@ -163,7 +166,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   var child_policy = cmd.policy
   child_policy["subagent"] = "deny"
   child_policy["toolbox"] = "deny"
-  let child_tools = [name for name in cmd.tools if name != "subagent" and name != "toolbox"]
+  let child_tools = [name for name in cmd.tools if name != "subagent" and name != "toolbox" and name != "ask_user_question"]
   let self_run = child_session.self_identity() ?? { |_| null }
   let candidates = route_fallback.candidates(settings, cmd.provider, cmd.route, cmd.url, cmd.auth_path)
   let chosen = route_fallback.choose(workspace, candidates, time.now()) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child routes cannot be read ({.message})"))) }
@@ -342,10 +345,39 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   }
 }
 
+# The partial assistant text of the last provider request recorded in an interactive turn's progress file.
+proc last_step_text(progress: Path?) -> Str {
+  guard let file = progress else { return "" }
+  let raw = file.read_text() ?? ""
+  var text = ""
+  for line in raw.split("\n") {
+    continue when line.is_empty()
+    if let Ok(value) = json.decode(line) {
+      if let Ok(fields) = value.require(Map[Any]) {
+        let kind = (fields.get("op") ?? "").require(Str) ?? ""
+        if kind == "start" { text = "" }
+        if kind == "delta" { text += (fields.get("text") ?? "").require(Str) ?? "" }
+      }
+    }
+  }
+  text
+}
+
+# FX's user steering envelope (src/core/agent/runtime/execution_memory.zig steeringMessage).
+proc steering_message(text: Str) -> Str {
+  f"<user_steering>\nApply this live user update to the current task. Continue working unless the user asks you to stop, the task is complete, or a genuine obstacle prevents progress.\n\n{text}\n</user_steering>"
+}
+
 ## One submission and effect loop. A child turn adds its question schema, drains steering
 ## notes at each submission boundary and handles the child-only question tool.
 export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null, scope: admission.Scope? = null) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
+  let tui = cmd.mode == .Interactive
+  # Interactive progress records share the turn's event stream so their order with the turn's
+  # own events is the append order the projection reads.
+  let progress: Path? = if control != null and tui { control / "events.jsonl" } else { null }
+  let steer_file: Path? = if control != null and tui { control / "steer" } else { null }
+  let retry_limit = if tui { 2 } else { 0 }
   var route_run = route
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
   let menu = toolbox.system_text(host, cmd.policy, cmd.tools, cmd.permission_mode)
@@ -423,7 +455,15 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         }
         var path_arg: Str? = null
         if !request.path.is_empty() { path_arg = request.path }
-        let raw_decision = hooks.decide(control, id, config.policy, interactive, deadline, request.key, path_arg, request.raw_input, request.tool_name, request.tool_kind) ?? { |cause| return Err(TurnError.Hook(cause)) }
+        # Auto mode asks the provider's safety review first; only an explicit `clear` runs the
+        # action without the approval prompt, and any failure falls back to asking the person.
+        let reviewed = tui and cmd.permission_mode == .Auto and request.key not in ["read", "edit", "question"]
+        var raw_decision: permission.Decision = .Ask
+        if reviewed and classifier.review(current.config, request, cancel_file, deadline, global_cancel) == "clear" {
+          raw_decision = .Allow
+        } else {
+          raw_decision = hooks.decide(control, id, config.policy, interactive, deadline, request.key, path_arg, request.raw_input, request.tool_name, request.tool_kind) ?? { |cause| return Err(TurnError.Hook(cause)) }
+        }
         var adjusted = raw_decision
         let hook_verdict = hooks_verdict(cmd, workspace, id, request.tool_name, request.raw_input, request.call_id)
         if hook_verdict == "deny" { adjusted = .Deny }
@@ -436,11 +476,30 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         if state != null {
           if let Err(cause) = store.pending(state, current.messages) { return Err(TurnError.Write(cause)) }
         }
-        let outcome = exec.run_submit(effect, cancel_file, deadline, global_cancel)
+        let outcome = exec.run_submit(effect, cancel_file, deadline, global_cancel, progress, retry_limit)
         var finding = step.Rejected("")
         match outcome {
           Ok(value) => { finding = value }
           Err(cause) => {
+            # A steer request supersedes the in-flight provider request inside the same turn: the
+            # partial reply and the user's update join the conversation and the turn resubmits.
+            if let steer_path = steer_file {
+              if (steer_path.exists() ?? false) and (cause is wire.StreamError.Interrupted or cause is Timeout) {
+                let steer_text = (steer_path.read_text() ?? "").trim()
+                let _ = steer_path.remove()
+                if !steer_text.is_empty() {
+                  let partial = last_step_text(progress)
+                  var messages = current.messages
+                  if !partial.is_empty() { messages += [{role: "assistant", content: partial}] }
+                  messages += [{role: "user", content: steering_message(steer_text)}]
+                  current = {...current, messages: messages, phase: .NeedSubmit, inflight: null, stop: null, text: "", step: current.step + 1}
+                  if state != null {
+                    if let Err(problem) = store.pending(state, current.messages) { return Err(TurnError.Write(problem)) }
+                  }
+                  continue
+                }
+              }
+            }
             if let running = route_run {
               let now = time.now()
               let label = route_fallback.label_parts(current.config.provider, current.config.model, current.config.effort)
@@ -482,7 +541,22 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
             return Err(TurnError.Provider(cause))
           }
         }
+        var settled_reply: Map[Any]? = null
+        if finding is step.Applied(_) {
+          match finding {
+            step.Applied(value) => {
+              if let Ok(reply) = value.require(step.Reply) {
+                let event: Map[Any] = {kind: "step", text: reply.text, inputs: reply.inputs, outputs: reply.outputs, calls: reply.calls.len(), limited: reply.limited}
+                settled_reply = event
+              }
+            }
+            else => {}
+          }
+        }
         current = step.settle(current, effect.id, finding) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        if let event = settled_reply {
+          emit(hooks, control, id, cmd.mode, event)
+        }
       }
       step.Tool(effect) => {
         let call_id = effect.payload.get("call_id")?.require(Str)?
@@ -512,9 +586,14 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         let allowed = ((runnable.payload.get("decision") ?? null).require(Str) ?? "") == "allow"
         let allowed_subagent = name == "subagent" and allowed
         let allowed_question = name == "question" and allowed
+        let asked_question = name == "ask_user_question" and allowed
         var tool_outcome = step.ToolOutcome(arguments, false, "")
         if allowed_subagent {
           tool_outcome = subagent_run(cmd, id, workspace, arguments, hooks, control, deadline) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        } else if asked_question {
+          let raw_arguments = effect.payload.get("arguments")?.require(Str)?
+          let answered = question_tool.perform(call_id, name, raw_arguments, control, deadline) ?? { |cause| return Err(TurnError.Tool(cause)) }
+          tool_outcome = step.ToolOutcome(arguments: answered.arguments, success: answered.success, text: answered.text)
         } else if allowed_question {
           if let turn = child_turn {
             tool_outcome = child_session.ask_parent(turn.home, turn.id, turn.control, deadline, arguments) ?? { |cause| return Err(TurnError.Tool(cause)) }

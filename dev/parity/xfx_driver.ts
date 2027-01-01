@@ -411,7 +411,9 @@ export class XfxSession {
       await Bun.sleep(15);
       if (this.flush() > 0 && this.rawSize() > before) break;
     }
-    await this.settle(200);
+    // No settle after the resize: the checkpoint that follows takes its own quiet window, as
+    // the FX capture's resize does (it only waits for the resize record), so a mid-turn resize
+    // checkpoint lands on the first repaint at the new size rather than a later blink frame.
   }
 
   /// Wait until the pane wrote nothing new for `quietMs`.

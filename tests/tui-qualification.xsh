@@ -7,6 +7,7 @@ use net
 use process
 use time
 use unix
+use tui.input as input
 
 type ToolCall = {id: Str, name: Str, arguments: Str}
 
@@ -89,6 +90,7 @@ proc has(text: Str, needle: Str) -> Bool {
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -96,7 +98,9 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -150,7 +154,7 @@ proc serve_profile_session(listener: TcpListener, home: Path) {
       yield tool.require(Map[Any])?.get("function")?.require(Map[Any])?.get("name")?.require(Str)?
     }
   }
-  assert tool_names == ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
+  assert tool_names == ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent", "ask_user_question"]
   let messages_one = request_one.get("messages")?.require(List[Any])?
   assert messages_one.len() == 2
   let system_row = messages_one[0].require(Map[Any])?
@@ -226,18 +230,24 @@ proc drive_interactive_session(master: Int, replica: Int, tty_name: Str, home: P
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
+  var tail = b""
   var ready_tries = 0
   while text.find("Run /help for commands") == null and ready_tries < 400 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "full access · local-model"), f"no full-access statusline; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
   text = read_until(master, text, "in21 · ↓6", 400)?
   assert !has(text, "allow shell"), f"full access prompted: {text[-600..]}"
+  assert !has(text, "Permission needed"), f"full access prompted: {text[-600..]}"
   assert has(text, "interactive reply")
   let _ = unix.write_fd(master, bytes.from_text("second\r"))?
   text = read_until(master, text, "in26 · ↓8", 400)?

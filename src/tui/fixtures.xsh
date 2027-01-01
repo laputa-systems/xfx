@@ -269,7 +269,7 @@ export proc entries(session: V1) -> List[screen.Entry] {
             outputs = field_int(progress, "output_tokens")
           }
         }
-        out += [screen.Summary(seconds, screen.prompt_tokens(latest_user), outputs)]
+        out += [screen.Summary(seconds, screen.prompt_tokens(latest_user), outputs, "")]
         continue
       }
       if let Ok(interrupted) = (fields.get("interrupted") ?? null).require(Map[Any]) {

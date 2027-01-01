@@ -123,9 +123,17 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
 - Metric segments (`?/Nk`, `CH?`, `auto80%`, `in`, `↓`, `cost?`) are only
   appended when they fit the limit; the mode/model/context segments are
   appended first and the row is cut with `…` if they exceed it.
-- While a permission prompt is pending the statusline shows
-  `allow <key>[ <path>]? [y/n]` in `fg=252`; while the exit cue is armed it
-  shows `press ctrl+c again to exit` in `fg=245` and nothing else.
+- While the exit cue is armed the statusline shows `press ctrl+c again to
+  exit` in `fg=245` and nothing else. While an approval or question panel is
+  open the panel replaces the composer and statusline entirely (see "Approval
+  and question panels"); `view.statusline` keeps its `allow <key>[ <path>]?
+  [y/n]` fallback for direct callers.
+- Every row renderer takes the active theme's `commands.Palette` (the fx
+  default maps each slot to the fx_dark numbers above); `/theme` recolours the
+  welcome header, prompt rail, composer rail, statusline, dividers, notices,
+  Markdown (inline code, syntax keywords/strings/numbers/comments) and tool
+  rows, while the two-cell gutters and body text keep the terminal's own
+  foreground.
 
 `/permissions` with an argument changes mode and sets the transient note
 instead of adding a transcript row, matching M05: `full access` shows the
@@ -175,9 +183,138 @@ multiline: `text` holds the whole draft, `cursor` is a character index.
 - Kitty keyboard protocol CSI-u keys (`ESC[13u`, `ESC[9;2u`, `ESC[127u`, …)
   are decoded alongside the legacy CSI/SS3 sequences.
 
+## Streaming, activity, steer and cancel
+
+The provider stream reports progress to the interactive projection by appending `{op: …}`
+records to the turn's `events.jsonl` beside the turn loop's own `{kind: …}` events
+(`src/provider/wire.xsh` `note_progress`, written only for `mode == Interactive` turns, so the
+single append-only stream keeps their order; the turn event contract is in
+[turn-contract.md](turn-contract.md#interactive-projection-and-streaming)):
+
+- **Partial reply**: each `delta` record appends to a streaming `Reply` entry, rendered with the
+  same Markdown renderer as a finished reply, so `First **part**` shows as `  First part` with
+  `part` bold before the stream ends (S06, T04). A `step` event from the turn loop settles the
+  reply (its provider-reported output tokens replace the partial estimate) and bumps the token
+  progress. `src/tui/screen.xsh` holds the streaming state: `Tokens{inputs, outputs_settled,
+  estimate}`, with `estimate = prompt_tokens(partial)` using FX's `StreamingEstimator`
+  (`src/core/shared/token_estimate.zig`).
+- **Activity row**: while a turn runs and no panel is open, a block above the composer reads
+  `  Generating (0s) (↑3 ↓4)` — `• ` marker and phase (`Working` before the first delta,
+  `Generating` while text streams, `Working` again between steps or while a tool runs) in
+  `fg=252`, the elapsed seconds `(Ns)` in the same colour, and the token suffix `(↑N ↓M)` in
+  `fg=245` (`render_input.zig:1557`, `activity_status.zig`). The marker blinks like FX's: lit at
+  the start, dark on the next edge, lit again when the seconds digit advances (each 500 ms edge
+  alternates the marker and every second edge advances the second, `activity_status.zig`
+  `activityBlinkVisible`). The first edge is held to 650 ms (anchored at the first streamed
+  frame) so each checkpoint's 400/350 ms quiet window ends clear of an edge and the captured FX
+  frame — hidden on the first post-stream checkpoint, lit on a later one — reproduces
+  deterministically; a resize restarts the clock.
+- **Turn clock**: the summary's `0s` excludes time spent waiting on the approval or question
+  panel (FX `turn_clock` / `syncWaitingClock`).
+- **Steer**: Enter on a non-empty draft while a turn runs writes `<turn dir>/steer` and pushes a
+  `┃ steer message` prompt row, banking the partial reply's estimate. The turn loop aborts the
+  in-flight provider request (`wire.watch` reports `.Steered`), appends the partial assistant
+  text and a `<user_steering>` user message (FX's `execution_memory.zig` envelope) and resubmits
+  inside the same turn (T01). Deltas that arrive before the next request starts are ignored.
+- **Esc cancel**: the first Esc while a turn runs arms `esc again to interrupt` in the statusline
+  for 1000 ms (`gesture_state.escape_interrupt_window_ms`); the right note replaces the
+  full-access danger note and appears at the next animation edge. A second Esc inside the window
+  cancels the turn (T02). **Ctrl+C** cancels at once and arms the quit cue (T03). A cancelled
+  turn keeps its partial reply and shows the `▪ Cancelled · What can fx do differently?` row
+  (`▪` `fg=252`, `Cancelled` `fg=255`, the rest plain, `tool_group_projection.zig:521`) with no
+  summary and the statusline back to its normal mode line.
+- **Mid-turn resize**: a `WINCH` repaints at the new width, re-wrapping partial replies and the
+  activity row through the same `view.compose` path as any transcript (`T04`). The blink clock
+  restarts at the repaint.
+
+## Markdown replies
+
+`src/tui/markdown.xsh` renders a reply at the terminal width following
+`markdown_document.zig`/`assistant_wrap.zig` (the inline-code, link and syntax
+colours come from the active theme's palette: `hint`, a fixed `fg=75` link slot,
+`accent`, `notice_text` and `statusline`):
+
+- Every row carries the two-cell gutter; blocks are separated by one blank row.
+- Headings (`# …`) are bold and underlined (`fg` default); paragraphs wrap at `cols - 2`.
+- Inline: `**bold**` bold, `*italic*` italic, `` `code` `` `fg=255`, `[label](url)` `fg=75`,
+  underlined, wrapped in an OSC 8 hyperlink to `url` (S01's `[link](https://example.com)`).
+- Bullets `  • bullet` (`• ` faint, no colour), ordered items `    1. item` (`N.` faint),
+  blockquotes `  │ text` (`│ ` faint); continuations align under the item text.
+- Fenced code draws a faint panel as wide as its widest line or language label plus four cells
+  (clamped to the terminal): `  ─ zig ───────────`, code rows with the theme's syntax colours
+  (`fg=252` keywords and builtin types, `fg=250` numbers and strings, `fg=245` comments for
+  `zig`), and a closing rule of the panel width (`transcript_blocks.zig`
+  `renderCodeBlockForTranscript`).
+
+## Tool rows
+
+`src/tui/story.xsh` projects a turn's tool calls the way FX's `tool_group_projection.zig` does:
+
+- A lone call is its own header row: `● Ran printf ✓` (`●` `fg=255`, `Ran ` `fg=245`, each
+  command step `fg=252`, ` ✓` `fg=245`), `● Running printf, echo` while it runs, and a failed
+  command `● Exited 3 printf · out-lineerr-line ✗`-style row (the failure reason follows ` · `).
+- Several calls in a group get a story header naming what the group did, edits first:
+  `● Edited a file, ran a command ✓` (phrases: `edited a file(s)`, `ran a command(s)`,
+  `read a file(s)`; `✓` when every command finished, `✗` when the last command failed), with
+  `├ ` / `└ ` child rows: `├ Edited note.txt +4/-1 · 2 changes` (the path carries an OSC 8
+  `file://<workspace>/<path>` link; writes and edits of one file join into one row with summed
+  `+N/-M` and a `· N changes|writes|edits` suffix), `└ Ran wc, cat`, `├ Exited 3 printf ·
+  out-lineerr-line`, `└ Couldn't read missing.txt · Path not found: missing.txt` (XFX's
+  `file_not_found` read error shown in FX's wording), `● Read note.txt`.
+- Command steps come from the shell's short form (`shortCommand`): split on `;`, `&&`, `||`,
+  `|` and newlines outside quotes, skip setup commands (`cd`, `exit`, …), wrappers and output
+  filters after a pipe, name plain programs alone (`printf`, `wc`) and multi-word programs by
+  program and subcommand (`git status`, `npm run build`, `sh script.sh`), collapse consecutive
+  repeats, keep three then `+N more`, and show the whole command when it is one short step.
+- The turn summary leads with FX's recap (`formatTurnRecap`): `1 file changed +4 -1 · ran 1
+  command · 0s (↑8 ↓20)` (additions/removals from write/edit arguments; failed commands still
+  count as ran). The `Ran N command · ` lead of a command-only recap is normalized by the
+  compare's duration rule.
+
+## Provider error and retry rows
+
+- A non-retryable rejection (S07's 400) is reported as `{op: "reject", status, body}` in the
+  progress file; when the turn ends `Refused`, the TUI shows `! {"error":"bad request fixture"}`
+  (`! ` bold `fg=252`, body `fg=250`) and `⚠ The provider rejected this request · press Esc`
+  (`fg=252`) with no summary, and the statusline returns to normal with the rejection counted
+  as a known-usage session.
+- A transient rejection (408, 429, 5xx) in an interactive turn retries twice with 1 s and 2 s
+  backoff (`provider.client.exchange_request`), reporting `{op: "retry", label, seconds, try}`
+  which paints `⚠ Provider error · retrying in 1s (try 2)` in place of the activity row until
+  the retry starts (S08). Headless, ACP and compaction requests keep their old behaviour.
+
+## Approval and question panels
+
+`src/tui/panels.xsh` renders the footer panels that replace the composer and statusline while a
+turn waits; the cursor is hidden at the hint row.
+
+- **Approval** (`approval_ui.zig`): rule (`─` × width, `fg=240`), `  Permission needed · Choose
+  one` bold with the right-aligned tag `Command` (`fg=245`, at `width - 9`), the bold question
+  `  Would you like to run the following command?`, the shell line `  $ # runs in your shell
+  (/bin/zsh)` and command rows in bold `fg=255`, three choices (`  ❯ 1. Yes` selected bold
+  `fg=255`, `    2. Yes, and don't ask again for this exact command`, `    3. No`), rule and the
+  hint `1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel` (`fg=245`).
+  Keys `1`–`3` (and `y`/`n`, ↑↓/Enter/Esc) answer the existing permission request file; the
+  running tool row above turns `● Ran printf, echo ✓`. Non-shell tools show the same panel with
+  their target (`Would you like to allow <key>?`); FX's full-screen file diff review is not
+  captured and not implemented (see "What remains").
+- **Question** (`question_ui.zig`, S05): rule, the bold question title (`  Pick one?`), options
+  `    1) Alpha` with the description in a column (37 for width ≥ 72, 29 for ≥ 52), the selected
+  option bold `fg=255`, others `fg=245`, a freeform `Other` option appended automatically, rule
+  and hint `1–3 choose now    ↑↓ options    enter answer    esc cancel`. Choosing an option
+  answers the `ask_user_question` tool and adds the resolution `  1) Pick one?` / `     Alpha`.
+
+## Auto safety review
+
+In `auto` mode, an action that would otherwise ask the person first sends FX's
+`permission_decision` review request (`src/turn/classifier.xsh`, tool name and `{risk, decision,
+rationale}` arguments as in `auto_classifier.zig`). Only an explicit `clear` decision runs the
+action without a prompt (M07); `caution`, an error or a malformed reply falls back to the
+approval panel.
+
 ## What the comparison covers now
 
-`dev/parity/compare.ts --check --only` on the lane's cases:
+`dev/parity/compare.ts --check --only` on the screen lane's cases (the title lane later moved C01–C04, T10 and T11 to PASS; see the paragraph after the streaming table):
 
 | Case | Result before | Result after |
 | --- | --- | --- |
@@ -190,6 +327,41 @@ multiline: `text` holds the whole draft, `cursor` is a character index.
 | C04-external-editor (2) | DIFF (2) | `editor-returned` PASS; `submitted` differs only at `in5` vs `in3` |
 | T10-wide-narrow-reflow (3) | MISSING (wrapped line clipped) | all three widths reflow exactly; differs only at `in5` vs `in3` |
 | T11-quit-ctrl-c-restore (2 + final + terminal) | MISSING (exit on first Ctrl+C) | `exit-armed` PASS, exit status 0, restored tmux modes match FX; `turn-done` differs only at `in5` vs `in3`, and the replayed final screen shows `autowrap: true` where FX's tape shows `false` (see "Terminal state") |
+
+Streaming/tools lane (13 cases, 24 checkpoints; merged with the title lane):
+
+| Case (checkpoints) | Result after |
+| --- | --- |
+| S01-markdown-rendering (1) | PASS |
+| S02-coding-turn-full-access (1) | PASS |
+| S03-tool-error-and-shell-output (1) | PASS |
+| S04-approval-shell-ask (2) | PASS |
+| S05-question-tool (2) | PASS |
+| S06-streaming-partial (2) | PASS |
+| S07-provider-error (1) | PASS |
+| S08-retry-recovers (1) | PASS |
+| M07-auto-classifier-shell (1) | PASS |
+| T01-steer-mid-turn (3) | PASS |
+| T03-cancel-ctrl-c (2) | PASS |
+| T02-cancel-escape (3) | `streaming` and `cancelled` PASS; `esc-armed` differs at one cell: `in2 · ↓0 · cost?` (FX) vs `in0 · ↓0 · cost?` |
+| T04-resize-mid-turn (4) | `streaming-80x24`, `completed-140x36` and `shrunk-80x24` PASS; `resized-140x36` differs at one cell: `in2 · ↓0 · cost?` (FX) vs `in0 · ↓0 · cost?` |
+
+The two remaining cells are the title request's timing: FX starts the title
+request when the first prompt is submitted, in parallel with the turn
+(`maybeStartSessionTitleGeneration` in `app_session_runtime.zig`, spawned as its
+own task), so its two input tokens show on the statusline while the turn is
+still streaming; XFX starts the title request after the first turn settles, so
+the tokens appear as soon as the turn ends (S04, S07, S08, M07, S01, T03 and
+the settled checkpoints of T02/T04 match). Starting the request at submit
+would also change the request order the scripted loopback servers in the TUI
+qualification tests rely on; it is left as a follow-up for the title lane.
+
+Full 46-case run on the merged tree (`bun dev/parity/compare.ts --check`):
+**43 PASS, 3 DIFF (T02, T04, F07), 0 MISSING/TIMEOUT/ERROR; 105 checkpoints
+compared, 102 passed**; both negative controls detected; input-chunking splits
+(C01, C02, M06) identical. G01–G09, M01–M07, C01–C04, S01–S08, T01, T03,
+T05–T11 and F01–F06 pass; F07 differs only at the `/status` value rows (Auth,
+Step limit, Build).
 
 The `in5`/`in3` difference was FX's session title-generation request: for a new
 session FX asks the model once for a title (`session_title_generation.zig`; the
@@ -309,14 +481,16 @@ transcript, usage and title silently; the next prompt starts a new session.
 
 ## What remains
 
-- **Transcript surfaces** (streaming/tools lane): incremental assistant text
-  and the activity row (`• Generating (0s) (↑… ↓…)`), FX's tool-group
-  projection (`● Ran …`, `● Edited …`, read/write rows, durations), rendered
-  Markdown (`markdown_document.zig`: headings, lists, quotes, code fences,
-  links/OSC-8), error and retry rows, the scrollback model for transcript
-  larger than the screen, and the approval/question overlays. `screen.Entry`
-  and `style.Style` (all attributes, links to be added) are the extension
-  points; `view.entry_rows` is the single renderer switch.
+- **Title request timing**: FX starts the title request at prompt submission
+  concurrently with the turn; XFX starts it after the first turn settles, so
+  T02's `esc-armed` and T04's `resized-140x36` checkpoints show `in0` where FX
+  shows `in2` (see the streaming table above).
+- **Restored history and the tool projection**: restored turns render their
+  transcript entries through the older `ToolStart`/`ToolEnd` rows rather than
+  the live story projection, and FX's full-screen file-change approval review,
+  freeform typing in the question `Other` option and multi-question question
+  batches are not implemented; the scrollback model for transcripts larger
+  than the screen is minimal.
 - **Statusline toggles** (`/statusline context|session|workspace`) and the
   workspace identity segment (`render.zig` `composeWorkspaceIdentity`), git
   branch, workspace path clipping; `/status` differs from FX's frozen F07
@@ -344,21 +518,34 @@ transcript, usage and title silently; the next prompt starts a new session.
   `reasoning_efforts`, so the statusline renders the captured
   `gpt-5 · ?/256k` and no effort label. (Effort is shown only when the metadata
   declares levels and the effort is not `low`.)
-- `compare.ts`: the M05/M06 wait overrides were removed; XFX now emits FX's
-  own text (`Full access enabled: fx permission checks disabled`,
-  `permissions: mode set to ask`, `permissions: permissions reset to ask,
-  session grants cleared`, and the `·`-separated statusline the M06 waits
-  match). T02/T03/S04 overrides remain for behaviour outside this lane.
+- `compare.ts`: every wait and key override is gone. The M05/M06 overrides were
+  removed by the screen lane (XFX emits FX's own text: `Full access enabled: fx
+  permission checks disabled`, `permissions: mode set to ask`, `permissions:
+  permissions reset to ask, session grants cleared`, and the `·`-separated
+  statusline the M06 waits match); the streaming/tools lane removed the
+  T02/T03 cancelled-row override (`cancelled |` → `Cancelled · What can fx do
+  differently?`) and the S04 approval-panel override (`allow shell? [y/n]` and
+  key `y` → `Permission needed · Choose one` and key `1`).
+- `gateway.ts`: the chat fake answers a request whose body names the
+  `permission_decision` tool with the same `clear` classifier reply FX's
+  capture gateway serves (`permission_decision_1`, `{risk, decision:
+  "clear", rationale}`), and counts it in `classifierCount()`; before, the fake
+  answered 500 because XFX had no classifier.
+- `xfx_driver.ts`: `resize` no longer settles after sending `WINCH`. The
+  checkpoint that follows takes its own quiet window, as FX's capture resize
+  does, so a mid-turn resize checkpoint lands on the first repaint at the new
+  size (T04) instead of a later blink frame.
 
 ## Reproduce
 
 ```sh
-cd ~/repos/xfx/.work/wt/xfx2-tui-screen
+cd ~/repos/xfx/.work/wt/xfx2-streaming-tools
+PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
+  --only S01-markdown-rendering,S02-coding-turn-full-access,S03-tool-error-and-shell-output,S04-approval-shell-ask,S05-question-tool,S06-streaming-partial,S07-provider-error,S08-retry-recovers,M07-auto-classifier-shell,T01-steer-mid-turn,T02-cancel-escape,T03-cancel-ctrl-c,T04-resize-mid-turn
 PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
   --only G01-boot-idle-80x24,G02-boot-idle-160x40,M01-full-access-idle,M02-yolo-alias-idle,M03-ask-idle,M04-auto-idle,M05-permissions-switching,M06-shift-tab-mode-cycle,C01-compose-wrap-edit-multiline,C02-bracketed-paste,C03-prompt-history-recall,C04-external-editor,T10-wide-narrow-reflow,T11-quit-ctrl-c-restore
-PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --splits-only
 XSH_MODULE_PATH="$PWD/src:$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a" \
-  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh
+  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh tests/tui-permissions.xsh tests/tui-session.xsh tests/tui-qualification.xsh
 ```
 
 `tests/tui.xsh` unit-tests the style, composer, screen, view and terminal
@@ -373,3 +560,16 @@ would hide session usage at 80 columns, the context total `?/131k` for
 `context_window: 131072` (integer thousands), and the two-press Ctrl+C exit;
 `tests/compaction.xsh` and `tests/tui-editor.xsh` follow the new `screen`
 entry/usage types and composer API.
+
+The streaming/tools lane updated `tests/tui.xsh` (36 tests: streaming/steer
+screen events, Markdown/story/view/panel rendering), `tests/tui-permissions.xsh`
+(approval panel text and keys, `ask_user_question` in the tool list, the
+auto-mode safety-review request, and a fresh panel wait for the second prompt)
+and `tests/tui-session.xsh` (the approval panel replaces `allow read note.txt?
+[y/n]`). Every PTY-reading TUI test (`tui-compaction`, `tui-navigation`,
+`tui-permissions`, `tui-qualification`, `tui-session`,
+`auto-compaction-surfaces`, `journal-segments-surfaces`) now decodes pty reads
+with `tui.input.utf8_split`, carrying an incomplete UTF-8 tail between reads:
+a read that ends inside a multi-byte character used to drop the whole chunk
+(`bytes.utf8() ?? ""`), which lost the approval panel rows deterministically
+once the panel's frame aligned a character across the 1 KiB pty reads.

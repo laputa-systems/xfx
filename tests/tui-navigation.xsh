@@ -1,6 +1,7 @@
 use json
 use session.store
 use tui.sessions
+use tui.input as input
 
 const ALPHA_SSE = r"""data: {"id":"chat-local","model":"local-model","choices":[{"index":0,"delta":{"role":"assistant","content":"alpha follow"},"finish_reason":null}]}
 
@@ -140,6 +141,7 @@ proc has(text: Str, needle: Str) -> Bool {
 proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     return Ok(text) when has(text, needle)
     assert left > 0, f"timed out waiting for {needle}; got {text[-600..]}"
@@ -147,7 +149,9 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
     let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when ready.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
@@ -195,12 +199,17 @@ proc drive_navigation(master: Int, replica: Int, tty_name: Str, home: Path, fx_h
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'"])
   let _child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""
+  var tail = b""
   var ready_tries = 0
   while text.find("Run /help for commands") == null and ready_tries < 400 {
     ready_tries += 1
     let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
-      if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
     }
   }
   assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"

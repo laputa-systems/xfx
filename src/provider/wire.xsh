@@ -7,7 +7,7 @@ export type Invocation = {name: Str, arguments: Str}
 export type Tool = {id: Str, function: Invocation}
 
 ## Why a watched response stopped before its end.
-export enum Stop { Cancelled, TimedOut }
+export enum Stop { Cancelled, TimedOut, Steered }
 ## A stream interrupted by the caller's cancellation probe or deadline.
 export error StreamError = Interrupted(why: Stop)
 
@@ -205,12 +205,23 @@ proc build_calls(ids: Map[Int, Str], names: Map[Int, Str], arguments: Map[Int, S
 ## Report a pending cancellation marker or elapsed deadline.
 export proc watch(cancel: Path?, deadline: Int?, global_cancel: Path?) -> Result[Unit, Error] {
   return Err(StreamError.Interrupted(.Cancelled)) when cancel != null and cancel.exists()
+  # A steer request beside the cancel marker supersedes the in-flight request.
+  return Err(StreamError.Interrupted(.Steered)) when cancel != null and ((cancel.parent() / "steer").exists() ?? false)
   return Err(StreamError.Interrupted(.Cancelled)) when global_cancel != null and global_cancel.exists()
   if deadline != null {
     let now = time.monotonic()?
     return Err(StreamError.Interrupted(.TimedOut)) when now >= deadline
   }
   Ok(())
+}
+
+## Append one JSON progress record for the interactive projection; a failed write never breaks the stream.
+export proc note_progress(progress: Path?, event: Map[Any]) {
+  guard let file = progress else { return }
+  let row = (json.encode(event) ?? "") + "\n"
+  guard let fd = unix.open_fd(file, write: true, flags: ["append"]) else { return }
+  let _ = unix.write_all_fd(fd, bytes.from_text(row))
+  let _ = unix.close_fd(fd)
 }
 
 proc count_field(object: Map[Any], key: Str) -> Result[Int?, Error] {
@@ -236,9 +247,12 @@ proc parse_responses_usage(usage: Map[Any]) -> Result[UsageCounts, Error] {
   Ok(UsageCounts(inputs:, outputs:, reasoning:, cache_read:, cache_write:))
 }
 
-## Decode one bounded model response from an open HTTP stream.
-export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[Reply, Error] {
+## Decode one bounded model response from an open HTTP stream. When progress is a file, each
+## streamed text delta is appended to it as a JSON line so an interactive projection can paint
+## partial assistant text before the reply settles.
+export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null, progress: Path? = null) -> Result[Reply, Error] {
   fail "empty model" if model.is_empty()
+  note_progress(progress, {op: "start"})
   var pending = b""
   var event_data = ""
   var has_event_data = false
@@ -306,7 +320,9 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
                     let _ = as_str(id_value)?
                   }
                 }
-                text += as_str(field(root, "delta")?)?
+                let piece = as_str(field(root, "delta")?)?
+                text += piece
+                note_progress(progress, {op: "delta", text: piece})
               } else if kind == "text-start" or kind == "text-end" {
                 if let Ok(id_value) = root.get("id") {
                   if id_value != null {
@@ -517,7 +533,11 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
                   }
                 }
                 if let Ok(value) = delta.get("content") {
-                  if value != null { text += as_str(value)? }
+                  if value != null {
+                    let piece = as_str(value)?
+                    text += piece
+                    note_progress(progress, {op: "delta", text: piece})
+                  }
                 }
                 if let Ok(value) = delta.get("tool_calls") {
                   if value != null {
@@ -673,8 +693,9 @@ proc note_response_identity(response: Map[Any], model: Str, request_id: Str?, mo
 }
 
 ## Decode one Responses API event stream from an open HTTP stream.
-export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[Reply, Error] {
+export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null, progress: Path? = null) -> Result[Reply, Error] {
   fail "empty model" if model.is_empty()
+  note_progress(progress, {op: "start"})
   var pending = b""
   var event_data = ""
   var has_event_data = false
@@ -731,7 +752,9 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
               let root = as_object(json.decode(data)?)?
               let kind = as_str(field(root, "type")?)?
               if kind == "response.output_text.delta" {
-                text += as_str(field(root, "delta")?)?
+                let piece = as_str(field(root, "delta")?)?
+                text += piece
+                note_progress(progress, {op: "delta", text: piece})
               } else if kind == "response.output_item.done" {
                 fail "event after finish" if finished
                 let item = as_object(field(root, "item")?)?

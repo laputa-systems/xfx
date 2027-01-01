@@ -9,6 +9,7 @@ use process
 use session.observe
 use session.store
 use time
+use tui.input as input
 
 type RunResult = {exit: Int, stdout: Str, stderr: Str}
 type Client = {child: ProcessHandle, responses: Map[Int, Map[Any]], next_id: Int}
@@ -399,6 +400,7 @@ proc strip_ansi(text: Str) -> Str {
 proc read_until_fd(fd: Int, collected: Str, needles: List[Str], attempts: Int) -> Result[Str, Error] {
   var text = collected
   var left = attempts
+  var tail = b""
   loop {
     var ready = true
     let visible = strip_ansi(text)
@@ -412,7 +414,9 @@ proc read_until_fd(fd: Int, collected: Str, needles: List[Str], attempts: Int) -
     let readable = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
     continue when readable.is_empty()
     if let Ok(part) = unix.read_fd(fd, 65536) {
-      text += part.utf8() ?? ""
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
     }
   }
 }
