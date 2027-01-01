@@ -1,0 +1,419 @@
+# Differential compare of the XFX TUI against the FX reference (XFX-2)
+
+`dev/parity/compare.ts` drives the real XFX interactive TUI against the frozen
+FX 0.0.21 reference capture in `tests/fx-parity/` (see
+[xfx2-fx-capture.md](xfx2-fx-capture.md)) and reports every difference. One
+unattended command runs the whole set and exits non-zero on any difference,
+missing case, timeout, undetected negative control or input-chunking split
+mismatch:
+
+```sh
+dev/parity/compare.sh                       # = bun dev/parity/compare.ts --check
+bun dev/parity/compare.ts --check --only G01-boot-idle-80x24,S04-approval-shell-ask
+bun dev/parity/compare.ts --list
+bun dev/parity/compare.ts --self-test       # both negative controls detected
+bun dev/parity/compare.ts --negate-cell     # cell mutation detected only
+bun dev/parity/compare.ts --negate-permission
+bun dev/parity/compare.ts --splits-only     # input-chunking subset only
+```
+
+The JSON report defaults to `.work/tmp/xfx-compare/report.json` (`--report
+PATH`), the disposable runs/tapes stay under `.work/tmp/xfx-compare/runs/` so
+the replay commands in the report work right after a run. Exit codes:
+`0` only when every case is PASS with every checkpoint compared, both negative
+controls are detected and the split check passes; `1` on any difference,
+missing case, timeout, error, undetected control or split mismatch; `2` on a
+usage error or when the FX binary's SHA-256 does not match the manifest's
+reference (`fx replay --cells` must be the same terminal engine).
+
+## What the harness does
+
+- `dev/parity/xfx_driver.ts` — the XFX driver. It launches the pinned XSH
+  debug runtime pair (`.work/tmp/xsh/target/debug/xsh src/main.xsh -- tui ...`,
+  `XSH_PREPARED_CACHE=off`, `XSH_MODULE_PATH=<repo>/src:<modules cache>`) in a
+  tmux pane of a private tmux server, in the same disposable
+  `HOME`/`FX_HOME`/`TMPDIR`/workspace layout a capture run uses
+  (`makeRun`), with a private loopback provider. Input chunks go in with
+  `send-keys -H`; resizes with `resize-window`; waits and text expectations
+  read the pane with `capture-pane` (the same way the FX capture driver waits);
+  the pane's raw output is piped by tmux (`pipe-pane`) into a file the driver
+  turns into an `FXTP\x01` tape (stdout frames = the bytes XFX wrote, resize
+  frames = the case's resizes) and writes the tape after every flush. Each
+  checkpoint records the tape's frame count, exactly like the FX capture.
+- `dev/parity/gateway.ts` — gained `startChatGateway()` and
+  `Reply.chatResponse()`: an `openai-chat-completions` loopback fake serving
+  the *same* scripted `Reply` parts the FX capture's AI Gateway fake serves
+  (`text` parts → content deltas, tool parts → `tool_calls` deltas, `hold` →
+  comment keepalives, finish + usage + `[DONE]`). FX's shell tool input
+  (`{request:{action,command,...}}`) is translated to XFX's schema
+  (`{action, command[, timeout_ms]}`); other tool inputs are identical.
+  `ask_user_question` passes through so XFX records its rejection (XFX has no
+  such tool). `XFX_MODEL = "local-model"`, `prompt_tokens=3`,
+  `completion_tokens=5` mirror the FX gateway's `inputTokens.total=3` /
+  `outputTokens.total=5`.
+- `dev/parity/cases.ts` is reused unchanged: every case, keystroke script,
+  resize, checkpoint and scripted model reply is the frozen FX capture's own
+  script. `dev/parity/xfx_driver.ts` writes XFX's `settings.json`
+  (`providers.omlx` = `openai-chat-completions` at the fake gateway's
+  `/v1`, `auth: none`, `model_metadata`, `models.omlx`, the six built-in
+  `tools`, and a `permission` map mirroring the paired FX mode).
+- `dev/parity/compare.ts` — runs each case, decodes every reached checkpoint
+  and the final whole-tape screen with `fx replay <xfx tape> --cells` (the
+  same FX terminal engine the capture used), applies the documented
+  normalizations, compares against `tests/fx-parity/cases/<id>/expected.json`
+  and `manifest.json`, checks side effects, runs the negative controls and the
+  input-chunking subset, writes the report and prints the human summary.
+- `dev/parity/compare.sh` — the single unattended command wrapper.
+
+## Launch-mode pairing (docs/roadmap.md)
+
+"Compare default XFX with FX in full-access mode to account for the requested
+default." FX's bare launch defaults to `auto`; XFX's bare launch defaults to
+`full-access`.
+
+| FX capture case launch | XFX launch | Rule |
+| --- | --- | --- |
+| `--full-access` | (bare, no mode flag) | XFX bare default (full access) ↔ FX `--full-access` (M01, S02, S03, S05, S06, T01–T04) |
+| `--yolo` | `--yolo` | XFX `--yolo` alias ↔ FX `--yolo` (M02) |
+| `--ask` | `--ask` | XFX `--ask` ↔ FX `--ask` (M03, S04) |
+| `--auto` | `--auto` | XFX `--auto` ↔ FX `--auto` (M04) |
+| bare (FX default `auto`) | `--auto` | FX default (auto) ↔ XFX `--auto` (G, C, S, T cases captured under auto) |
+| `-c` | — | **MISSING**: XFX `tui` has no continue flag (only `--resume <32-hex id>`) |
+| `-r <FX id>` | — | **MISSING**: XFX cannot read FX 0.0.21/v1 session files; `--resume` takes only a 32-hex XFX session id |
+
+XFX's settings carry `tools: [read_file, write_file, edit_file, shell,
+toolbox, subagent]` for every case (XFX's default is `["read_file"]`) and a
+`permission` map that mirrors the paired FX mode: `full-access` ignores the
+map; `ask` marks `read/edit/shell/toolbox/subagent` as `ask` (FX's ask mode
+prompts for every action with no explicit rule); `auto` leaves the map empty
+so XFX's auto defaults apply (reads and workspace edits run, other unset keys
+prompt). Subagent/MCP surfaces stay unconfigured as in the FX capture.
+
+## Documented wait/key adaptations
+
+An FX expectation whose behaviour XFX documents under different wording is
+mapped only where `docs/xfx2-full-access.md` or the XFX TUI help names the
+equivalent; everything else stays a recorded MISSING when the wait times out.
+
+| Case | FX wait text | XFX wait text |
+| --- | --- | --- |
+| M05 | `Full access enabled: fx permission checks disabled` | `mode set to full access` |
+| M05 | `permissions: mode set to ask` | `mode set to ask` |
+| M05 | `auto ·` | `mode set to auto` |
+| M06 | `full access ·`, `ask ·`, `auto ·` | `full access |`, `ask |`, `auto |` (footer label) |
+| T02, T03 | `Cancelled · What can fx do differently?` | `cancelled |` (footer status label) |
+| S04 | `Permission needed · Choose one` and key `1` | `allow shell? [y/n]` and key `y` (allow once) |
+
+## Normalizations
+
+The capture's normalizations (`dev/parity/expect.ts`, `manifest.json`
+`normalization`) apply to XFX's screens with XFX's own run values:
+disposable paths (`<WORKSPACE>`, `<FX_HOME>`, `<HOME>`, `<TMP>`, `<RUN>`,
+`<RUNS>/`, `<RUN_LEAF>`), elapsed durations (XFX's footer has none), the
+approval shell path and resume-picker age token, and styled-run width shifts.
+
+XFX-specific additions (documented, narrow, and only for the same
+nondeterminism classes the capture already normalizes):
+
+1. **XFX session ids** — XFX's 32-hex session id and its 8-character display
+   prefix (`/sessions`, `resumed session <8>`, `new session <8>`) become
+   `<SESSION_ID>`. The capture substitutes FX's 12-character ids per case with
+   its own `substitutions` array; XFX ids are freshly generated 32-hex ids.
+2. **XFX `/sessions` wall-clock stamp** — XFX's `/sessions` listing prints the
+   absolute local update time (`%Y-%m-%d %H:%M`); the stamp becomes `<STAMP>`,
+   the same wall-clock class as FX's relative age token (`now`/`5m`/`2h`).
+
+Nothing else is normalized. Layout, glyphs, colors/styles, bold/faint/italic/
+underline, links, cursor visibility/position, terminal modes, alternate
+screen, autowrap and keyboard protocol are compared exactly. In particular
+the differences below are *not* normalized away: XFX's `> ` composer and
+plain-text transcript versus FX's `┃`-box/statusline layout and styled runs;
+XFX's last-row footer versus FX's statusline block; XFX's alternate screen,
+autowrap and missing kitty keyboard protocol versus FX's terminal modes; and
+XFX's hidden cursor versus FX's visible composer cursor.
+
+## Comparison dimensions
+
+Per case and per reached checkpoint: the full cell grid decoded by
+`fx replay --cells` — text, style runs, links, cursor (`row/col/visible`), the
+eight terminal modes and the grid size (`cols`/`rows`, resized cases included).
+The first differing cell is the earliest changed line, then the earliest
+column where a character or a cell style differs; every diff carries the
+changed line count and the changed mode/cursor/size sets.
+
+The whole-tape final screen is compared too (`expected.final.cells`), which
+is how the post-exit screen and the T11 terminal state are checked.
+
+Side effects:
+
+- **Workspace effects** — every file under the run workspace with SHA-256 and
+  content, compared with `expected.effects` (missing, unexpected and changed
+  files are reported with the first differing content line).
+- **Sessions** — XFX's `sessions/v2/<32-hex>/log.jsonl` count and committed
+  turns versus `expected.sessions`. FX v2 item logs and XFX journal v1 records
+  use different schemas by design ([xfx2-fx-inventory.md](xfx2-fx-inventory.md)
+  "Session storage"), so record schemas are recorded side by side but the
+  comparison is session count + committed-turn presence.
+- **Tool calls** — the latest session's `xfx observe --json` document is run
+  after the case; its `tool_calls` (tool name, committed flag, and the
+  arguments/result text and status `observe` exposes) are recorded in the
+  report and cross-checked through the workspace effects.
+- **Terminal** — exit status and tmux's restored terminal modes after exit
+  (`wrap_flag`, `cursor_flag`, `alternate_on`, ..., `pane_key_mode`) against
+  `expected.terminal`.
+
+Status semantics: **PASS** (script completed, all checkpoints/final/effects/
+sessions/terminal match), **DIFF** (script completed and at least one
+comparison differs), **MISSING** (script or launch could not complete because
+an expected FX behaviour/text is absent — unsupported launch flag, missing
+feature, settled wait timeout, missing tool, absent classifier), **TIMEOUT**
+(XFX kept writing or never exited within the wait), **ERROR** (harness or
+setup failure). Reached checkpoints are still compared and reported for
+MISSING/TIMEOUT cases.
+
+## Report
+
+`report.json` (`schema: "xfx2.parity-compare/v1"`) contains: reference and
+runner metadata (`fx` binary/sha256/version, `fx.matches_manifest`, `xfx`
+runtime paths, manifest SHA-256, case/checkpoint counts); the pairing table
+per case; the normalization list; the terminal-engine evidence (same
+`fx replay --cells` binary/sha256 for both sides, tapes replayed per side);
+summary counts overall, by area and by exercise row; `negative_controls`;
+`splits`; and per case: status, pairing, `checkpoints[]` (name, XFX frame,
+status, first diff, diff sets, XFX screen SHA-256), `first_diff` (checkpoint,
+kind, line/col, got/want char and line, region), `final_screen`, `effects`,
+`sessions`, `tool_calls`, `terminal`, `missing`, `error`, `replay` commands
+(`xfx_replay`, `fx_replay`, `xfx_full_replay`), the last XFX pane text and
+duration.
+
+Replay commands name the exact tape and frame (`fxtape.py slice <tape> N -o
+cut && ~/.local/bin/fx replay cut --cells`); the XFX tape path is the
+disposable run under `.work/tmp/xfx-compare/runs/<id>/.../screen.fxtape`, the
+FX tape is `tests/fx-parity/cases/<id>/tape.fxtape`. The human summary prints
+one line per case, then the first-diff detail and both replay commands for
+every non-PASS case, the area/row counts, the negative controls and the split
+results.
+
+## Negative controls
+
+The comparator and the command's exit path are verified by two controls run
+by `--check` and recorded in `negative_controls` (also runnable alone):
+`--negate-cell` and `--negate-permission`. Both start from the passing
+reference baseline: the frozen FX tape for the control case is replayed
+through `fx replay --cells`, normalized with the case's substitutions and
+compared with `expected.json` (must be equal — this is the same evidence
+`capture.ts --check` uses).
+
+- `negate-cell`: mutates one expected cell on the baseline (G01 idle, line 0
+  col 1, `x` → `X`, updating the covering run's text). The comparator must
+  report that exact line/col as the first differing cell (`detected: true`);
+  the check fails if it is not detected.
+- `negate-permission`: mutates one expected permission outcome on S04
+  (`approved.txt` created by the allowed shell call): the expectation becomes
+  a denial (no file) while the approval ran (file present). The effects
+  comparison must flag `approved.txt` as unexpected (`detected: true`).
+
+Current result: both detected (cell mutation `line 0 col 1 (x -> X)`;
+permission "expected denial vs actual approval detected: file created
+(2cf24dba5fb0…) but the FX reference did not create it").
+
+## Input chunk boundaries
+
+A subset of cases (`C01-compose-wrap-edit-multiline`, `C02-bracketed-paste`,
+`M06-shift-tab-mode-cycle`) is replayed under different chunkings of the same
+input sequence, and each checkpoint's normalized cells must equal the
+"whole" chunking's cells: `whole` (one write), `half` (two writes split at a
+scalar boundary), `chars` (one write per scalar) and `bytes` (two-byte writes
+that cut UTF-8 sequences across pty reads). Split pieces are separated by
+10 ms — below XFX's 25 ms lone-escape poll window (`POLL_MS = 25`), so a key
+sequence split across reads is reassembled rather than read as a slow human's
+Esc. Results are recorded in `splits` (and `--splits-only` runs just this).
+
+Current result: `whole`/`half`/`chars` decode identically on all three cases.
+`bytes` matches on M06 (ASCII escape) and **fails on C01 and C02**: a read
+that ends inside a UTF-8 character loses data — C01's `> second line 世界`
+becomes `> second line` and C02's `> héllo 世界 second line 😀` becomes
+`> losecond line`. `src/tui/app.xsh` (`perform` Poll) decodes each
+`read_fd` chunk with `chunk.utf8() ?? ""`, so an invalid partial UTF-8 read
+drops the whole chunk (including valid ASCII bytes in it) and the following
+continuation chunk too. Recorded as an XFX defect; not normalized.
+
+## Current inventory (2027-01-01, main `cdbef77`, FX manifest 46 cases / 105 checkpoints)
+
+Command: `dev/parity/compare.sh` (exit 1). **46 cases: 0 PASS, 15 DIFF, 31
+MISSING, 0 TIMEOUT, 0 ERROR. Checkpoints: 35 compared, 0 passed, 35 diff, 70
+not reached.** Negative controls: both detected. Splits: C01/C02 FAIL on
+`bytes`, all three pass on `whole`/`half`/`chars`.
+
+By exercise row: G 10 (2 diff, 8 missing), M 7 (6 diff, 1 missing), C 4 (3
+diff, 1 missing), S 8 (4 diff, 4 missing), T 17 (0 diff, 17 missing).
+
+By area:
+
+| Area | Cases | Result |
+| --- | --- | --- |
+| startup/idle | G01, G02 | 2 DIFF |
+| statusline/modes | M01–M04 | 4 DIFF |
+| mode switching | M05, M06 | 2 DIFF (all checkpoints reached, 5 + 4) |
+| composer | C01, C02 | C02 DIFF; C01 MISSING after 4 DIFF checkpoints |
+| history | C03 | DIFF (6 checkpoints) |
+| editor | C04 | DIFF (2 checkpoints) |
+| slash picker | G03 | MISSING |
+| help | G04 | MISSING |
+| overlays | G05–G09, F07 | 6 MISSING |
+| markdown | S01 | DIFF |
+| streaming | S06 | MISSING |
+| tool calls | S02 | DIFF (effects + sessions match) |
+| tool errors | S03 | DIFF (effects + sessions match) |
+| approvals | S04 | DIFF (effects + sessions match) |
+| questions | S05 | MISSING |
+| provider error | S07 | MISSING |
+| retry | S08 | MISSING |
+| auto classifier | M07 | MISSING |
+| steer | T01 | MISSING |
+| cancel | T02, T03 | 2 MISSING |
+| resize/reflow | T04, T10 | 2 MISSING |
+| resume/compact/fork/new | T05–T09 | 5 MISSING |
+| quit/terminal restore | T11 | MISSING (1 DIFF checkpoint; exit status + restored modes match) |
+| session fixtures | F01–F06 | 6 MISSING |
+
+Top first-diff lines and missing reasons:
+
+- **Every idle/statusline/footer screen** (G01/G02/M01–M06, and the first
+  checkpoint of every turn case): wanted `𝒇x v0.0.21 · Run /help for commands`
+  at line 0 col 0, got `>` (XFX's composer is the first row; there is no
+  welcome header, no `┃` composer box, no statusline block, no styled runs or
+  colors). Terminal modes differ on every reached checkpoint:
+  `alternate_screen`, `autowrap` and `keyboard_protocol`; the cursor is hidden
+  at the footer (`visible: false`) instead of visible in the composer
+  (G01 want row 2 col 2 visible, got row 23 col 36 hidden). XFX's footer is
+  `mode | status | in N out N | scroll 0` on the last row (mode labels `full
+  access`, `ask`, `auto` match FX's wording; `in 3 out 5` matches the
+  gateway's 3/5 usage); FX's statusline is `auto · gpt-5 · ?/256k · auto80%`
+  at row 4.
+- **M05/M06** reach every checkpoint: `/permissions full-access|ask|auto|reset`
+  and Shift+Tab cycling work (`mode set to …`, footer `full access |`, `ask |`,
+  `auto |`), but notices and statusline layout differ.
+- **C02** pasted composer: wanted FX's `┃` multiline composer with the paste
+  preserved on two rows; got one line `> héllo 世界 second line 😀` (XFX
+  collapses pasted newlines to spaces; cursor hidden).
+- **C03** history: 6/6 checkpoints diff; the second Up moves to the older
+  prompt in XFX where FX only moves the cursor to the draft start.
+- **C04** editor: the editor's text returns as one line `> edited from editor
+  second line` (newline joined) instead of a two-line composer.
+- **S01** markdown: 25 changed lines; XFX prints raw markdown (`# Heading
+  one`, `**bold**`, fences) as plain unstyled text instead of FX's rendered
+  heading/bold/italic/link/list/quote/code styles.
+- **S02/S03/S04**: tool and approval rows differ (XFX transcript
+  `* write_file note.txt` / `  write_file success: …`; footer permission
+  prompt `allow shell? [y/n]` instead of FX's `Permission Needed · Choose
+  one` overlay). Side effects match: `note.txt` (S02, SHA-256 equal),
+  `approved.txt` (S04, equal), session count + committed turn equal, and
+  `observe` records tool calls `write_file,edit_file,shell` (S02),
+  `shell,read_file` (S03), `shell` (S04).
+- **MISSING — slash commands/overlays**: `/`, `/help`, `/settings`, `/model`,
+  `/theme`, `/agents`, `/skills`, `/mcp`, `/rename`, `/compact`, `/fork`,
+  `/resume`, `/status` do not exist in XFX. Typing them and pressing Enter
+  submits the text as a model prompt (the gateway has no queued reply →
+  footer `refused`) and creates a session where FX created none (sessions diff
+  on G04–G09); `/` opens no completion menu (G03).
+- **MISSING — turn behaviours**: no incremental streaming (S06, T01–T04 wait
+  for partial text before any checkpoint; XFX emits the assistant message
+  only when the reply completes and `thinking` stays until then); no
+  `ask_user_question` tool (S05: XFX fails the turn `error` with
+  `unsupported tool request`); provider errors are not shown as FX's error
+  row (`S07`: footer `refused`, no message); no 500 retry (S08); no
+  `permission_decision` auto classifier (M07: XFX auto shows `allow shell?
+  [y/n]` and never sends the classifier request; `auto.txt` is not created);
+  no exit-confirmation hint (C01, T11: first Ctrl+C exits, `FX_EXITED=0`
+  replaces the screen; exit status 0 and restored tmux modes match FX's
+  expected T11 terminal state); no line wrapping (T10's reply line is clipped
+  at the terminal width, so `narrows to sixty columns` is never visible);
+  `/resume` picker absent (T06, F01: XFX prints `usage: /resume <number|id>
+  (run /sessions to list)`).
+- **MISSING — launch flags/fixtures**: `-c` absent (T05, T07, T08, T09, F02,
+  F04, F05, F07); FX/v1 session ids and files unreadable (F03, F06).
+
+## Gaps in the capture exposed by the compare
+
+- `expected.json` has no tool-call inventory: only `effects` (files) and
+  session record counts/kinds. XFX's tool calls are recorded from
+  `xfx observe --json` and cross-checked through effects, but FX's own tool
+  calls (names, arguments, result status) are not in the reference, so
+  tool-call parity is inferred rather than compared directly. **Capture
+  change requested:** record per case the FX tool calls (name, arguments
+  digest/text, result status) in `expected.json`/`manifest.json`.
+- `expected.json` `sessions` records FX's v2 item-log record counts and
+  kinds; XFX's journal v1 has different kinds, so only session count and
+  committed-turn presence are compared. **Capture change requested:** add a
+  normalized session-history summary (restored turns, prompts/replies/tool
+  rows and usage) so "history after restart (list/resume)" can be compared
+  semantically, and pair `-c`/`-r` cases with an explicit XFX-format seeding
+  recipe (recreate the same history through XFX's own session interface as
+  the inventory mapping suggests) instead of only FX v1 fixture files.
+- `capture.ts` `sessionIds()` treats every entry under FX's
+  `sessions/v2/` as a session id (S02's substitutions contain `.tmp`,
+  `index.jsonl`, `index.lock` → `<SESSION_ID>`); those substitutions should
+  be restricted to directories so literal text is not masked.
+- FX's reference `restored_modes` exist only for T11 (the only exit case);
+  the compare checks tmux modes the same way and XFX matches. No change
+  needed, but a second exit-restoration case would strengthen it.
+- XFX's `/sessions` absolute timestamp needed the `<STAMP>` normalization
+  above; FX's capture has no equivalent need.
+
+## XFX defects found by the harness (not fixed in this lane)
+
+1. Partial UTF-8 pty reads are dropped (`src/tui/app.xsh` `perform` Poll /
+   `src/tui/term.xsh` `read`: `chunk.utf8() ?? ""`), so input chunk boundaries
+   inside a multibyte character corrupt the draft (C01/C02 `bytes` chunking).
+2. Unknown `/` commands are submitted as model prompts instead of showing a
+   notice/error and never create sessions in FX (G04–G09 sessions diff).
+3. Interactive turn failures (`refused`) show no reason on screen; FX shows
+   the error row (`S07`).
+4. No line wrapping in the transcript view (`view.line` clips at width; T10).
+5. A lone Escape prefix flushes after 25 ms (by design for Esc), which is why
+   split chunks must stay within that window; documented as driver timing.
+
+## Recommended repair order (largest user-visible gaps first)
+
+1. **Screen layout and terminal state** — welcome header, `┃` composer box,
+   statusline block, styles/colors/bold/dim runs, visible composer cursor,
+   main screen instead of alternate screen, autowrap off, kitty keyboard
+   protocol on (G01/G02/M01–M06, every turn case's first checkpoint).
+2. **Slash commands, completion menu and overlays** — `/` completion, `/help`,
+   `/settings`, `/model`, `/theme`, `/agents`, `/skills`, `/mcp`, `/rename`,
+   `/fork`, `/resume` picker, `/status`, `/compact` notice; stop submitting
+   unknown slash text to the model and creating sessions (G03–G09, F07, T06,
+   F01).
+3. **Streaming, tools, errors, retries** — incremental assistant text +
+   activity row, tool call/result rows matching FX, error rows, 500 retry
+   (S01–S03, S06–S08, T01–T04 depend on partial text; C01/T04/T10).
+4. **Composer** — multiline draft, newline insertion vs Enter submit, wrapping,
+   Unicode cursor motion, history semantics (second Up), editor multiline
+   return, exit-confirmation hint (C01–C04, T10, T11).
+5. **Approvals, questions, auto classifier** — FX approval/question overlays,
+   `ask_user_question` tool, safety classifier request and auto text
+   (S04, S05, M07).
+6. **Session flags and fixtures** — `-c` continue, `--resume` accepting FX
+   session/v1 fixtures or recreating them, `/resume` picker (T05–T09, F01–F07).
+7. **Input robustness** — retain partial UTF-8 bytes across pty reads (C01/C02
+   `bytes` split defect) before the split check can pass.
+
+## Reproduce
+
+On macOS arm64 with the pinned runtime pair, module cache, `tmux`, `python3`,
+`bun` and the FX 0.0.21 reference binary at `~/.local/bin/fx`:
+
+```sh
+cd ~/repos/xfx/.work/wt/xfx2-parity-compare    # or any checkout at the lane commit
+dev/parity/compare.sh                          # ~6-8 min under load; report in .work/tmp/xfx-compare/report.json
+bun dev/parity/compare.ts --check --only G01-boot-idle-80x24,S04-approval-shell-ask
+bun dev/parity/compare.ts --self-test
+```
+
+Replay one failing checkpoint by hand with the report's commands, e.g.:
+
+```sh
+python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
+~/.local/bin/fx replay .work/tmp/cut.fxtape --cells
+```

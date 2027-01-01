@@ -2,7 +2,11 @@
 // model catalog and one scripted SSE reply per request, in the wire protocol
 // FX's gateway client reads (the same shapes as FX's
 // tests/e2e/real-path-corpus/lib/gateway.ts and tests/e2e/tmux-helpers.ts).
+// The same scripted replies are also encoded as OpenAI chat-completions SSE
+// for the XFX differential driver (`startChatGateway`), so one case script
+// feeds both programs the same model streams.
 export const FAKE_MODEL = "openai/gpt-5";
+export const XFX_MODEL = "local-model";
 const TITLE_GENERATION_MARKER = "Generate a short title";
 
 export type Part =
@@ -16,6 +20,23 @@ function event(value: object): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
 }
 
+/// The tool input XFX's tool schemas accept, translated from the FX gateway
+/// tool call shape: FX wraps shell arguments in `request` and includes
+/// `yield_time_ms`; XFX's `shell` schema takes only `action` and `command`
+/// (plus `timeout_ms`) with no extra properties. Every other tool name has the
+/// same input fields in both programs; ask_user_question has no XFX tool and
+/// passes through so XFX records its rejection.
+export function xfxToolInput(name: string, input: object): object {
+  if (name !== "shell") return input;
+  const fields = input as Record<string, unknown>;
+  const request = fields.request;
+  if (request === undefined || request === null || typeof request !== "object") return input;
+  const inner = request as Record<string, unknown>;
+  const out: Record<string, unknown> = { action: inner.action ?? "run", command: inner.command ?? "" };
+  if (typeof inner.timeout_ms === "number") out.timeout_ms = inner.timeout_ms;
+  return out;
+}
+
 /// One streamed completion reply. Text parts and tool calls go out at once
 /// unless a hold separates them; a hold keeps the stream open (with comment
 /// keepalives) until its promise settles, so a case can take a checkpoint
@@ -24,6 +45,96 @@ export class Reply {
   cancelled = false;
   finished = false;
   constructor(private readonly parts: Part[], private readonly keepaliveMs = 50) {}
+
+  /// The same scripted parts as an OpenAI chat-completions SSE stream:
+  /// content deltas, tool_calls deltas, a finish chunk, a usage chunk and
+  /// `[DONE]`. A hold keeps the stream open with comment keepalives.
+  chatResponse(model = XFX_MODEL): Response {
+    const parts = this.parts;
+    const keepaliveMs = this.keepaliveMs;
+    const reply = this;
+    const hasTool = parts.some((part) => "tool" in part);
+    // Every chunk of one response must carry the same id: XFX treats a
+    // differing id as a conflicting response id and rejects the stream.
+    const responseId = hasTool ? "chat-tool" : "chat-local";
+    const send = (controller: ReadableStreamDefaultController<Uint8Array>, value: object) => {
+      controller.enqueue(event(value));
+    };
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let timer: ReturnType<typeof setInterval> | undefined;
+          const stopTimer = () => {
+            if (timer !== undefined) clearInterval(timer);
+            timer = undefined;
+          };
+          let toolIndex = 0;
+          let first = true;
+          try {
+            for (const part of parts) {
+              if (reply.cancelled) return;
+              if ("hold" in part) {
+                controller.enqueue(encoder.encode(": held\n\n"));
+                timer = setInterval(() => {
+                  try {
+                    controller.enqueue(encoder.encode(": held\n\n"));
+                  } catch {
+                    stopTimer();
+                  }
+                }, keepaliveMs);
+                await part.hold;
+                stopTimer();
+              } else if ("text" in part) {
+                const delta: Record<string, unknown> = { content: part.text };
+                if (first) {
+                  delta.role = "assistant";
+                  first = false;
+                }
+                send(controller, { id: responseId, model, choices: [{ index: 0, delta, finish_reason: null }] });
+              } else {
+                const call = part.tool;
+                send(controller, {
+                  id: responseId,
+                  model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: toolIndex,
+                            id: call.id,
+                            type: "function",
+                            function: { name: call.name, arguments: JSON.stringify(xfxToolInput(call.name, call.input)) },
+                          },
+                        ],
+                      },
+                      finish_reason: null,
+                    },
+                  ],
+                });
+                toolIndex += 1;
+              }
+            }
+            if (reply.cancelled) return;
+            send(controller, { id: responseId, model, choices: [{ index: 0, delta: {}, finish_reason: hasTool ? "tool_calls" : "stop" }] });
+            send(controller, { id: responseId, model, choices: [], usage: { prompt_tokens: 3, completion_tokens: 5, total_tokens: 8 } });
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            reply.finished = true;
+            controller.close();
+          } catch {
+            reply.cancelled = true;
+          } finally {
+            stopTimer();
+          }
+        },
+        cancel() {
+          reply.cancelled = true;
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
 
   response(): Response {
     const parts = this.parts;
@@ -167,6 +278,65 @@ export type Gateway = {
   bodies: string[];
   stop(): void;
 };
+
+/// A loopback openai-chat-completions fake for the XFX driver: the same
+/// scripted replies served at `/v1/chat/completions`. It never answers the
+/// AI Gateway catalog or the permission classifier; XFX has no classifier, so
+/// `classifierCount()` stays 0 and the comparison surfaces the gap.
+export function startChatGateway(model = XFX_MODEL): Gateway {
+  const replies: Array<() => Response> = [];
+  const bodies: string[] = [];
+  let classifiers = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/models")) {
+        return Response.json({ data: [{ id: model, type: "language", tags: ["tool-use"] }] });
+      }
+      if (req.method !== "POST") return new Response("not found", { status: 404 });
+      return (async () => {
+        const body = await req.text();
+        bodies.push(body);
+        if (body.includes('"permission_decision"')) {
+          classifiers += 1;
+          return new Response("no classifier", { status: 500 });
+        }
+        const next = replies.shift();
+        if (!next) {
+          return new Response(JSON.stringify({ error: { message: "unexpected request" } }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return next();
+      })();
+    },
+  });
+  const baseUrl = `http://127.0.0.1:${server.port}`;
+  return {
+    baseUrl,
+    chatUrl: `${baseUrl}/v1/chat/completions`,
+    queue(reply) {
+      replies.push(() => reply.chatResponse(model));
+    },
+    queueResponse(response) {
+      replies.push(response);
+    },
+    requestCount() {
+      return bodies.length - classifiers;
+    },
+    classifierCount() {
+      return classifiers;
+    },
+    bodies,
+    stop() {
+      server.stop(true);
+    },
+  };
+}
 
 export function startGateway(): Gateway {
   const replies: Array<() => Response> = [];
