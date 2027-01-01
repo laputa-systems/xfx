@@ -12,7 +12,7 @@ use provider.wire
 use random
 use session.child as child_session
 use session.compact
-use session.route_fallback as route_fallback
+use session.route_fallback
 use session.store
 use tools.shell
 use turn.exec
@@ -181,8 +181,8 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, message)
     return Ok(child_tool_outcome(arguments, child_tool.failed(message)))
   }
-  let via = identity.route_of_name(route.route) ?? { |cause| return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({cause.message})"))) }
-  let chosen_effort = identity.effort_of(route.effort) ?? { |cause| return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({cause.message})"))) }
+  let via = identity.route_of_name(route.route) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({.message})"))) }
+  let chosen_effort = identity.effort_of(route.effort) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({.message})"))) }
   let child_ask = identity.Ask(
     home: cmd.home, provider: route.provider, route: via, url: route.url, model: route.model, effort: chosen_effort,
     prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,

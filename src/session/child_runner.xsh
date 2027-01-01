@@ -8,7 +8,7 @@ use mcp.children
 use process
 use session.child
 use session.child_process as runner
-use session.route_fallback as route_fallback
+use session.route_fallback
 use session.store
 use time
 use turn.runtime

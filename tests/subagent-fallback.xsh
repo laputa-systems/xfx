@@ -10,7 +10,7 @@ use net
 use permission.mode as pmode
 use permission.rules as permission
 use session.child
-use session.route_fallback as route_fallback
+use session.route_fallback
 use session.store
 use time
 use turn.runtime
