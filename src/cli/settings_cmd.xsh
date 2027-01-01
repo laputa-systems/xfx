@@ -125,6 +125,10 @@ proc generate(words: List[Str]) -> Result[Map[Any], Error] {
     return Err(error.failure("subscription route takes no --endpoint")) if !endpoint.is_empty() and !loopback_endpoint(endpoint)
     let base = if endpoint.is_empty() { "http://127.0.0.1:0/v1" } else { endpoint }
     connection = {protocol: "openai-responses", base_url: base, auth: {type: "broker"}}
+  } else if provider == "stencil" {
+    return Err(error.failure("stencil route takes no --endpoint")) if !endpoint.is_empty() and !loopback_endpoint(endpoint)
+    let base = if endpoint.is_empty() { "http://127.0.0.1:0/v1" } else { endpoint }
+    connection = {protocol: "openai-chat-completions", base_url: base, auth: {type: "broker"}}
   } else {
     guard let protocol = protocol_for(provider) else { return Err(error.failure(f"unsupported provider route for settings generation: {provider}")) }
     return Err(error.failure(f"missing --endpoint for provider {provider}")) if endpoint.is_empty()

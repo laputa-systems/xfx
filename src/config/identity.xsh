@@ -5,7 +5,7 @@ use permission.rules as permission
 use session.store
 
 ## Local keyless proxies plus the loopback broker route for the ChatGPT subscription provider.
-export enum Route { Local, Go, Router, Gateway, Configured, Responses }
+export enum Route { Local, Go, Router, Gateway, Configured, Responses, Stencil }
 ## Accepted effort levels.
 export enum Effort { Low, Medium, High, ExtraHigh, Maximum }
 ## Safe descriptions for rejected command arguments.
@@ -112,7 +112,7 @@ export proc global_options_schema() -> Map[OptionSpec] {
 ## Options shared by ask and acp.
 export proc command_options_schema() -> Map[OptionSpec] {
   {
-    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter, gateway, subscription or an approved configured name"),
+    "--provider": OptionSpec(operand: "NAME", description: "omlx, opencode-go, openrouter, gateway, subscription, stencil or an approved configured name"),
     "--model": OptionSpec(operand: "ID", description: "configured model for the selected provider"),
     "--effort": OptionSpec(operand: "LEVEL", description: "low (default), medium, high, xhigh or max"),
     "--timeout": OptionSpec(operand: "SECONDS", description: "deadline 1 to 300 seconds; ask default 10, acp default one hour"),
@@ -197,6 +197,7 @@ export pure route_name(route: Route) -> Str {
     Gateway => "gateway"
     Configured => "configured"
     Responses => "responses"
+    Stencil => "stencil"
   }
 }
 
@@ -209,6 +210,7 @@ export proc route_of_name(name: Str) -> Result[Route, Error] {
     "gateway" => Ok(Gateway)
     "configured" => Ok(Configured)
     "responses" => Ok(Responses)
+    "stencil" => Ok(Stencil)
     else => Err(InputError.Invalid("unknown route"))
   }
 }
@@ -220,6 +222,7 @@ proc route_of(provider: Str) -> Route {
     "openrouter" => Router
     "gateway" => Gateway
     "subscription" => Responses
+    "stencil" => Stencil
     else => Configured
   }
 }
@@ -246,6 +249,9 @@ proc connection_ok(route: Route, protocol: Str, auth: Str, endpoint: Str) -> Boo
   let loopback = loopback_endpoint(endpoint)
   if route == Responses {
     return protocol == "openai-responses" and auth == "broker" and loopback
+  }
+  if route == Stencil {
+    return protocol == "openai-chat-completions" and auth == "broker" and loopback
   }
   protocol == protocol_for(route) and auth == "none" and loopback
 }

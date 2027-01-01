@@ -114,6 +114,10 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
   if let key_path = cmd.auth_path {
     let credential = secrets.read_key(key_path)?
     headers += [Header(name: "Authorization", value: f"Bearer {credential.value}")]
+  } else if cmd.route == .Stencil {
+    guard let key = e"XFX_BROKER_KEY" else { fail "missing broker key" }
+    fail "missing broker key" if key.is_empty()
+    headers += [Header(name: "Authorization", value: f"Bearer {key}")]
   }
   var tools: List[Any] = []
   for name in cmd.tools {

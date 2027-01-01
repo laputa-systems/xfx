@@ -119,13 +119,15 @@ proc load_profile(home: Path) -> Profile {
     }
   }
   let loopback = rx"^http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1$".matches(endpoint)
-  let route = if provider_text == "omlx" { "local" } else if provider_text == "subscription" { "responses" } else if provider_text == "opencode-go" { "go" } else if provider_text == "openrouter" { "router" } else if provider_text == "gateway" { "gateway" } else { "configured" }
+  let route = if provider_text == "omlx" { "local" } else if provider_text == "subscription" { "responses" } else if provider_text == "stencil" { "stencil" } else if provider_text == "opencode-go" { "go" } else if provider_text == "openrouter" { "router" } else if provider_text == "gateway" { "gateway" } else { "configured" }
   let expected = if route == "gateway" { "vercel-ai-gateway" } else { "openai-chat-completions" }
   let trusted = if route == "gateway" { "https://ai-gateway.vercel.sh/v1" } else if route == "router" { "https://openrouter.ai/api/v1" } else { "" }
   var connection_ok = provider_known and loopback
   if connection_ok {
     if route == "responses" {
       connection_ok = protocol == "openai-responses" and auth_kind == "broker"
+    } else if route == "stencil" {
+      connection_ok = protocol == "openai-chat-completions" and auth_kind == "broker"
     } else {
       connection_ok = protocol == expected and auth_kind == "none"
     }
