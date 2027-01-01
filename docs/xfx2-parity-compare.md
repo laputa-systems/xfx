@@ -60,9 +60,9 @@ engine).
 
 - `dev/parity/xfx_driver.ts` — the XFX driver. It launches the pinned XSH
   debug runtime pair (`.work/tmp/xsh/target/debug/xsh src/main.xsh -- tui ...`,
-  or with `--xfx` the packaged launcher `<extracted>/xfx tui ...` with no
-  `XSH_MODULE_PATH`,
-  `XSH_PREPARED_CACHE=off`, `XSH_MODULE_PATH=<repo>/src:<modules cache>`) in a
+  `XSH_PREPARED_CACHE=off`, `XSH_MODULE_PATH=<repo>/src:<modules cache>`) or,
+  with `--xfx`, the packaged launcher (`<extracted>/xfx tui ...` with no
+  `XSH_MODULE_PATH`) in a
   tmux pane of a private tmux server, in the same disposable
   `HOME`/`FX_HOME`/`TMPDIR`/workspace layout a capture run uses
   (`makeRun`), with a private loopback provider. Input chunks go in with

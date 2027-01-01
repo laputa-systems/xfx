@@ -207,11 +207,16 @@ FX_HOME paints the welcome header (`𝒇x v0.0.21 · Run /help for commands`,
 statusline `full access · local-model · ?/256k · auto80%`, notice `Full
 access enabled: fx permission checks disabled`).
 
-The compare report, qualify summary JSON and compare log for each target are
-under the target's `.work/tmp` (`/Users/josh/repos/xfx/.work/tmp/xfx2-packaged-qual/final/`
-on macOS; threadripper `~/repos/xfx/.work/tmp/packaged/{qualify,result}-x86_64.json`;
-container `/opt/xfx/pkg/{qualify,result}-aarch64.json` before the container's
-scratch is cleaned).
+The compare reports, qualify summary JSONs and logs for all three targets were
+copied to `/Users/josh/repos/xfx/.work/tmp/xfx2-packaged-qual/final/`
+(`compare-report-{darwin,x86_64,aarch64}.json`, `qualify-*.json`, `qualify-*.log`);
+the macOS qualification's live work directory with its replay tapes stays at
+`.work/tmp/xfx-qual/`. Threadripper keeps `~/repos/xfx/.work/tmp/packaged/`
+with the archive, FX binary, checkout tree, `qualify-x86_64.json`,
+`result-x86_64.json` and log (its extracted install and run scratch were
+removed after the reports were copied); the ctrs container's `/opt/xfx/pkg`
+scratch was removed, leaving the pre-existing container and `/opt/xfx/tree`
+as found.
 
 ### Zero-diff status (XFX-2 ticket)
 
