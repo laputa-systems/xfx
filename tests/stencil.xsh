@@ -255,6 +255,54 @@ test stencil_broker_forwards_chat_completions_and_enforces_free_model {
   }
 }
 
+test stencil_session_ask_starts_broker_and_runs {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  let modules = e"XSH_MODULE_PATH"?
+  tempdir dir {
+    let state = dir / "state"
+    let work = dir / "work"
+    work.mkdir()
+    let credentials = {v: 1, issuer: "https://auth.stencil.so", subject: "subject-1", email: "fixture@example.invalid", client_id: "omp", scopes: ["openid", "profile", "email", "offline_access"], tokens: {access_token: "stale-access", refresh_token: "refresh-1", token_type: "Bearer", expires_at: 1}}
+    let fs_root = fs.open_root(dir)?
+    fs_root.mkdir(p"state/stencil", mode: 0o700, parents: true)
+    fs_root.write_atomic(p"state/stencil/credentials.json", json.encode(credentials)?, mode: 0o600, replace: "regular_or_absent")
+    let token_listener = net.listen("127.0.0.1", 0)?
+    let token_port = token_listener.port
+    let api_listener = net.listen("127.0.0.1", 0)?
+    let api_port = api_listener.port
+    let sse = "data: {\"id\":\"chat-1\",\"model\":\"meta/muse-glimmer-1.5\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"session reply\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chat-1\",\"model\":\"meta/muse-glimmer-1.5\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7}}\n\ndata: [DONE]\n\n"
+    let jobs = [0, 1, 2] |> par-map(jobs: 3) { |index|
+      if index == 0 {
+        let conn = token_listener.accept(timeout: 25s)?
+        let captured = read_request(conn)?
+        reply(conn, 200, "application/json", json.encode({access_token: "fresh-access", refresh_token: "refresh-2", token_type: "Bearer", expires_in: 3600, scope: "openid profile email offline_access"})?)
+        json.encode({body: captured.get("body")?.require(Str) ?? ""})?
+      } else if index == 1 {
+        let conn = api_listener.accept(timeout: 25s)?
+        let captured = read_request(conn)?
+        let headers = captured.get("headers")?.require(List[Any])?
+        let auth_values = [h.require(Map[Any])?.get("value")?.require(Str) ?? "" for h in headers if (h.require(Map[Any])?.get("name")?.require(Str) ?? "") == "Authorization"]
+        reply(conn, 200, "text/event-stream", sse)
+        json.encode({target: captured.get("target")?.require(Str) ?? "", auth: auth_values, body: captured.get("body")?.require(Str) ?? ""})?
+      } else {
+        let command = f"cd '{work}' && env -i HOME='{dir}' XFX_STATE_HOME='{state}' TMPDIR='{dir}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{root}/src:{modules}' '{xsh}' '{root}/src/main.xsh' stencil --auth-base 'http://127.0.0.1:{token_port}' --api-base 'http://127.0.0.1:{api_port}/v1' ask --json -- 'say hi'"
+        let result = run.capture --text --timeout=60s sh -c $command
+        let finished = result?
+        json.encode({exit: if finished.status.exited() { finished.status.exit_code() ?? 1 } else { 1 }, stdout: finished.stdout, stderr: finished.stderr})?
+      }
+    }
+    let upstream: Map[Any] = json.decode(jobs[1])?.require()?
+    assert upstream.get("target")? == "/v1/chat/completions"
+    let upstream_auth = upstream.get("auth")?.require(List[Any])?
+    assert upstream_auth.len() == 1 and upstream_auth[0].require(Str)? == "Bearer fresh-access"
+    let ask: Map[Any] = json.decode(jobs[2])?.require()?
+    assert ask.get("exit")? == 0, ask.get("stderr")?.require(Str) ?? ""
+    assert "session reply" in (ask.get("stdout")?.require(Str) ?? "")
+    assert (state / "sessions/v2").exists()?
+  }
+}
+
 test stencil_ask_end_to_end_through_broker {
   let xsh = applet.current_exe()?.parent() / "xsh"
   let root = fs.cwd()?.resolve()?
@@ -322,5 +370,16 @@ test stencil_ask_end_to_end_through_broker {
     let ask: Map[Any] = json.decode(jobs[2])?.require()?
     assert ask.get("exit")? == 0, ask.get("stderr")?.require(Str) ?? ""
     assert "xfx reply" in (ask.get("stdout")?.require(Str) ?? "")
+  }
+}
+
+test stencil_bare_command_requires_login {
+  let xsh = applet.current_exe()?.parent() / "xsh"
+  let root = fs.cwd()?.resolve()?
+  tempdir dir {
+    let result = run.capture --text --timeout=20s env XFX_STATE_HOME=$dir $xsh ${root}/src/main.xsh
+    let finished = result?
+    assert finished.status.exit_code()? == 1
+    assert "xfx stencil login" in finished.stderr
   }
 }

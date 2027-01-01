@@ -4,8 +4,9 @@ use config.identity
 
 ## Print the full usage text.
 export proc print_help() {
-  print "xfx — headless coding agent"
-  print "Usage: xfx [--profile NAME] ask [options] -- PROMPT"
+  print "xfx — coding agent"
+  print "Usage: xfx    (interactive Stencil Glimmer session after xfx stencil login)"
+  print "       xfx [--profile NAME] ask [options] -- PROMPT"
   print "       xfx [--profile NAME] acp [options]"
   print "       xfx [--profile NAME] tui [options]"
   print "       xfx [--profile NAME] trust [--forget | --status]"
@@ -13,6 +14,7 @@ export proc print_help() {
   print "       xfx [--profile NAME] observe [--json] [--session ID] [--store DIR] [--xd-store PATH]"
   print "       xfx subscription status [--json] | logout | login [--port N] | models [--json] [--refresh] | broker --key-file PATH [--port N]"
   print "       xfx stencil status [--json] | logout | login [--port N] | models [--json] | broker --key-file PATH [--port N]"
+  print "       xfx stencil [options] ask [ask options] -- PROMPT | tui | acp"
   print "       xfx mcp call TOOL [JSON]"
   print "       xfx [--profile NAME] status [--json]"
   print "       xfx [--profile NAME] doctor [--json]"

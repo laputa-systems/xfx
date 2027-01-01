@@ -36,10 +36,10 @@ static int in_list(const char *value, const char *const *items) {
 static const char *entry_for(int argc, char **argv) {
   static const char *const help_words[] = {"--version", "-h", "--help", NULL};
   static const char *const help_commands[] = {"ask", "acp", "tui", "trust", "observe", "subscription", "stencil", "status", "doctor", NULL};
-  static const char *const profile_help_commands[] = {"ask", "acp", "tui", "trust", "observe", "status", "doctor", NULL};
+  static const char *const profile_help_commands[] = {"ask", "acp", "tui", "trust", "observe", "status", "doctor", "stencil", NULL};
   int help = 0;
   if (argc <= 1) {
-    help = 1;
+    return "stencil";
   } else if (argc == 2 && in_list(argv[1], help_words)) {
     help = 1;
   } else if (argc == 3 && in_list(argv[1], help_commands) && (!strcmp(argv[2], "-h") || !strcmp(argv[2], "--help"))) {

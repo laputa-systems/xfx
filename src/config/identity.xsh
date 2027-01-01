@@ -267,6 +267,13 @@ proc number(raw: Str, bound: Int) -> Result[Int] {
   Ok(value)
 }
 
+proc session_home(profile: Str, profile_home: Path) -> Path {
+  if profile == "stencil" and (e"XFX_BROKER_KEY" ?? "") != "" {
+    return fp"{e"XFX_STATE_HOME" ?? f"{e"HOME"?}/.local/state/xfx"}"
+  }
+  profile_home
+}
+
 proc load_raw(home: Path) -> Result[Map[Any], Error] {
   let root = fs.open_root(home)?
   let file = root.read_regular(p"settings.json", max_bytes: 65536)?
@@ -481,8 +488,9 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   return Err(InputError.Invalid("duplicate profile")) if !profile.is_empty() and "--profile" in options
   return Err(InputError.Invalid("empty profile")) if "--profile" in options and options["--profile"].is_empty()
   profile = options.get("--profile") ?? profile
-  let home = home_of(profile)?
-  let raw = load_raw(home)?
+  let profile_home = home_of(profile)?
+  let raw = load_raw(profile_home)?
+  let home = session_home(profile, profile_home)
   let settings = raw.require(Settings)?
   var provider = settings.provider
   if "--provider" in options {
@@ -557,8 +565,9 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
     return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[0-9a-f]{32}$".matches(wanted)
     resume = wanted
   }
-  let home = home_of(profile)?
-  let raw = load_raw(home)?
+  let profile_home = home_of(profile)?
+  let raw = load_raw(profile_home)?
+  let home = session_home(profile, profile_home)
   let settings = raw.require(Settings)?
   var provider = settings.provider
   if "--provider" in values {
