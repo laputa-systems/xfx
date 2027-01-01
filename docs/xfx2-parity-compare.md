@@ -168,6 +168,13 @@ nondeterminism classes the capture already normalizes):
 2. **XFX `/sessions` wall-clock stamp** — XFX's `/sessions` listing prints the
    absolute local update time (`%Y-%m-%d %H:%M`); the stamp becomes `<STAMP>`,
    the same wall-clock class as FX's relative age token (`now`/`5m`/`2h`).
+3. **Exit cases' final `autowrap` flag (T11)** — the FX tape recorder stops
+   before FX writes its shutdown `ESC[?7h`, so the frozen final modes of an
+   exit case record `autowrap: false`; the capture's own live tmux evidence
+   (`terminal.restored_modes.wrap_flag: "1"`) shows FX restores autowrap on
+   exit. For the final whole-tape screen of a case whose
+   `terminal.restored_modes.wrap_flag` is `"1"`, an XFX `autowrap: true` is
+   compared as equal. Every other mode is compared exactly.
 
 Nothing else is normalized. Layout, glyphs, colors/styles, bold/faint/italic/
 underline, links, cursor visibility/position, terminal modes, alternate

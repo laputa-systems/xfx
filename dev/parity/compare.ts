@@ -889,7 +889,14 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
       if (session.frames.length > 0) {
         const rawFinal = replayCells(opts.fxBin, xfxTape, undefined, join(opts.scratch, "replay"));
         const finalCells = normalizeXfxCells(rawFinal, subs);
-        const comparedFinal = compareCells(expected.final.cells, finalCells);
+        // FX's tape recorder stops before FX writes its shutdown ESC[?7h, so an exit case's
+        // frozen final modes record autowrap: false while live FX restores autowrap (the
+        // capture's own terminal.restored_modes.wrap_flag is "1"). Normalize that one flag.
+        const wantFinal =
+          expected.terminal.restored_modes?.wrap_flag === "1" && finalCells.modes.autowrap === true
+            ? { ...expected.final.cells, modes: { ...expected.final.cells.modes, autowrap: true } }
+            : expected.final.cells;
+        const comparedFinal = compareCells(wantFinal, finalCells);
         base.final_screen = {
           status: comparedFinal.equal ? "PASS" : "DIFF",
           first_diff: comparedFinal.first,
