@@ -2,6 +2,13 @@
 
 XFX has one synchronous turn loop in `src/turn/runtime.xsh`. CLI and ACP call the same `execute` function with the same `identity.Ask`, journal store, permission rules and tool implementations. The loop is the current reducer: it keeps the conversation messages, step index, accumulated input/output tokens, tool call receipts, seen call IDs and session identity in explicit local variables and returns one typed `Outcome` (`stop`, `text`, `inputs`, `outputs`, `calls`, `steps`, `session`). Presentation hooks only emit progress events, request permission and observe cancellation; they do not hold a second conversation state.
 
+## Child turns
+
+A `subagent` child reuses the same `execute` loop and journal. A synchronous child runs inside the parent's tool call; a background child runs the same loop in a detached runner process with its own control directory under the child session. Two optional child-turn inputs extend the loop without changing the contract above:
+
+- At each submission boundary (`phase == NeedSubmit`, no effect in flight) the child turn drains its queued steering notes from the child record, marking each delivered in the same atomic record write, and appends one user message `Steering note from parent: <text>` per note before the provider submission. Notes are therefore delivered once and appear in the journal's `turn_pending` messages like any other message.
+- A background child has one child-only built-in tool, `question`, advertised through the extra-tool schemas. Calling it records the pending question in the child record, sets the child state to `question` and blocks until the parent's `answer` appears, the child is cancelled, or the child deadline expires; the tool result is the answer text. A `question` call records `effect_pending` around the wait like any other tool call, so a hard kill leaves a pending journal that `store.begin(..., recover: true)` marks `turn_interrupted` on resume.
+
 A turn has four observable effect boundaries:
 
 1. **Submission**: `store.pending` records `turn_pending` with the complete message list before every provider submission. No journal update happens after an uncertain provider submission except the subsequent effect or commit record, or the explicit abort reset below when the live driver stops the turn.

@@ -1,5 +1,6 @@
 ##! One submission and effect loop for every presentation.
 
+use composition.child as child_actions
 use composition.hooks as pre_hooks
 use composition.mcp_call
 use composition.subagent as child_tool
@@ -9,6 +10,7 @@ use mcp.children
 use permission.rules as permission
 use provider.wire
 use random
+use session.child as child_session
 use session.compact
 use session.store
 use tools.shell
@@ -32,6 +34,9 @@ export type Hooks = {
 }
 
 type ChildRun = {ran: Bool, failed: Str, turn: Outcome?}
+
+## Child record context for one background child turn: steering and its question tool.
+export type ChildTurn = {home: Path, id: Str, control: Path?}
 
 proc hooks_verdict(cmd: identity.Ask, workspace: Str, session: Str, tool_name: Str, tool_input: Map[Any], tool_use_id: Str) -> Str {
   let verdict = pre_hooks.verdict(cmd.home, workspace, hook_surface(cmd.mode), session, tool_name, tool_input, tool_use_id)
@@ -93,7 +98,8 @@ proc child_cancelled(control: Path?, session: Str) [fs, net, process, env, time,
   ((dir / f"cancel-{session}").exists() ?? false) or ((dir / "signal").exists() ?? false)
 }
 
-proc child_hooks() -> Hooks {
+## Hooks for a child turn: no events, ask rules deny, cancellation through the file.
+export proc child_hooks() -> Hooks {
   Hooks(emit: child_emit, decide: cli_decide, cancelled: child_cancelled)
 }
 
@@ -113,21 +119,35 @@ proc child_tool_outcome(arguments: Map[Any], outcome: child_tool.Outcome) -> ste
   step.ToolOutcome(arguments, outcome.success, outcome.text)
 }
 
-proc child_stopped(session: Str, stop: Stop, text: Str, steps: Int) -> step.ToolOutcome {
-  let status = match stop {
+proc stop_state_name(stop: Stop) -> Str {
+  match stop {
     EndTurn => "completed"
     Cancelled => "cancelled"
     Refused => "refused"
     MaxTurnRequests => "step_limit"
     MaxTokens => "token_limit"
   }
-  child_tool_outcome({}, child_tool.stopped(session, status, text, steps))
+}
+
+proc stop_child_state(stop: Stop) -> child_session.ChildState {
+  match stop {
+    EndTurn => child_session.STATE_COMPLETED
+    Cancelled => child_session.STATE_CANCELLED
+    Refused => child_session.STATE_REFUSED
+    MaxTurnRequests => child_session.STATE_STEP_LIMIT
+    MaxTokens => child_session.STATE_TOKEN_LIMIT
+  }
+}
+
+proc child_stopped(session: Str, stop: Stop, text: Str, steps: Int) -> step.ToolOutcome {
+  child_tool_outcome({}, child_tool.stopped(session, stop_state_name(stop), text, steps))
 }
 
 proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: Map[Any], hooks: Hooks, control: Path?, deadline: Int?) -> Result[step.ToolOutcome, Error] {
   let call = child_tool.parse(arguments) ?? { |outcome| return Ok(child_tool_outcome(arguments, outcome)) }
-  if call.action == "list" {
-    return Ok(child_tool_outcome(arguments, child_tool.listed(cmd.home, parent_id)))
+  if call.action in ["list", "status", "wait", "steer", "answer", "cancel", "start"] {
+    let outcome = child_actions.perform(cmd, parent_id, workspace, call) ?? { |cause| return Err(TurnError.Tool(cause)) }
+    return Ok(child_tool_outcome(arguments, outcome))
   }
   guard let settings = cmd.subagent else {
     return Ok(child_tool_outcome(arguments, child_tool.failed("subagent is unavailable in this profile")))
@@ -135,14 +155,6 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   let resume_flag = call.action == "resume"
   let child_id = if resume_flag { call.session } else { random.secure_bytes(16)?.hex() ?? "" }
   return Ok(child_tool_outcome(arguments, child_tool.failed("cannot allocate a child session"))) if child_id.is_empty()
-  let sidecar = cmd.home / f"sessions/v2/{child_id}/child.json"
-  if resume_flag {
-    let text = sidecar.read_text() ?? { |_| "" }
-    let recorded = json.decode(text) ?? { |_| null }
-    let fields = recorded.require(Map[Any]) ?? {}
-    let owner = (fields.get("parent") ?? null).require(Str) ?? ""
-    return Ok(child_tool_outcome(arguments, child_tool.failed("unknown child session"))) unless owner == parent_id
-  }
   var child_policy = cmd.policy
   child_policy["subagent"] = "deny"
   child_policy["toolbox"] = "deny"
@@ -154,11 +166,22 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     rules: cmd.rules, policy: child_policy, permission_mode: cmd.permission_mode, workspace:, mcp_limit: 0, system: cmd.system,
     tools: child_tools, auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
   )
-  let child_state = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, resume_flag, resume_flag) ?? { |cause|
-    return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({cause.message})")))
+  let self_run = child_session.self_identity() ?? { |_| null }
+  var attempt = 1
+  if resume_flag {
+    let opened = child_session.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), child_session.MODE_SYNC, self_run) ?? {
+      return Ok(child_tool_outcome(arguments, child_tool.failed(.message)))
+    }
+    attempt = opened.attempts
+  }
+  let child_state = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, resume_flag, resume_flag) ?? {
+    let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, f"child session cannot be opened ({.message})")
+    return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({.message})")))
   }
   if !resume_flag {
-    let _ = sidecar.write_atomic(json.encode({parent: parent_id, prompt: child_tool.clip(call.prompt), created_at: time.now()}) ?? "{}")
+    let _ = child_session.create_sync(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), self_run) ?? {
+      return Ok(child_tool_outcome(arguments, child_tool.failed(f"child record cannot be created ({.message})")))
+    }
   }
   let now = time.monotonic() ?? 0
   let budget = now + settings.timeout_ms * 1000000
@@ -216,23 +239,40 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   } else {
     outcome = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline)
   }
+  var terminal: child_session.ChildState = child_session.STATE_FAILED
+  var result: child_session.ChildResult? = null
+  var error_text = null
+  match outcome {
+    Ok(settled) => {
+      terminal = stop_child_state(settled.stop)
+      result = child_session.make_result(settled.text, settled.steps, settled.inputs, settled.outputs)
+    }
+    Err(cause) => {
+      let _ = store.abort(child_state)
+      error_text = turn_failure_text(cause)
+    }
+  }
+  let _ = child_session.finish(cmd.home, child_id, attempt, terminal, result, error_text)
   match outcome {
     Ok(settled) => {
       if settled.stop == EndTurn {
         return Ok(child_tool_outcome(arguments, child_tool.completed(child_id, settled.text, settled.steps, settled.inputs, settled.outputs)))
       }
-      return Ok(child_stopped(child_id, settled.stop, settled.text, settled.steps))
+      Ok(child_stopped(child_id, settled.stop, settled.text, settled.steps))
     }
-    Err(cause) => { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child turn failed ({turn_failure_text(cause)})"))) }
+    Err(cause) => Ok(child_tool_outcome(arguments, child_tool.failed(f"child turn failed ({turn_failure_text(cause)})")))
   }
 }
 
-proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?) -> Result[Outcome, Error] {
+## One submission and effect loop. A child turn adds its question schema, drains steering
+## notes at each submission boundary and handles the child-only question tool.
+export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
   let menu = toolbox.system_text(host, cmd.policy, cmd.tools, cmd.permission_mode)
   let system = if menu.is_empty() { cmd.system } else if cmd.system.is_empty() { menu } else { f"{cmd.system}\n{menu}" }
-  let config = step.config_of(cmd, id, workspace, children.schemas(host), system) ?? { |cause| return Err(TurnError.Config(cause)) }
+  let schemas = [@children.schemas(host), @extra]
+  let config = step.config_of(cmd, id, workspace, schemas, system) ?? { |cause| return Err(TurnError.Config(cause)) }
   var history = []
   var compaction_inputs = 0
   var compaction_outputs = 0
@@ -284,6 +324,14 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
   loop {
     if hooks.cancelled(control, id) {
       return stop_outcome(.Cancelled, state, current.inputs, current.outputs, current.calls, current.step, id, "")
+    }
+    if let turn = child_turn {
+      if current.phase == .NeedSubmit and current.inflight == null {
+        let notes = child_session.drain_steer(turn.home, turn.id) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        for note in notes {
+          current = {...current, messages: [@current.messages, {role: "user", content: f"Steering note from parent: {note.text}"}]}
+        }
+      }
     }
     let advanced = step.advance(current) ?? { |cause| return Err(TurnError.Tool(cause)) }
     current = advanced.state
@@ -352,11 +400,18 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
           }
         }
         let bridge = if name == "shell" or name == "toolbox" { mcp_call.open(host, cmd.policy, cmd.permission_mode) ?? { |_| null } } else { null }
-        let allowed_subagent = name == "subagent" and ((runnable.payload.get("decision") ?? null).require(Str) ?? "") == "allow"
-        let tool_outcome = if allowed_subagent {
-          subagent_run(cmd, id, workspace, arguments, hooks, control, deadline) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        let allowed = ((runnable.payload.get("decision") ?? null).require(Str) ?? "") == "allow"
+        let allowed_subagent = name == "subagent" and allowed
+        let allowed_question = name == "question" and allowed
+        var tool_outcome = step.ToolOutcome(arguments, false, "")
+        if allowed_subagent {
+          tool_outcome = subagent_run(cmd, id, workspace, arguments, hooks, control, deadline) ?? { |cause| return Err(TurnError.Tool(cause)) }
+        } else if allowed_question {
+          if let turn = child_turn {
+            tool_outcome = child_session.ask_parent(turn.home, turn.id, turn.control, deadline, arguments) ?? { |cause| return Err(TurnError.Tool(cause)) }
+          }
         } else {
-          exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge) ?? { |cause| return Err(TurnError.Tool(cause)) }
+          tool_outcome = exec.run_tool(runnable, host, shell.Cancel(cancel: cancel_file, deadline:, global_cancel:), bridge) ?? { |cause| return Err(TurnError.Tool(cause)) }
         }
         if let live = bridge { mcp_call.close(live) }
         let status = if tool_outcome.success { "completed" } else { "error" }

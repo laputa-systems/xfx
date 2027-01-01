@@ -54,7 +54,7 @@ In v1 this is a contract document and the command surface; consumers may still r
 
 - `id`: stable 32-hex session id, identical across migration and resume.
 - `workspace.cwd`: resolved absolute workspace path. `workspace.worktree`: worktree root or `null`.
-- `lineage.parent_id`: parent session id for subagents or `null`; `lineage.relation`: `"subagent"`, `"compaction"`, or `null`; `lineage.resumed_from`: prior session id or `null`.
+- `lineage.parent_id`: parent session id from the child record (`sessions/v2/<id>/child.json`) for subagents or `null`; `lineage.relation`: `"subagent"`, `"compaction"`, or `null`; `lineage.resumed_from`: prior session id or `null`.
 - `producer`: `{"harness": "xfx" | "xd", "version": "<harness version>"}`.
 
 ### `entries` — ordered conversation records

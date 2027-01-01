@@ -152,13 +152,25 @@ proc read_json_file(path: Path) -> Any {
   json.decode(text) ?? { |_| return null }
 }
 
+proc lineage_of(home: Path, session: Str) -> Map[Any] {
+  let missing: Map[Any] = {parent_id: null, relation: null, resumed_from: null}
+  let text = (home / f"sessions/v2/{session}/child.json").read_text() ?? { |_| "" }
+  return missing when text.is_empty()
+  let decoded = json.decode(text) ?? { |_| null }
+  guard let fields = decoded.require(Map[Any]) else { return missing }
+  let parent = (fields.get("parent") ?? null).require(Str) ?? ""
+  return missing if parent.is_empty()
+  let row: Map[Any] = {parent_id: parent, relation: "subagent", resumed_from: null}
+  row
+}
+
 proc session_properties(home: Path, session: Str, provenance: Str, cwd: Str, created_at: Int?, updated_at: Int?) -> Map[Any] {
   {
     id: session,
     store_root: f"{home.resolve() ?? { |_| home }}",
     provenance: provenance,
     workspace: {cwd: cwd, worktree: null},
-    lineage: {parent_id: null, relation: null, resumed_from: null},
+    lineage: lineage_of(home, session),
     producer: {harness: "xfx", version: identity.VERSION},
     created_at: created_at,
     updated_at: updated_at,
