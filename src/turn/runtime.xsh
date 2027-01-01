@@ -12,6 +12,7 @@ use provider.wire
 use random
 use session.child as child_session
 use session.compact
+use session.route_fallback as route_fallback
 use session.store
 use tools.shell
 use turn.exec
@@ -159,30 +160,65 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
   child_policy["subagent"] = "deny"
   child_policy["toolbox"] = "deny"
   let child_tools = [name for name in cmd.tools if name != "subagent" and name != "toolbox"]
+  let self_run = child_session.self_identity() ?? { |_| null }
+  let candidates = route_fallback.candidates(settings, cmd.provider, cmd.route, cmd.url, cmd.auth_path)
+  let chosen = route_fallback.choose(workspace, candidates, time.now()) ?? { return Ok(child_tool_outcome(arguments, child_tool.failed(f"child routes cannot be read ({.message})"))) }
+  var attempt = 1
+  guard let route = chosen.route else {
+    let detail = chosen.detail ?? "every child route is in cooldown"
+    if resume_flag {
+      let opened = child_session.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), child_session.MODE_SYNC, self_run) ?? {
+        return Ok(child_tool_outcome(arguments, child_tool.failed(.message)))
+      }
+      attempt = opened.attempts
+    } else {
+      let _ = child_session.create_sync(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), self_run) ?? {
+        return Ok(child_tool_outcome(arguments, child_tool.failed(f"child record cannot be created ({.message})")))
+      }
+    }
+    let _ = route_fallback.write_route(cmd.home, child_id, route_fallback.RouteFields(route: null, status: child_session.ROUTE_EXHAUSTED, tried: [], detail: detail)) ?? { |_| () }
+    let message = route_fallback.exhausted_text(detail)
+    let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, message)
+    return Ok(child_tool_outcome(arguments, child_tool.failed(message)))
+  }
+  let via = identity.route_of_name(route.route) ?? { |cause| return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({cause.message})"))) }
+  let chosen_effort = identity.effort_of(route.effort) ?? { |cause| return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route is invalid ({cause.message})"))) }
   let child_ask = identity.Ask(
-    home: cmd.home, provider: cmd.provider, route: cmd.route, url: cmd.url, model: settings.model, effort: settings.effort,
+    home: cmd.home, provider: route.provider, route: via, url: route.url, model: route.model, effort: chosen_effort,
     prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,
     steps: settings.steps, timeout: time.millis(settings.timeout_ms), timeout_ms: settings.timeout_ms,
     rules: cmd.rules, policy: child_policy, permission_mode: cmd.permission_mode, workspace:, mcp_limit: 0, system: cmd.system,
-    tools: child_tools, auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
+    tools: child_tools, auth_path: route.auth_path, subagent: null, compaction: cmd.compaction,
   )
-  let self_run = child_session.self_identity() ?? { |_| null }
-  var attempt = 1
   if resume_flag {
-    let opened = child_session.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), child_session.MODE_SYNC, self_run) ?? {
+    let opened = child_session.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), route.model, route.effort, child_session.MODE_SYNC, self_run) ?? {
       return Ok(child_tool_outcome(arguments, child_tool.failed(.message)))
     }
     attempt = opened.attempts
   }
-  let child_state = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, resume_flag, resume_flag) ?? {
+  var session_provider = route.provider
+  var session_model = route.model
+  if resume_flag {
+    if let Ok(summary) = store.inspect(cmd.home, child_id) {
+      session_provider = summary.provider
+      session_model = summary.model
+    }
+  }
+  let child_state = store.begin(cmd.home, workspace, child_id, session_provider, session_model, resume_flag, resume_flag) ?? {
     let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, f"child session cannot be opened ({.message})")
     return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({.message})")))
   }
   if !resume_flag {
-    let _ = child_session.create_sync(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), self_run) ?? {
+    let _ = child_session.create_sync(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), route.model, route.effort, self_run) ?? {
       return Ok(child_tool_outcome(arguments, child_tool.failed(f"child record cannot be created ({.message})")))
     }
   }
+  let route_status: child_session.RouteStatus = if chosen.skipped.is_empty() { child_session.ROUTE_SELECTED } else { child_session.ROUTE_SKIPPED }
+  let tried = [route_fallback.label_of(route)]
+  let _ = route_fallback.write_route(cmd.home, child_id, route_fallback.RouteFields(route: route_fallback.target_of(route), status: route_status, tried:, detail: chosen.detail)) ?? {
+    return Ok(child_tool_outcome(arguments, child_tool.failed(f"child route cannot be recorded ({.message})")))
+  }
+  let route_run = route_fallback.Run(workspace:, home: cmd.home, child: child_id, remaining: route_fallback.remaining_after(candidates, chosen.index), tried:)
   let now = time.monotonic() ?? 0
   let budget = now + settings.timeout_ms * 1000000
   var child_deadline = budget
@@ -199,7 +235,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     var failed = ""
     for item in work |> par-map(jobs: 2) { |index|
       if index == 0 {
-        let finished = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline)
+        let finished = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run)
         let _ = done.write_atomic("1")
         match finished {
           Ok(value) => Ok(ChildRun(true, "", value))
@@ -237,7 +273,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
       outcome = Ok(value)
     }
   } else {
-    outcome = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline)
+    outcome = execute(child_ask, child_id, child_state, child_hooks(), child_host, control, child_deadline, route: route_run)
   }
   var terminal: child_session.ChildState = child_session.STATE_FAILED
   var result: child_session.ChildResult? = null
@@ -266,8 +302,9 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
 
 ## One submission and effect loop. A child turn adds its question schema, drains steering
 ## notes at each submission boundary and handles the child-only question tool.
-export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null) -> Result[Outcome, Error] {
+export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
+  var route_run = route
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
   let menu = toolbox.system_text(host, cmd.policy, cmd.tools, cmd.permission_mode)
   let system = if menu.is_empty() { cmd.system } else if cmd.system.is_empty() { menu } else { f"{cmd.system}\n{menu}" }
@@ -362,6 +399,36 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         match outcome {
           Ok(value) => { finding = value }
           Err(cause) => {
+            if let running = route_run {
+              let now = time.now()
+              let label = route_fallback.label_parts(current.config.provider, current.config.model, current.config.effort)
+              let route_target = child_session.RouteTarget(provider: current.config.provider, model: current.config.model, effort: current.config.effort)
+              if let recognized = route_fallback.refusal(cause.message, now) {
+                let _ = route_fallback.record_refusal(running.workspace, current.config.provider, current.config.model, recognized, now) ?? { |problem| return Err(TurnError.Provider(problem)) }
+                let detail = route_fallback.refusal_detail(label, cause.message)
+                let trail = [@running.trail, detail]
+                # A route may only be switched before any tool effect is committed in this attempt.
+                if current.calls.is_empty() and current.seen.is_empty() and current.step == 0 {
+                  let picked = route_fallback.choose(running.workspace, running.remaining, now) ?? { |problem| return Err(TurnError.Provider(problem)) }
+                  var next_trail = trail
+                  if let skipped = picked.detail { next_trail = [@trail, f"skipped {skipped}"] }
+                  if let next = picked.route {
+                    let next_tried = [@running.tried, route_fallback.label_of(next)]
+                    let combined = next_trail.join("; ")
+                    let _ = route_fallback.write_route(running.home, running.child, route_fallback.RouteFields(route: route_fallback.target_of(next), status: child_session.ROUTE_FALLBACK, tried: next_tried, detail: route_fallback.clip_detail(combined))) ?? { |problem| return Err(TurnError.Provider(problem)) }
+                    current = {...current, config: {...current.config, provider: next.provider, route: next.route, url: next.url, model: next.model, effort: next.effort, auth_path: next.auth_path}, inflight: null}
+                    route_run = route_fallback.Run(workspace: running.workspace, home: running.home, child: running.child, remaining: route_fallback.remaining_after(running.remaining, picked.index), tried: next_tried, trail: next_trail)
+                    continue
+                  }
+                  let combined = next_trail.join("; ")
+                  let message = route_fallback.exhausted_text(combined)
+                  let _ = route_fallback.write_route(running.home, running.child, route_fallback.RouteFields(route: route_target, status: child_session.ROUTE_EXHAUSTED, tried: running.tried, detail: route_fallback.clip_detail(combined))) ?? { |_| () }
+                  return Err(TurnError.Provider(error.failure(message)))
+                }
+                return Err(TurnError.Provider(cause))
+              }
+              return Err(TurnError.Provider(cause))
+            }
             if interactive {
               let stop: Stop = if cause is wire.StreamError.Interrupted or cause is Timeout { Cancelled } else { Refused }
               if cmd.mode == .Acp and rx"^(subscription route rejected \([0-9]{3}\)(: [A-Za-z0-9_.-]{1,64})?|provider response failed: [A-Za-z0-9_.-]{1,64}|provider stream error: [A-Za-z0-9_.-]{1,64})$".matches(cause.message) {

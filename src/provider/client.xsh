@@ -159,6 +159,17 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
   Ok(Request(headers:, body: json.encode(common)?))
 }
 
+proc rejection_message(status: Int, detail: Str, headers: List[Header]) -> Str {
+  let delays = [h.value.trim() for h in headers if h.name.lower() == "retry-after"]
+  let flat = detail.replace("\n", with: " ").replace("\r", with: " ").replace("\t", with: " ").trim()
+  let raw = bytes.from_text(flat)
+  let bounded = if raw.len() <= 300 { flat } else { (raw.slice(0, 300).utf8() ?? "") + "..." }
+  var text = f"provider request rejected ({status})"
+  if !delays.is_empty() { text += f": retry-after {delays[0]}" }
+  if !bounded.is_empty() { text += if delays.is_empty() { f": {bounded}" } else { f"; {bounded}" } }
+  text
+}
+
 ## Send one encoded provider submission with the serialized route and model identity.
 export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: Bool, outbound: Request, retryable: Bool, responses: Bool, cancel: Path? = null, deadline: Int? = null, global_cancel: Path? = null) -> Result[wire.Reply, Error] {
   if responses {
@@ -174,7 +185,13 @@ export proc exchange_request(url: Str, timeout: Duration, model: Str, gateway: B
       let delays = [h.value for h in response.headers if h.name.lower() == "retry-after"]
       continue if delays == ["0"]
     }
-    fail "request rejected" unless response.status == 200
+    if response.status != 200 {
+      var detail = ""
+      if let Ok(part) = response.read(4096, timeout: 200ms) {
+        if let found = part { detail = found.utf8() ?? "" }
+      }
+      fail rejection_message(response.status, detail, response.headers)
+    }
     let types = [h.value.split(";")[0].trim().lower() for h in response.headers if h.name.lower() == "content-type"]
     fail "expected event stream" unless types == ["text/event-stream"]
     let reply = wire.receive(response, model, gateway, cancel, deadline, global_cancel)?

@@ -8,6 +8,7 @@ use mcp.children
 use process
 use session.child
 use session.child_process as runner
+use session.route_fallback as route_fallback
 use session.store
 use time
 use turn.runtime
@@ -81,7 +82,15 @@ proc run_child(home: Path, id: Str) {
     child.remove_job(home, id) ?? { |_| () }
     return Err(.)
   }
-  let state = store.begin(home, payload.workspace, id, payload.provider, payload.model, true, true) ?? {
+  # A resumed child keeps the session journal identity it was created with even when this
+  # attempt selected another route.
+  var session_provider = payload.provider
+  var session_model = payload.model
+  if let Ok(summary) = store.inspect(home, id) {
+    session_provider = summary.provider
+    session_model = summary.model
+  }
+  let state = store.begin(home, payload.workspace, id, session_provider, session_model, true, true) ?? {
     child.finish(home, id, payload.attempt, child.STATE_FAILED, null, f"child session cannot be opened ({.message})")
     child.remove_job(home, id)
     return Ok(())
@@ -90,7 +99,8 @@ proc run_child(home: Path, id: Str) {
   let host = children.Host([])
   let hooks = runtime.child_hooks()
   let turn = runtime.ChildTurn(home:, id:, control:)
-  let outcome = runtime.execute(ask, id, state, hooks, host, control, deadline, extra: [child_tool.question_schema()], child_turn: turn)
+  let route_run = route_fallback.Run(workspace: payload.workspace, home:, child: id, remaining: payload.routes, tried: [route_fallback.label_parts(payload.provider, payload.model, payload.effort)])
+  let outcome = runtime.execute(ask, id, state, hooks, host, control, deadline, extra: [child_tool.question_schema()], child_turn: turn, route: route_run)
   let latest = child.load(home, id) ?? { |_| return Err(error.failure("child record is unreadable")) }
   var cancelled = (control / f"cancel-{id}").exists() ?? false
   if let record = latest { if record.cancel_requested { cancelled = true } }

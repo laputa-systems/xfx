@@ -76,8 +76,11 @@ export type Ask = {
   compaction: Compaction = DEFAULT_COMPACTION,
 }
 
-## Pinned child model and effort with step and time budget for the subagent tool.
-export type Subagent = {model: Str, effort: Effort, steps: Int, timeout_ms: Int}
+## One pinned child route target: provider, its route and connection, and the pinned model and effort.
+export type SubagentRoute = {provider: Str, route: Str, url: Str, model: Str, effort: Str, auth_path: Str? = null}
+
+## Pinned child model and effort with step and time budget and optional ordered fallback routes.
+export type Subagent = {model: Str, effort: Effort, steps: Int, timeout_ms: Int, routes: List[SubagentRoute] = []}
 
 ## Validated ACP server settings.
 export type AcpConfig = {
@@ -381,16 +384,17 @@ proc approval(model: Str, effort: Effort, route: Route, credential_file: Bool) -
   Ok(())
 }
 
-proc subagent_of(raw: Map[Any], parent_model: Str, parent_effort: Effort, route: Route, credential_file: Bool) -> Result[Subagent, Error] {
+proc subagent_of(raw: Map[Any], provider: Str, route: Route, parent_model: Str, parent_effort: Effort, target: Target) -> Result[Subagent, Error] {
   var model = parent_model
   var effort = parent_effort
   var steps = 8
   var timeout_ms = 600000
+  var routes: List[SubagentRoute] = []
   if "subagent" in raw {
     guard let fields = (raw.get("subagent") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid subagent settings")) }
     for {key, value} in fields {
       let _ = value
-      return Err(InputError.Invalid("unknown subagent setting")) unless key in ["model", "effort", "max_steps", "timeout_seconds"]
+      return Err(InputError.Invalid("unknown subagent setting")) unless key in ["model", "effort", "max_steps", "timeout_seconds", "routes"]
     }
     if "model" in fields {
       guard let text = (fields.get("model") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent model")) }
@@ -411,9 +415,33 @@ proc subagent_of(raw: Map[Any], parent_model: Str, parent_effort: Effort, route:
       return Err(InputError.Invalid("invalid subagent timeout_seconds")) unless value >= 1 and value <= 3600
       timeout_ms = value * 1000
     }
+    if "routes" in fields {
+      guard let items = (fields.get("routes") ?? null).require(List[Any]) else { return Err(InputError.Invalid("invalid subagent routes")) }
+      return Err(InputError.Invalid("invalid subagent routes")) if items.is_empty() or items.len() > 8
+      guard let providers = (raw.get("providers") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid proxy")) }
+      for item in items {
+        guard let entry = item.require(Map[Any]) else { return Err(InputError.Invalid("invalid subagent route")) }
+        for {key, value} in entry {
+          let _ = value
+          return Err(InputError.Invalid("unknown subagent route setting")) unless key in ["provider", "model", "effort"]
+        }
+        guard let name = (entry.get("provider") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent route provider")) }
+        return Err(InputError.Invalid("unknown subagent route provider")) unless name in providers
+        guard let raw_model = (entry.get("model") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent route model")) }
+        let route_model = raw_model.trim()
+        return Err(InputError.Invalid("empty subagent route model")) if route_model.is_empty()
+        return Err(InputError.Invalid("invalid subagent route model")) if route_model.byte_len() > 200
+        guard let raw_effort = (entry.get("effort") ?? null).require(Str) else { return Err(InputError.Invalid("invalid subagent route effort")) }
+        let route_effort = effort_of(raw_effort)?
+        let route_chosen = route_of(name)
+        let route_target = connection_of(raw, name, route_chosen)?
+        approval(route_model, route_effort, route_chosen, route_target.auth_path != null)?
+        routes += [SubagentRoute(provider: name, route: route_name(route_chosen), url: url_for(route_chosen, route_target.endpoint), model: route_model, effort: effort_name(route_effort), auth_path: route_target.auth_path)]
+      }
+    }
   }
-  approval(model, effort, route, credential_file)?
-  Ok(Subagent(model:, effort:, steps:, timeout_ms:))
+  approval(model, effort, route, target.auth_path != null)?
+  Ok(Subagent(model:, effort:, steps:, timeout_ms:, routes:))
 }
 
 proc context_window_of(raw: Map[Any], provider: Str, model: Str) -> Result[Int?, Error] {
@@ -539,7 +567,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let rules = permission.decode(policy.get("read") ?? "deny")
   let mcp_limit = mcp_limit_of(raw)?
   let tools = tools_of(raw)?
-  let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
+  let subagent = subagent_of(raw, provider, route, model, effort, target)?
   let compaction = compaction_of(raw, provider, model)?
   Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, permission_mode: pmode.Ask, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent, compaction:))
 }
@@ -646,7 +674,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if "--log-file" in values { log_file = values["--log-file"] }
   if log_file != null and log_file.is_empty() { return Err(InputError.Invalid("empty log path")) }
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
-  let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
+  let subagent = subagent_of(raw, provider, route, model, effort, target)?
   let compaction = compaction_of(raw, provider, model)?
   Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:))
 }

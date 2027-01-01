@@ -7,6 +7,7 @@ use json
 use random
 use session.child
 use session.child_process as runner
+use session.route_fallback as route_fallback
 use session.store
 use time
 
@@ -37,6 +38,13 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
   }
   var error: Any = null
   if let message = record.error { error = message }
+  var route_row: Any = null
+  if let chosen = record.route {
+    let row: Map[Any] = {provider: chosen.provider, model: chosen.model, effort: chosen.effort}
+    route_row = row
+  }
+  var fallback_detail: Any = null
+  if let detail = record.fallback_detail { fallback_detail = detail }
   let body: Map[Any] = {
     session: id,
     parent: record.parent,
@@ -58,6 +66,10 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
     run: run_row,
     pending_steers: record.steers.len(),
     steers: record.steer_count,
+    route: route_row,
+    route_status: child.route_status_name(record.route_status),
+    routes_tried: record.routes_tried,
+    fallback_detail: fallback_detail,
   }
   body
 }
@@ -93,26 +105,47 @@ proc start_child(cmd: identity.Ask, parent_id: Str, workspace: Str, call: child_
   if !resuming {
     child_id = random.secure_bytes(16)?.hex()
     return Ok(failed_call("", "cannot allocate a child session")) when child_id.is_empty()
-    let opened = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, false) ?? {
-      return Ok(failed_call(child_id, f"child session cannot be opened ({.message})"))
+  }
+  let candidates = route_fallback.candidates(settings, cmd.provider, cmd.route, cmd.url, cmd.auth_path)
+  let now = time.now()
+  let chosen = route_fallback.choose(workspace, candidates, now) ?? { return Ok(failed_call(child_id, f"child routes cannot be read ({.message})")) }
+  var model = settings.model
+  var effort = identity.effort_name(settings.effort)
+  if let route = chosen.route { model = route.model; effort = route.effort }
+  if !resuming {
+    if let route = chosen.route {
+      let opened = store.begin(cmd.home, workspace, child_id, route.provider, route.model, false) ?? { return Ok(failed_call(child_id, f"child session cannot be opened ({.message})")) }
+      let _ = opened
     }
-    let _ = opened
-    let _ = child.create_queued(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort)) ?? {
+    let _ = child.create_queued(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort) ?? {
       return Ok(failed_call(child_id, f"child record cannot be created ({.message})"))
     }
   } else {
-    let _ = child.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), settings.model, identity.effort_name(settings.effort), child.MODE_BACKGROUND, null) ?? {
+    let _ = child.begin_next(cmd.home, child_id, parent_id, workspace, child_tool.clip(call.prompt), model, effort, child.MODE_BACKGROUND, null) ?? {
       return Ok(failed_call(child_id, .message))
     }
   }
   let record = child.load(cmd.home, child_id) ?? { return Ok(failed_call(child_id, .message)) }
   guard let current = record else { return Ok(failed_call(child_id, "child record is missing")) }
+  guard let route = chosen.route else {
+    let detail = chosen.detail ?? "every child route is in cooldown"
+    let _ = route_fallback.write_route(cmd.home, child_id, route_fallback.RouteFields(route: null, status: child.ROUTE_EXHAUSTED, tried: [], detail: detail)) ?? { |_| () }
+    let message = route_fallback.exhausted_text(detail)
+    let _ = child.finish(cmd.home, child_id, current.attempts, child.STATE_FAILED, null, message)
+    return Ok(failed_call(child_id, message))
+  }
+  let status: child.RouteStatus = if chosen.skipped.is_empty() { child.ROUTE_SELECTED } else { child.ROUTE_SKIPPED }
+  let tried = [route_fallback.label_of(route)]
+  let _ = route_fallback.write_route(cmd.home, child_id, route_fallback.RouteFields(route: route_fallback.target_of(route), status:, tried:, detail: chosen.detail)) ?? {
+    return Ok(failed_call(child_id, f"child route cannot be recorded ({.message})"))
+  }
   let job = child.ChildJob(
     v: 1, child: child_id, parent: parent_id, owner: parent_id, workspace:, prompt: call.prompt,
-    attempt: current.attempts, surface: child.surface_of(cmd.mode), provider: cmd.provider, route: identity.route_name(cmd.route),
-    url: cmd.url, model: settings.model, effort: identity.effort_name(settings.effort), steps: settings.steps,
+    attempt: current.attempts, surface: child.surface_of(cmd.mode), provider: route.provider, route: route.route,
+    url: route.url, model: route.model, effort: route.effort, steps: settings.steps,
     timeout_ms: settings.timeout_ms, policy: child_policy_of(cmd.policy), permission_mode: cmd.permission_mode,
-    rules: cmd.rules, system: cmd.system, tools: child_tools_for(cmd.tools), auth_path: cmd.auth_path, compaction: cmd.compaction,
+    rules: cmd.rules, system: cmd.system, tools: child_tools_for(cmd.tools), auth_path: route.auth_path, compaction: cmd.compaction,
+    routes: route_fallback.remaining_after(candidates, chosen.index),
   )
   child.write_job(cmd.home, child_id, job) ?? {
     let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child job cannot be written ({.message})")

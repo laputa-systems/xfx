@@ -10,14 +10,21 @@ The child's model and effort are pinned in `settings.json` (same profile home), 
 {
   "tools": ["read_file", "edit_file", "shell", "subagent"],
   "permission": {"*": "deny", "read": "allow", "edit": "allow", "shell": "ask", "subagent": "allow"},
-  "subagent": {"model": "deepseek/deepseek-v4.1-flash-1214", "effort": "high", "max_steps": 6, "timeout_seconds": 600}
+  "subagent": {
+    "model": "deepseek-v4.1-flash", "effort": "high", "max_steps": 6, "timeout_seconds": 600,
+    "routes": [
+      {"provider": "opencode-go", "model": "deepseek-v4.1-flash", "effort": "high"},
+      {"provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash-1214", "effort": "max"}
+    ]
+  }
 }
 ```
 
 - `model` and `effort` default to the parent's model and effort; `effort` is one of `low`, `medium`, `high`, `xhigh`, `max`.
 - `max_steps` (1–200, default 8) bounds the child's provider requests; `timeout_seconds` (1–3600, default 600) bounds one child attempt.
+- `routes` (optional, 1–8 entries) is the ordered list of pinned route targets a child attempt may use: each entry is `{provider, model, effort}` with all three required and no other keys. `provider` must name a connection in `providers` that passes the parent's route validation (protocol, loopback or trusted endpoint, credential file); `model` is a trimmed non-empty model id of at most 200 bytes; `effort` is one of the five levels; the `openrouter` and credential-file `gateway` pin applies to each entry (`deepseek/deepseek-v4.1-flash-1214` at `low`, `high` or `max`). Without `routes`, the single route is the parent's provider, route and URL with `subagent.model` and `subagent.effort`.
 - Child settings pass the same route approval as the parent: on the `openrouter` and credential-file `gateway` routes the child model must be `deepseek/deepseek-v4.1-flash-1214` and the effort `low`, `high` or `max`.
-- Unknown keys, wrong types and unapproved child model/effort make the profile invalid (`xfx ask`, `acp`, `tui` exit 2 with `invalid subagent …`).
+- Unknown keys (including in a route entry), wrong types, an empty or oversized `routes`, an unknown route provider and an unapproved child model/effort make the profile invalid (`xfx ask`, `acp`, `tui` exit 2 with `invalid subagent …`, `unknown subagent route setting`, `unknown subagent route provider` or `unapproved --model or --effort`).
 
 ## Tool calls
 
@@ -58,11 +65,15 @@ A child snapshot (the result of `status`, `wait`, `answer`, `cancel` and each `l
   "error": null,
   "run": null,
   "pending_steers": 0,
-  "steers": 0
+  "steers": 0,
+  "route": {"provider": "opencode-go", "model": "deepseek-v4.1-flash", "effort": "high"},
+  "route_status": "selected",
+  "routes_tried": ["opencode-go/deepseek-v4.1-flash@high"],
+  "fallback_detail": null
 }
 ```
 
-`status` is one of `queued`, `running`, `question`, `completed`, `failed`, `cancelled`, `refused`, `step_limit` or `token_limit`. `question` is `{id, text, asked_at, answered_at}` while pending or once answered. `run` is `{pid, start, start_ms}` while a runner is active. `usage` is `null` until a turn has produced usage. `text` is bounded to 4 KiB with a truncation marker; the full committed transcript stays in the child session.
+`status` is one of `queued`, `running`, `question`, `completed`, `failed`, `cancelled`, `refused`, `step_limit` or `token_limit`. `route` is the selected route target `{provider, model, effort}` (null before selection or when every route is in cooldown); `route_status` is `pending`, `selected`, `skipped` (an earlier route is in a remembered cooldown), `fallback` (a pre-edit refusal switched to a later route) or `exhausted`; `routes_tried` lists the `provider/model@effort` labels of the routes this attempt used in order; `fallback_detail` is the bounded detail of the routing change (the refusal text or the skipped cooldown with its reset time), null when none. `question` is `{id, text, asked_at, answered_at}` while pending or once answered. `run` is `{pid, start, start_ms}` while a runner is active. `usage` is `null` until a turn has produced usage. `text` is bounded to 4 KiB with a truncation marker; the full committed transcript stays in the child session.
 
 `spawn` and `resume` keep their synchronous result shape (`{session, status, text, steps, usage}` for a completed turn; `cancelled`, `refused`, `step_limit`, `token_limit` or `failed` with `error` otherwise; `text` bounded to 24 KiB). Argument and permission failures use the usual tool error JSON (`tool_argument_error`, `tool_permission_denied`).
 
@@ -79,7 +90,7 @@ A child snapshot (the result of `status`, `wait`, `answer`, `cancel` and each `l
 
 A child session is a normal session under `<FX_HOME>/sessions/v2/<child id>/` (`log.jsonl` plus sealed `segments/NNNNNN.jsonl` when the journal rolls; provider and model are the pinned child ones), so `xfx observe --json` reports it and its usage like any other session; its `lineage` is `{parent_id: "<parent>", relation: "subagent", resumed_from: null}`.
 
-Beside the journal, `<child id>/child.json` is a typed `v: 1` record written atomically under `child.json.lock` (flushed directory): `parent`, `owner`, `owner_history`, `workspace`, `prompt`, `created_at`, `updated_at`, `model`, `effort`, `state`, `mode` (`sync` or `background`), `attempts`, `run`, `last_run`, `result`, `error`, `question`, `answer`, `steers`, `delivered`, `steer_count`, `cancel_requested`, and the optional admission seams `lease` and `worker` (both `null` until worktree admission exists). Legacy sidecars with only `parent`, `prompt` and `created_at` decode as completed synchronous children.
+Beside the journal, `<child id>/child.json` is a typed `v: 1` record written atomically under `child.json.lock` (flushed directory): `parent`, `owner`, `owner_history`, `workspace`, `prompt`, `created_at`, `updated_at`, `model`, `effort`, `state`, `mode` (`sync` or `background`), `attempts`, `run`, `last_run`, `result`, `error`, `question`, `answer`, `steers`, `delivered`, `steer_count`, `cancel_requested`, the route fields `route` (`{provider, model, effort}` or null), `route_status` (`pending`, `selected`, `skipped`, `fallback` or `exhausted`), `routes_tried` (`provider/model@effort` labels) and `fallback_detail`, and the optional admission seams `lease` and `worker` (both `null` until worktree admission exists). Legacy sidecars with only `parent`, `prompt` and `created_at` decode as completed synchronous children.
 
 - A background `start` creates the child session and a `queued` record, writes `<child id>/job.json` (the child configuration for this attempt), spawns the detached runner, and records the runner's PID and kernel start time (`start_ms`) as the record's `run`. The runner claims the attempt as `running` under the same record lock, holds `writer-<child>.lock` for its session and removes `job.json` when it settles.
 - `question` means the child is blocked in its `question` tool waiting for the parent's `answer`.
@@ -113,9 +124,46 @@ Parent turn cancellation keeps its existing behavior for synchronous children (t
 
 Child access is workspace-scoped: a child record is visible and controllable from any parent session in the same workspace. The first parent session is recorded in `parent`; every mutating action from a different parent session (`start` with `session`, `steer`, `answer`, `cancel`, sync `resume`) records the previous owner in `owner_history` and updates `owner`. `list` and parent-less `status` show every child in the workspace.
 
+## Routes, fallback and exhaustion memory
+
+A child attempt selects the first route of its ordered list that is not in a remembered provider cooldown (`subagent start`/`spawn`/`resume` select before the runner or sync turn opens the provider request; `start`, `spawn` and `resume` skip cooldown routes at once and, when every route is in cooldown, create the child record as `failed` with `route_status: exhausted`, `routes_tried: []`, the skipped cooldown detail and error `all subagent routes are exhausted: …` without contacting a provider). Skipped routes are named in `fallback_detail`; `route_status` is `skipped` instead of `selected`.
+
+When a request to the selected route fails with a **recognized provider refusal** before any tool effect has been committed in the attempt (no tool call has run yet: `step` is 0, no call is recorded and the prompt is the only message), the attempt continues on the next route in the same attempt and the same turn (no new child, attempt counter unchanged, the prompt and committed history are not resubmitted as a new turn):
+
+- Recognized refusals: an HTTP rejection with status 401, 403 or 429 (the provider client reports `provider request rejected (<status>): [retry-after <n>; ]<bounded body>`, subscription routes keep `subscription route rejected (<status>)`), usage/quota/rate-limit text or JSON (`GoUsageLimitError`, `usage limit`, `rate limit`, `quota`, `too many requests`, `insufficient credits`, `credits exhausted`, `plan limit`, `billing`, `subscription_sharing_usage_limit_exceeded`) and explicit unavailable-provider errors (`provider unavailable`, `model unavailable`, `service unavailable`, `provider.go-access`, `opencode-go subscription unavailable`, `an active opencode go subscription is required`, `subscription_lapsed`/`subscription_ended`/`subscription_paused`).
+- Every recognized refusal, pre- or post-edit, is remembered for its route (see below) and the route switch adds the new route to `routes_tried`, sets `route` (and the record's `model`/`effort`) to the new target, `route_status: fallback` and `fallback_detail` to the bounded refusal text (`<failed route label>: <provider error>[; skipped <cooldown>]`).
+- Once any tool effect has been committed in the attempt (a tool call was executed or denied), no switch happens: the attempt fails with the provider error (the recognized refusal is still remembered).
+- Unrecognized provider errors, network failures, timeouts and cancellation never switch routes and record nothing. Provider exchange failures in a child turn end it `failed` with the provider error text, including a child started from an interactive parent.
+- When the current route refuses and no later route is available or outside cooldown, the attempt fails with the typed error `all subagent routes are exhausted: <each tried route label and refusal, plus skipped cooldowns>`; the record is `failed` with `route_status: exhausted`, the last route in `route`, the refused labels in `routes_tried` and the bounded trail in `fallback_detail`.
+
+### Exhaustion store
+
+`<workspace>/.work/xfx/exhaustion.json` (`v: 1`, mode 0600) is written atomically under `<workspace>/.work/xfx/exhaustion.json.lock`:
+
+```json
+{
+  "v": 1,
+  "routes": {
+    "opencode-go/deepseek-v4.1-flash": {
+      "reason": "usage_limit",
+      "recorded_at": 1767225600000,
+      "reset_at": 1767363000000,
+      "source": "provider request rejected (429): retry-after 45; {"error":{"type":"GoUsageLimitError","message":"monthly limit, resets in 1d 14h"}}"
+    }
+  }
+}
+```
+
+- The key is `provider/model` (the effort is not part of the key), so a cooldown covers every route entry that uses the same provider and model in the workspace; `reason` is `usage_limit`, `rate_limit`, `unauthorized`, `forbidden` or `unavailable`; `recorded_at` and `reset_at` are epoch milliseconds; `source` is the refusal text collapsed to one line and bounded to 500 bytes.
+- `reset_at` comes from hints in the refusal text: duration phrases after `resets in`, `reset in`, `resets at`/`retry after` (`resets in 1d 14h`, `resets in 5d`, `resets in about 6 days`, `resets in 14d 3h`), `retry_after_s: 45`/`retry-after: 45` fields and the response `Retry-After` header (reported as `retry-after <n>`), using the largest named delay, clamped to 1 second–30 days; without a hint the default is 60 minutes.
+- An active entry for the same key is kept unchanged when the route fails again (a refusal never extends a running cooldown). Expired entries (`reset_at <= now`) are ignored by selection and pruned on the next selection or write. A malformed or unreadable store fails closed (`invalid exhaustion store` / `exhaustion store cannot be read`), failing the child attempt instead of silently ignoring the cooldown.
+- Selection and recording are per workspace (the `.work/xfx/` directory of the child's workspace, never the FX home). `status`, `list` and `wait` snapshots show `route`, `route_status`, `routes_tried` and `fallback_detail`; `start` returns the record state as usual.
+
 ## Limits
 
 - No worktree admission or writable-path scope enforcement yet: a child inherits the parent's workspace and runs in the parent's checkout. The record reserves `lease` and `worker` fields and the launcher/stop seam is `session.child_process.launch_child` / `stop_child` so admission can replace them.
 - Child transcripts are not merged into the parent's messages; only tool results cross back.
 - Background child output is written to `<FX_HOME>/sessions/v2/<child id>/runner.log`; there is no streaming progress event to the parent.
-- There is no automatic retry, tier fallback, or exhaustion memory.
+- Route fallback and exhaustion memory apply only to delegated child turns (`subagent spawn`, `resume` and `start`). Top-level interactive, headless `ask` and ACP turns keep the single configured route, stop on provider errors as before and neither read nor write the exhaustion store.
+- No automatic retry of a failed child attempt: after a post-edit refusal, an exhausted route list or an unrecognized provider error the attempt stays `failed` and a later `resume`/`start` begins a new attempt (which selects the first route outside cooldown). There is no probing of expired routes, no account-wide provider key and no fallback after edits.
+- The child session journal identity (`session_created` provider/model) is bound to the route selected when the session was created; a later attempt or an in-attempt fallback that uses another route keeps that header and records the serving route's model in its usage rows (`model`), while the child record's `route`, `model`/`effort` and `routes_tried` carry the actual route.

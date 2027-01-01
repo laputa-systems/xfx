@@ -64,9 +64,36 @@ proc field(object: Map[Any], key: Str) -> Result[Any, Error] {
   fail "missing JSON field"
 }
 
+proc bounded_summary(text: Str) -> Str {
+  let flat = text.replace("\n", with: " ").replace("\r", with: " ").replace("\t", with: " ").trim()
+  let raw = bytes.from_text(flat)
+  if raw.len() <= 300 { return flat }
+  (raw.slice(0, 300).utf8() ?? "") + "..."
+}
+
+proc error_summary(value: Any) -> Str {
+  if let Ok(text) = as_str(value) { return text }
+  var out = ""
+  if let Ok(fields) = as_object(value) {
+    for key in ["type", "code", "message"] {
+      if let Ok(inner) = fields.get(key) {
+        if let Ok(text) = as_str(inner) {
+          if !text.is_empty() {
+            if out.is_empty() { out = text } else { out = f"{out}: {text}" }
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
 proc check_error(object: Map[Any]) -> Result[Bool, Error] {
   if let Ok(value) = object.get("error") {
-    guard value == null else { fail "provider error" }
+    if value != null {
+      let summary = bounded_summary(error_summary(value))
+      return Err(error.failure(if summary.is_empty() { "provider error" } else { f"provider error: {summary}" }))
+    }
   }
   Ok(true)
 }

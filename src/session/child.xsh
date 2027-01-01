@@ -47,11 +47,20 @@ export enum ChildState: Str {
 ## Whether a child runs inside the parent's tool call or in a detached runner.
 export enum ChildMode: Str { Sync = "sync", Background = "background" }
 
+## Route state of the recorded attempt: pending before selection, selected on the first
+## route, skipped when an earlier route was in cooldown, fallback after a pre-edit refusal
+## switched routes, exhausted when no route could run.
+export enum RouteStatus: Str { Pending = "pending", Selected = "selected", Skipped = "skipped", Fallback = "fallback", Exhausted = "exhausted" }
+
+## One route target recorded on a child: provider, pinned model and effort.
+export type RouteTarget = {provider: Str, model: Str, effort: Str}
+
 ## Projection surface recorded in a job for the child turn.
 export enum Surface: Str { Text = "text", Json = "json", Events = "events", Acp = "acp", Interactive = "interactive" }
 
 const DEFAULT_STATE: ChildState = Completed
 const DEFAULT_MODE: ChildMode = Sync
+const DEFAULT_ROUTE_STATUS: RouteStatus = Pending
 ## Shared state value: the child is queued to run.
 export const STATE_QUEUED: ChildState = Queued
 ## Shared state value: the child is running.
@@ -74,6 +83,16 @@ export const STATE_TOKEN_LIMIT: ChildState = TokenLimit
 export const MODE_SYNC: ChildMode = Sync
 ## Shared mode value: a detached background child.
 export const MODE_BACKGROUND: ChildMode = Background
+## Shared route state: no route selected yet.
+export const ROUTE_PENDING: RouteStatus = Pending
+## Shared route state: the first route was selected without a fallback.
+export const ROUTE_SELECTED: RouteStatus = Selected
+## Shared route state: an earlier route was skipped because it is in cooldown.
+export const ROUTE_SKIPPED: RouteStatus = Skipped
+## Shared route state: a pre-edit refusal switched to a later route.
+export const ROUTE_FALLBACK: RouteStatus = Fallback
+## Shared route state: no route could run.
+export const ROUTE_EXHAUSTED: RouteStatus = Exhausted
 
 ## One attempt's process identity, recorded beside the runner launch.
 export type ChildRun = {pid: Int, start: Str, start_ms: Int}
@@ -115,6 +134,10 @@ export type ChildRecord = {
   owner_history: List[ChildOwnerChange] = [],
   lease: Str? = null,
   worker: Str? = null,
+  route: RouteTarget? = null,
+  route_status: RouteStatus = DEFAULT_ROUTE_STATUS,
+  routes_tried: List[Str] = [],
+  fallback_detail: Str? = null,
 }
 
 ## One child listed for a workspace, with the id taken from its session directory.
@@ -144,6 +167,18 @@ export type ChildJob = {
   tools: List[Str],
   auth_path: Str? = null,
   compaction: identity.Compaction,
+  routes: List[identity.SubagentRoute] = [],
+}
+
+## Render one route status for serialization.
+export pure route_status_name(status: RouteStatus) -> Str {
+  match status {
+    Pending => "pending"
+    Selected => "selected"
+    Skipped => "skipped"
+    Fallback => "fallback"
+    Exhausted => "exhausted"
+  }
 }
 
 ## Whether a state is one of the active runner states.
@@ -384,7 +419,8 @@ export proc begin_next(home: Path, id: Str, caller: Str, workspace: Str, prompt:
   let next_prompt = if claimed.prompt.is_empty() { prompt } else { claimed.prompt }
   let updated = {...claimed, state: next_state, mode: mode, attempts: current.attempts + 1,
     updated_at: now, run: run_value, result: null, error: null, question: null, answer: null, steers: [],
-    cancel_requested: false, prompt: next_prompt, model: model, effort: effort}
+    cancel_requested: false, prompt: next_prompt, model: model, effort: effort,
+    route: null, route_status: DEFAULT_ROUTE_STATUS, routes_tried: [], fallback_detail: null}
   save(home, id, updated)
   if mode == .Background {
     let _ = cancel_path(home, id).remove()
