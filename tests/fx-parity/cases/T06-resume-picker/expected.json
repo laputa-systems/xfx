@@ -1,0 +1,726 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T06-resume-picker",
+  "row": "T",
+  "title": "/resume lists the workspace session and Enter resumes it",
+  "tape_sha256": "354e83e310c51835e5e045356f13b0045d9611fb274f344ec24b75274eef25f4",
+  "checkpoints": [
+    {
+      "name": "sessions-list",
+      "frame": 15,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Sessions 1  [Current workspace]  All workspaces",
+            "runs": [
+              {
+                "col": 0,
+                "width": 10,
+                "text": "Sessions 1",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 12,
+                "width": 19,
+                "text": "[Current workspace]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 33,
+                "width": 14,
+                "text": "All workspaces",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  remembered prompt    workspace · now · 1 turn",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "remembered prompt",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 23,
+                "width": 24,
+                "text": "workspace · now · 1 turn",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab scope     enter resume     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab scope     enter resume     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "b6a2ae131addf68b54a1213842de7fa2e3941cd6772c20dab90256cdc1c808c2"
+    },
+    {
+      "name": "resumed",
+      "frame": 21,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: remembered prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 18,
+                "text": " remembered prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ remembered prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 17,
+                "text": "remembered prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  REMEMBERED_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑5 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑5 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 52,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "d4512caa02127ab60de05ffd0db13c8574aa3e17c281443f1fa8e79d6e2e8546"
+    }
+  ],
+  "final": {
+    "frame_count": 21,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 8,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: remembered prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 18,
+              "text": " remembered prompt",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ remembered prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 17,
+              "text": "remembered prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  REMEMBERED_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑5 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑5 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 52,
+              "text": " · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "d4512caa02127ab60de05ffd0db13c8574aa3e17c281443f1fa8e79d6e2e8546"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "WWUTtQ2Sf3-2",
+      "records": 22,
+      "kinds": {
+        "session_created": 1,
+        "set": 7,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 9,
+        "input_delivered": 1,
+        "turn_committed": 1,
+        "closed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/t06-resume-picker-1-9lAdDZ/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/t06-resume-picker-1-9lAdDZ/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/t06-resume-picker-1-9lAdDZ/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/t06-resume-picker-1-9lAdDZ/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/t06-resume-picker-1-9lAdDZ",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".index-recent",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "WWUTtQ2Sf3-2",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T06-resume-picker/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t06-resume-picker-1-9lAdDZ",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

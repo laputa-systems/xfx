@@ -1,0 +1,818 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S04-approval-shell-ask",
+  "row": "S",
+  "title": "in ask mode a shell call opens the approval screen and choice 1 allows it",
+  "tape_sha256": "49c7ff4ad24a8ec7b84d8a09c490b6b7151c84cc3230e33d2964f92793295a94",
+  "checkpoints": [
+    {
+      "name": "approval",
+      "frame": 18,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 16,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ make the file",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "make the file",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Running printf, echo",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 8,
+                "text": "Running ",
+                "fg": 245
+              },
+              {
+                "col": 10,
+                "width": 6,
+                "text": "printf",
+                "fg": 252
+              },
+              {
+                "col": 16,
+                "width": 2,
+                "text": ", ",
+                "fg": 245
+              },
+              {
+                "col": 18,
+                "width": 4,
+                "text": "echo",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  Permission needed · Choose one                                                           Command",
+            "runs": [
+              {
+                "col": 2,
+                "width": 30,
+                "text": "Permission needed · Choose one",
+                "bold": true
+              },
+              {
+                "col": 91,
+                "width": 7,
+                "text": "Command",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Would you like to run the following command?",
+            "runs": [
+              {
+                "col": 2,
+                "width": 44,
+                "text": "Would you like to run the following command?",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  $ # runs in your shell (<SHELL>)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 34,
+                "text": "  $ # runs in your shell (<SHELL>)",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    printf hello > approved.txt; echo done",
+            "runs": [
+              {
+                "col": 0,
+                "width": 42,
+                "text": "    printf hello > approved.txt; echo done",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  ❯ 1. Yes",
+            "runs": [
+              {
+                "col": 4,
+                "width": 6,
+                "text": "1. Yes",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    2. Yes, and don't ask again for this exact command",
+            "runs": []
+          },
+          {
+            "text": "    3. No",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+            "runs": [
+              {
+                "col": 0,
+                "width": 72,
+                "text": "1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "3293fa3b94fef7332e590ed3d63ec36d2bcb40200fdb14a64c71ceeee5027437"
+    },
+    {
+      "name": "final",
+      "frame": 25,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 10,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ make the file",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "make the file",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Ran printf, echo ✓",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 4,
+                "text": "Ran ",
+                "fg": 245
+              },
+              {
+                "col": 6,
+                "width": 6,
+                "text": "printf",
+                "fg": 252
+              },
+              {
+                "col": 12,
+                "width": 2,
+                "text": ", ",
+                "fg": 245
+              },
+              {
+                "col": 14,
+                "width": 4,
+                "text": "echo",
+                "fg": 252
+              },
+              {
+                "col": 18,
+                "width": 2,
+                "text": " ✓",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  APPROVAL_DONE",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓10)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 13,
+                "text": "  0s (↑3 ↓10)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 60,
+                "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "3ab7e7e9a001044d6ba7d73def03468e0122e455688745b0e0a1011e6447442c"
+    }
+  ],
+  "final": {
+    "frame_count": 25,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 10,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ make the file",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 13,
+              "text": "make the file",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Ran printf, echo ✓",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 4,
+              "text": "Ran ",
+              "fg": 245
+            },
+            {
+              "col": 6,
+              "width": 6,
+              "text": "printf",
+              "fg": 252
+            },
+            {
+              "col": 12,
+              "width": 2,
+              "text": ", ",
+              "fg": 245
+            },
+            {
+              "col": 14,
+              "width": 4,
+              "text": "echo",
+              "fg": 252
+            },
+            {
+              "col": 18,
+              "width": 2,
+              "text": " ✓",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  APPROVAL_DONE",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓10)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 13,
+              "text": "  0s (↑3 ↓10)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 60,
+              "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "3ab7e7e9a001044d6ba7d73def03468e0122e455688745b0e0a1011e6447442c"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {
+    "approved.txt": {
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "content": "hello"
+    }
+  },
+  "sessions": [
+    {
+      "id": "PVtjU90mm8pX",
+      "records": 28,
+      "kinds": {
+        "session_created": 1,
+        "set": 8,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 15,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/s04-approval-shell-ask-1-i8pzdH/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/s04-approval-shell-ask-1-i8pzdH/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/s04-approval-shell-ask-1-i8pzdH/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/s04-approval-shell-ask-1-i8pzdH/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/s04-approval-shell-ask-1-i8pzdH",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "PVtjU90mm8pX",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S04-approval-shell-ask/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s04-approval-shell-ask-1-i8pzdH",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

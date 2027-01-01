@@ -1,0 +1,744 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T05-continue-session",
+  "row": "T",
+  "title": "-c continues the workspace's remembered session with its earlier turn on screen",
+  "tape_sha256": "e0bf4c3dfe7bec01f00abf51aa67cdfc393120721375e033f08d01e1c43c19c1",
+  "checkpoints": [
+    {
+      "name": "restored",
+      "frame": 9,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: alpha prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 13,
+                "text": " alpha prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ alpha prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "alpha prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ALPHA_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 52,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "5d38fd55e5ee5c2e9eaee848d0677aba17c6afaf971a4f9481d5a33b7ff60220"
+    },
+    {
+      "name": "continued",
+      "frame": 19,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 14,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: alpha prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 13,
+                "text": " alpha prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ alpha prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "alpha prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ALPHA_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ beta prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "beta prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  BETA_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 57,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "6de87c3d27351af81d23512769a52fb1afc74b0719054894a96fab79ceda2835"
+    }
+  ],
+  "final": {
+    "frame_count": 19,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 14,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: alpha prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 13,
+              "text": " alpha prompt",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ alpha prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 12,
+              "text": "alpha prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  ALPHA_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ beta prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 11,
+              "text": "beta prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  BETA_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 57,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "6de87c3d27351af81d23512769a52fb1afc74b0719054894a96fab79ceda2835"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "wQ2QLoo5OBlX",
+      "records": 33,
+      "kinds": {
+        "session_created": 1,
+        "set": 8,
+        "input_accepted": 2,
+        "turn_started": 2,
+        "item": 15,
+        "input_delivered": 2,
+        "turn_committed": 2,
+        "closed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/t05-continue-session-1-pXtC7H/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/t05-continue-session-1-pXtC7H/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/t05-continue-session-1-pXtC7H/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/t05-continue-session-1-pXtC7H/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/t05-continue-session-1-pXtC7H",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "wQ2QLoo5OBlX",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T05-continue-session/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t05-continue-session-1-pXtC7H",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

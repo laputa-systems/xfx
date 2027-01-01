@@ -1,0 +1,778 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T08-fork-session",
+  "row": "T",
+  "title": "/fork forks the session and announces the new session",
+  "tape_sha256": "4861c5f1805756690dfb59496315198ddf3e50af0e9ab4a855311f27f550268d",
+  "checkpoints": [
+    {
+      "name": "restored",
+      "frame": 9,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: fork prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 12,
+                "text": " fork prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ fork prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "fork prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FORK_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 52,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "61d796ef58513015fc030e33522a76701701307ec04d3dc16eb692d10fda27cb"
+    },
+    {
+      "name": "forked",
+      "frame": 15,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: fork prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 12,
+                "text": " fork prompt",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ fork prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 11,
+                "text": "fork prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FORK_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Fork 1  Select a prompt to fork before",
+            "runs": [
+              {
+                "col": 0,
+                "width": 6,
+                "text": "Fork 1",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 8,
+                "width": 30,
+                "text": "Select a prompt to fork before",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  1  fork prompt",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "1  fork prompt",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "     Fork at this exact point",
+            "runs": [
+              {
+                "col": 2,
+                "width": 27,
+                "text": "   Fork at this exact point",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     enter fork     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 40,
+                "text": "↑↓ navigate     enter fork     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "43fc8348abf7651e0cb58d6b11c8fd398b09a34c239378c62771fc7074332f03"
+    }
+  ],
+  "final": {
+    "frame_count": 15,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 8,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: fork prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 12,
+              "text": " fork prompt",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ fork prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 11,
+              "text": "fork prompt",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  FORK_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "runs": [
+            {
+              "col": 0,
+              "width": 100,
+              "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "fg": 240
+            }
+          ]
+        },
+        {
+          "text": "Fork 1  Select a prompt to fork before",
+          "runs": [
+            {
+              "col": 0,
+              "width": 6,
+              "text": "Fork 1",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 8,
+              "width": 30,
+              "text": "Select a prompt to fork before",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  1  fork prompt",
+          "runs": [
+            {
+              "col": 2,
+              "width": 14,
+              "text": "1  fork prompt",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "     Fork at this exact point",
+          "runs": [
+            {
+              "col": 2,
+              "width": 27,
+              "text": "   Fork at this exact point",
+              "fg": 255,
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "runs": [
+            {
+              "col": 0,
+              "width": 100,
+              "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "fg": 240
+            }
+          ]
+        },
+        {
+          "text": "↑↓ navigate     enter fork     esc close",
+          "runs": [
+            {
+              "col": 0,
+              "width": 40,
+              "text": "↑↓ navigate     enter fork     esc close",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "43fc8348abf7651e0cb58d6b11c8fd398b09a34c239378c62771fc7074332f03"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "ap9h9WP_fN1U",
+      "records": 22,
+      "kinds": {
+        "session_created": 1,
+        "set": 7,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 9,
+        "input_delivered": 1,
+        "turn_committed": 1,
+        "closed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/t08-fork-session-1-umqCkg/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/t08-fork-session-1-umqCkg/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/t08-fork-session-1-umqCkg/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/t08-fork-session-1-umqCkg/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/t08-fork-session-1-umqCkg",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "ap9h9WP_fN1U",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/T08-fork-session/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t08-fork-session-1-umqCkg",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

@@ -1,0 +1,727 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S06-streaming-partial",
+  "row": "S",
+  "title": "a held reply shows its partial Markdown and activity row before the rest arrives",
+  "tape_sha256": "69c2aa31028379b2f27240bc814c181e497f6f947382d98204375e59b1bad734",
+  "checkpoints": [
+    {
+      "name": "partial",
+      "frame": 18,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ stream it",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 9,
+                "text": "stream it",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  First part",
+            "runs": [
+              {
+                "col": 8,
+                "width": 4,
+                "text": "part",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Generating (0s) (↑3 ↓4)",
+            "runs": [
+              {
+                "col": 1,
+                "width": 16,
+                "text": " Generating (0s)",
+                "fg": 252
+              },
+              {
+                "col": 17,
+                "width": 8,
+                "text": " (↑3 ↓4)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · ?/256k · CH? · auto80% · ↓0 Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 38,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · ↓0",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "e95d9d274c896cbf7f4918c4d21af407b7f4dae4e0d3887455e96e3f4b228782"
+    },
+    {
+      "name": "completed",
+      "frame": 21,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ stream it",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 9,
+                "text": "stream it",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  First part",
+            "runs": [
+              {
+                "col": 8,
+                "width": 4,
+                "text": "part",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 37,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "ee2186a762fcfb25116530fea19d8ad85e6a27e024fcb5a09bd8015c8f4ae261"
+    }
+  ],
+  "final": {
+    "frame_count": 21,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 8,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ stream it",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 9,
+              "text": "stream it",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  First part",
+          "runs": [
+            {
+              "col": 8,
+              "width": 4,
+              "text": "part",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 37,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 50,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "ee2186a762fcfb25116530fea19d8ad85e6a27e024fcb5a09bd8015c8f4ae261"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "eh3SoEvZ950k",
+      "records": 21,
+      "kinds": {
+        "session_created": 1,
+        "set": 7,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 9,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/s06-streaming-partial-1-8SYmds/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/s06-streaming-partial-1-8SYmds/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/s06-streaming-partial-1-8SYmds/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/s06-streaming-partial-1-8SYmds/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/s06-streaming-partial-1-8SYmds",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "eh3SoEvZ950k",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/S06-streaming-partial/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s06-streaming-partial-1-8SYmds",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

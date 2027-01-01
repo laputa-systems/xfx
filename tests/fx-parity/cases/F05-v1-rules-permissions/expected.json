@@ -1,0 +1,944 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "F05-v1-rules-permissions",
+  "row": "T",
+  "title": "a v1 saved-rules session fixture shows its saved permission rules in /permissions",
+  "tape_sha256": "f3fcfd5f4e423f66b2c4d1e96ce20029082386900a79347a40f73b98609e6750",
+  "checkpoints": [
+    {
+      "name": "restored",
+      "frame": 9,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: CONV_FIRST",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 11,
+                "text": " CONV_FIRST",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ CONV_FIRST",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 10,
+                "text": "CONV_FIRST",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  CONV_FIRST_ANSWER",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "f6611438d875c9c2e56415c366b54ef7397b782ebc2343dec6f7d36d190ee0f0"
+    },
+    {
+      "name": "permissions",
+      "frame": 15,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 20,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: CONV_FIRST",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 11,
+                "text": " CONV_FIRST",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ CONV_FIRST",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 10,
+                "text": "CONV_FIRST",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  CONV_FIRST_ANSWER",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑3 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑3 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Permissions",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Permissions",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Mode                auto",
+            "runs": [
+              {
+                "col": 0,
+                "width": 6,
+                "text": "  Mode",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 4,
+                "text": "auto",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Configured rules    none",
+            "runs": [
+              {
+                "col": 0,
+                "width": 18,
+                "text": "  Configured rules",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 4,
+                "text": "none",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session grants      none",
+            "runs": [
+              {
+                "col": 0,
+                "width": 16,
+                "text": "  Session grants",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 4,
+                "text": "none",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Saved rules         1",
+            "runs": [
+              {
+                "col": 0,
+                "width": 13,
+                "text": "  Saved rules",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 1,
+                "text": "1",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "                      • 1 allow shell.run touch conv-allowed",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "  ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 38,
+                "text": "• 1 allow shell.run touch conv-allowed",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Change mode         /permissions ask, auto, full-access, or reset",
+            "runs": [
+              {
+                "col": 0,
+                "width": 13,
+                "text": "  Change mode",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 45,
+                "text": "/permissions ask, auto, full-access, or reset",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Remember            /permissions remember allow|deny <tool-name> <arguments-json>",
+            "runs": [
+              {
+                "col": 0,
+                "width": 10,
+                "text": "  Remember",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 61,
+                "text": "/permissions remember allow|deny <tool-name> <arguments-json>",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Revoke              /permissions revoke <rule-id>",
+            "runs": [
+              {
+                "col": 0,
+                "width": 8,
+                "text": "  Revoke",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 22,
+                "width": 29,
+                "text": "/permissions revoke <rule-id>",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 9,
+                "text": "esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "e0b157aa5ca49f86d7c51a76eb90be12405f443a436a87b126407c3abf3de4a0"
+    }
+  ],
+  "final": {
+    "frame_count": 15,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 20,
+        "col": 0,
+        "visible": false
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: CONV_FIRST",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 11,
+              "text": " CONV_FIRST",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ CONV_FIRST",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 10,
+              "text": "CONV_FIRST",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  CONV_FIRST_ANSWER",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑3 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑3 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "runs": [
+            {
+              "col": 0,
+              "width": 100,
+              "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "fg": 240
+            }
+          ]
+        },
+        {
+          "text": "Permissions",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "Permissions",
+              "fg": 255,
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Mode                auto",
+          "runs": [
+            {
+              "col": 0,
+              "width": 6,
+              "text": "  Mode",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 4,
+              "text": "auto",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Configured rules    none",
+          "runs": [
+            {
+              "col": 0,
+              "width": 18,
+              "text": "  Configured rules",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 4,
+              "text": "none",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Session grants      none",
+          "runs": [
+            {
+              "col": 0,
+              "width": 16,
+              "text": "  Session grants",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 4,
+              "text": "none",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Saved rules         1",
+          "runs": [
+            {
+              "col": 0,
+              "width": 13,
+              "text": "  Saved rules",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 1,
+              "text": "1",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "                      • 1 allow shell.run touch conv-allowed",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "  ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 38,
+              "text": "• 1 allow shell.run touch conv-allowed",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Change mode         /permissions ask, auto, full-access, or reset",
+          "runs": [
+            {
+              "col": 0,
+              "width": 13,
+              "text": "  Change mode",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 45,
+              "text": "/permissions ask, auto, full-access, or reset",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Remember            /permissions remember allow|deny <tool-name> <arguments-json>",
+          "runs": [
+            {
+              "col": 0,
+              "width": 10,
+              "text": "  Remember",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 61,
+              "text": "/permissions remember allow|deny <tool-name> <arguments-json>",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  Revoke              /permissions revoke <rule-id>",
+          "runs": [
+            {
+              "col": 0,
+              "width": 8,
+              "text": "  Revoke",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 22,
+              "width": 29,
+              "text": "/permissions revoke <rule-id>",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "runs": [
+            {
+              "col": 0,
+              "width": 100,
+              "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+              "fg": 240
+            }
+          ]
+        },
+        {
+          "text": "esc close",
+          "runs": [
+            {
+              "col": 0,
+              "width": 9,
+              "text": "esc close",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "e0b157aa5ca49f86d7c51a76eb90be12405f443a436a87b126407c3abf3de4a0"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "DgckAHRFSHfz",
+      "records": 13,
+      "kinds": {
+        "session_created": 1,
+        "turn_started": 1,
+        "item": 3,
+        "turn_committed": 1,
+        "set": 6,
+        "closed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/f05-v1-rules-permissions-1-5m3jK5/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/f05-v1-rules-permissions-1-5m3jK5/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/f05-v1-rules-permissions-1-5m3jK5/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/f05-v1-rules-permissions-1-5m3jK5/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/f05-v1-rules-permissions-1-5m3jK5",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "DgckAHRFSHfz",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/F05-v1-rules-permissions/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "f05-v1-rules-permissions-1-5m3jK5",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}
