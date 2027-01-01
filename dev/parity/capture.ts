@@ -188,7 +188,7 @@ function sessionSummary(run: Run): Array<{ id: string; records: number; kinds: R
   return out;
 }
 
-function makePreSession(run: Run, bin: string, cols: number, rows: number, scratch: string) {
+function makePreSession(run: Run, bin: string, cols: number, rows: number) {
   let count = 0;
   return async (opts: PreSessionOptions): Promise<void> => {
     const tapePath = join(run.root, `pre-${++count}.fxtape`);
@@ -211,7 +211,6 @@ function makePreSession(run: Run, bin: string, cols: number, rows: number, scrat
     } finally {
       await session.close();
     }
-    void scratch;
   };
 }
 
@@ -246,7 +245,7 @@ async function captureCase(def: CaseDef, attempt: number, scratch: string, bin: 
     writeFile,
     env: setupEnv,
     copyFixture: (kind, count) => copyV1Fixture(run, kind, count ?? 1),
-    preSession: makePreSession(run, bin, def.cols, def.rows, scratch),
+    preSession: makePreSession(run, bin, def.cols, def.rows),
   };
   await def.setup?.(setupCtx);
   const session = await Session.start({
