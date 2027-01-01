@@ -182,6 +182,12 @@ proc serve_profile_session(listener: TcpListener, home: Path) {
   assert "\"exit_code\":0" in tool_text and "\"stdout\":\"\"" in tool_text
   answer(second, final_sse("interactive reply", 12, 3)?)
 
+  # FX asks the model once for a title after a new session's first turn.
+  let title_peer = listener.accept(timeout: 60s)?
+  let title_body = read_request(title_peer)?
+  assert "Generate a short title" in title_body
+  answer(title_peer, final_sse("", 2, 0)?)
+
   let third = listener.accept(timeout: 60s)?
   let messages_three = json.decode(read_request(third)?)?.require(Map[Any])?.get("messages")?.require(List[Any])?
   assert messages_three.len() == 6
@@ -230,11 +236,11 @@ proc drive_interactive_session(master: Int, replica: Int, tty_name: Str, home: P
   }
   assert has(text, "full access · local-model"), f"no full-access statusline; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
-  text = read_until(master, text, "in19 · ↓6", 400)?
+  text = read_until(master, text, "in21 · ↓6", 400)?
   assert !has(text, "allow shell"), f"full access prompted: {text[-600..]}"
   assert has(text, "interactive reply")
   let _ = unix.write_fd(master, bytes.from_text("second\r"))?
-  text = read_until(master, text, "in24 · ↓8", 400)?
+  text = read_until(master, text, "in26 · ↓8", 400)?
   assert has(text, "second reply")
   # Ctrl+C arms the exit cue; a second Ctrl+C exits and restores the terminal
   let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?

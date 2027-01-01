@@ -16,6 +16,22 @@
 > quote the earlier footer text, `> <text>` / `* <tool>` / `~ <notice>` rows,
 > `end_turn`, or a single Ctrl+C exit describe the pre-XFX-2 qualification and
 > remain as historical evidence.
+>
+> **Slash commands, overlays, titles and resume (XFX-2, 2027-01-02).** The
+> composer now runs FX's 37 visible slash commands through the inline
+> completion menu and footer overlays/pickers (`src/tui/commands.xsh`,
+> `src/tui/overlay.xsh`), `/permissions` opens FX's info panel instead of a
+> transcript summary, `/new` resets silently (no `new session <id>` notice),
+> `/resume`, `-c` and `--resume` restore FX's screen (`» session resumed:
+> <title>`, no welcome header, per-turn `0s (↑N ↓M)` summary rows) and read FX
+> v1 fixtures; a new session makes FX's one-off title request after its first
+> turn, so session usage includes those 2 input tokens (`in5` after a 3-token
+> turn) and `/compact` shows `» context: Compaction can …` and `✓ Context
+> compacted (0s)` without adding its tokens to the session totals. The
+> `/sessions` listing and `/resume <number|id>` argument form remain XFX
+> conveniences beside FX's `/resume` picker. Details and the FX source refs are
+> in [xfx2-tui-parity.md](xfx2-tui-parity.md); the affected tests were updated
+> to the new notices and usage numbers.
 
 
 This note records the offline-bounded interactive qualification of `xfx --profile interactive tui` for the usr retirement ledger rows `FX-07` and `PI-07`, and the follow-up TUI `--resume` and session-navigation parity items. The qualification test is producer-side evidence only: no live provider, and no ledger edit in `usr` (those rows stay with the `usr` captain). Both rows remain `pending` until the owner-gated live interactive session runs.

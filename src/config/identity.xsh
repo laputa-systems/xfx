@@ -643,7 +643,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   var resume = null
   if "--resume" in values {
     let wanted = values["--resume"]
-    return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[A-Za-z0-9_-]{1,64}$".matches(wanted) and wanted != "v2"
+    return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[0-9a-f]{32}$".matches(wanted) or rx"^[A-Za-z0-9_-]{12}$".matches(wanted)
     resume = wanted
   }
   let continue_session = "-c" in values or "--continue" in values

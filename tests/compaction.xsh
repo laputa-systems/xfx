@@ -39,6 +39,9 @@ test compaction_record_projects_effective_history_and_usage {
     let totals = store.committed(s)?
     assert totals.history.len() == 1
     assert totals.inputs == 46 and totals.outputs == 12
+    # The statusline's totals leave the compaction request's tokens out.
+    let shown = store.totals(s)?
+    assert shown.inputs == 26 and shown.outputs == 7
     let log = (dir / f"sessions/v2/{id}/log.jsonl").read_text()?
     assert "\"kind\":\"turn_compacted\"" in log
     assert "first reply" in log and "second reply" in log
@@ -64,6 +67,8 @@ test compaction_record_projects_effective_history_and_usage {
     assert "first reply" not in encoded and "second reply" not in encoded
     let later = store.committed(s)?
     assert later.inputs == 54 and later.outputs == 14
+    let shown_later = store.totals(s)?
+    assert shown_later.inputs == 34 and shown_later.outputs == 9
   }
 }
 

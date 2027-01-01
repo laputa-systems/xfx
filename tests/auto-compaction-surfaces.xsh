@@ -262,14 +262,14 @@ proc drive_tui(root: Path, modules: Str, home: Path, work: Path, session_id: Str
   let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
   var text = ""
   var tries = 0
-  while (text.find("Run /help for commands") == null or text.find("in26 · ↓7") == null) and tries < 600 {
+  while (text.find("session resumed:") == null or text.find("in26 · ↓7") == null) and tries < 600 {
     tries += 1
     let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("Run /help for commands") != null, f"no welcome frame; err={(home / "tui.err").read_text() ?? "none"}"
+  assert text.find("session resumed:") != null, f"no resume notice; text={text[-300..]}; err={(home / "tui.err").read_text() ?? "none"}"
   assert text.find("in26 · ↓7") != null, f"seeded usage missing; err={(home / "tui.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty.master, bytes.from_text("tui next\r"))?
   text = read_pipe_until(pty.master, text, "in55 · ↓14", 900)?
@@ -369,15 +369,16 @@ test auto_compaction_compaction_only_session_resumes_in_tui_and_acp {
     let _child = unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh", "-c", command]), tty: pty.name)?
     var text = ""
     var tries = 0
-    while (text.find("Run /help for commands") == null or text.find("in47 · ↓13") == null or text.find("CRASH WINDOW SUMMARY") == null) and tries < 600 {
+    while (text.find("session resumed:") == null or text.find("in26 · ↓7") == null or text.find("CRASH WINDOW SUMMARY") == null) and tries < 600 {
       tries += 1
       let ready = unix.poll_fd(pty.master, ["readable"], timeout_ms: 100)?
       if !ready.is_empty() {
         if let Ok(chunk) = unix.read_fd(pty.master, 65536) { text += chunk.utf8() ?? "" }
       }
     }
-    assert text.find("Run /help for commands") != null, f"no welcome frame; err={(home / "tui.err").read_text() ?? "none"}"
-    assert text.find("in47 · ↓13") != null, f"compaction usage missing in statusline; err={(home / "tui.err").read_text() ?? "none"}"
+    assert text.find("session resumed:") != null, f"no resume notice; text={text[-300..]}; err={(home / "tui.err").read_text() ?? "none"}"
+    # FX's statusline leaves the compaction request's tokens out of the session totals.
+    assert text.find("in26 · ↓7") != null, f"statusline totals missing; err={(home / "tui.err").read_text() ?? "none"}"
     assert text.find("CRASH WINDOW SUMMARY") != null, "restored summary context missing"
     let _ = unix.write_fd(pty.master, bytes.from_text("\u{3}\u{3}"))?
     let _ = read_pipe_until(pty.master, text, "\u{1b}[<u", 300)?

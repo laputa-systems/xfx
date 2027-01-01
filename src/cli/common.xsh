@@ -23,6 +23,7 @@ export proc diagnostic(problem: Error) -> Str {
   if let runtime.TurnError.Session {cause} = problem {
     return "session not found" when cause is NotFound
     return "session access denied" when cause is PermissionDenied
+    return cause.message when cause.message.starts_with("session ") and cause.message.ends_with(" not found")
     return "unavailable, invalid or interrupted session"
   }
   if problem is runtime.TurnError.Config {

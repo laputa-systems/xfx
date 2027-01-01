@@ -494,8 +494,6 @@ export proc committed(s: Store) -> Result[Committed, Error] {
   var outputs = 0
   for row in state.usage {
     let fields = as_fields(row) ?? {}
-    # FX's session totals leave compaction requests out; only turn usage counts.
-    continue when (as_text(fields.get("purpose") ?? null) ?? "") == "compaction"
     inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
   }
@@ -534,6 +532,29 @@ proc title_record(home: Path, id: Str) -> Map[Any]? {
   let text = snapshot.data.utf8() ?? { |_| return null }
   let decoded = json.decode(text) ?? { |_| return null }
   as_fields(decoded)
+}
+
+## One session's displayed token totals: its turns and title request, leaving the
+## tokens of compaction requests out, as FX's statusline reports them.
+export type Totals = {inputs: Int, outputs: Int}
+
+## Sum one session's turn and title usage, leaving compaction requests out.
+export proc totals(s: Store) -> Result[Totals, Error] {
+  let root = fs.open_root(s.home)?
+  let state = read_state(root, s)?
+  var inputs = 0
+  var outputs = 0
+  for row in state.usage {
+    let fields = as_fields(row) ?? {}
+    continue when (as_text(fields.get("purpose") ?? null) ?? "") == "compaction"
+    inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
+    outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
+  }
+  if let extra = title_record(s.home, s.id) {
+    inputs += as_int(extra.get("prompt_tokens") ?? null) ?? 0
+    outputs += as_int(extra.get("output_tokens") ?? null) ?? 0
+  }
+  Ok(Totals(inputs:, outputs:))
 }
 
 ## The stored title of one session, or null when none was recorded.

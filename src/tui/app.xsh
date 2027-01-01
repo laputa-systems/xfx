@@ -383,6 +383,7 @@ proc session_title_of(home: Path, id: Str, history: List[Any]) -> Str {
     if let Ok(fields) = value.require(Map[Any]) {
       if field_text(fields, "role") == "user" {
         let text = field_text(fields, "content")
+        continue when text.starts_with(store.SUMMARY_PREFIX)
         if !text.trim().is_empty() { return sessions.derived_title(text) }
       }
     }
@@ -407,14 +408,25 @@ proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.En
     Ok(turns) => {
       if turns.is_empty() { return history_entries(history) }
       var out: List[screen.Entry] = []
-      # Messages the turns do not carry (a compaction summary at the context start)
-      # lead the transcript.
-      var covered = 0
-      for turn in turns { covered += turn.messages.len() }
-      if covered < history.len() {
-        out += history_entries(history[0..history.len() - covered])
+      # A compaction summary that starts the effective history replaces the turns it
+      # summarized: show the summary message, then only the turns after it.
+      var usable = turns
+      if !history.is_empty() {
+        if let Ok(first) = history[0].require(Map[Any]) {
+          if field_text(first, "content").starts_with(store.SUMMARY_PREFIX) {
+            out += history_entries([history[0]])
+            let remaining = history.len() - 1
+            var total = 0
+            var index = turns.len()
+            while index > 0 and total < remaining {
+              index -= 1
+              total += turns[index].messages.len()
+            }
+            usable = turns[index..turns.len()]
+          }
+        }
       }
-      for turn in turns {
+      for turn in usable {
         out += history_entries(turn.messages)
         var prompt = ""
         for value in turn.messages {
@@ -480,7 +492,8 @@ proc resume_target(cfg: identity.AcpConfig, workspace: Str, target: Str) -> Resu
           match store.committed(opened) {
             Err(cause) => { return Err(f"session {short} is unusable: {cause.message}") }
             Ok(found) => {
-              return Ok(Resumed(session: target, entries: restored_entries(cfg.home, target, found.history), inputs: found.inputs, outputs: found.outputs, title: session_title_of(cfg.home, target, found.history), turns: summary.turns, rules: []))
+              let shown = store.totals(opened) ?? { |_| store.Totals(inputs: found.inputs, outputs: found.outputs) }
+              return Ok(Resumed(session: target, entries: restored_entries(cfg.home, target, found.history), inputs: shown.inputs, outputs: shown.outputs, title: session_title_of(cfg.home, target, found.history), turns: summary.turns, rules: []))
             }
           }
         }
@@ -498,7 +511,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var session_ready = false
   var theme = "fx"
   var ov = overlay.State()
-  var panel_ctx = overlay.Context(model: cfg.model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", theme: theme)
+  var panel_ctx = overlay.Context(model: cfg.model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", build: identity.VERSION, theme: theme)
   var session_title = ""
   var title_attempted = false
   var compact_started = 0
@@ -1167,6 +1180,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     if dirty {
       paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
     }
+
+    # Exiting stops the loop even while an abandoned title request or turn worker is pending.
+    if !running { break }
 
     if running or active {
       if !polling {

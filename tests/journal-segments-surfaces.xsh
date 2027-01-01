@@ -440,11 +440,13 @@ proc drive_tui_resume(master: Int, replica: Int, tty_name: Str, home: Path, work
   let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low --resume {session_id} 2>{home}/child.err"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'"])
   let _child = unix.spawn_with_tty(command, tty: tty_name)?
-  let footer = f"in{committed_before.inputs} · ↓{committed_before.outputs}"
-  var text = read_until_fd(master, "", ["Run /help for commands", "┃ Conversation summary (compacted context):", f"┃ {summary_label}", footer], 300)?
+  # The restored statusline leaves compaction request tokens out of its totals.
+  let shown = store.totals(store.Store(home: home / ".fx", id: session_id, workspace: f"{work.resolve()?}", provider: "omlx", model: "local-model"))?
+  let footer = f"in{shown.inputs} · ↓{shown.outputs}"
+  var text = read_until_fd(master, "", ["session resumed:", "┃ Conversation summary (compacted context):", f"┃ {summary_label}", footer], 300)?
   assert "Conversation summary (compacted context):" in strip_ansi(text)
   let _ = unix.write_fd(master, bytes.from_text("again\r"))?
-  text = read_until_fd(master, text, ["tui reply", f"in{committed_before.inputs + 9} · ↓{committed_before.outputs + 2}"], 400)?
+  text = read_until_fd(master, text, ["tui reply", f"in{shown.inputs + 9} · ↓{shown.outputs + 2}"], 400)?
   let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
   let _ = read_until_fd(master, text, ["\u{1b}[<u"], 200)?
   wait until (home / "status.txt").exists() ?? false within 20s every 10ms

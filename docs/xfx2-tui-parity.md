@@ -131,10 +131,9 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
 instead of adding a transcript row, matching M05: `full access` shows the
 danger note, `ask` and `auto` show `permissions: mode set to <label>`, and
 `reset` shows `permissions: permissions reset to ask, session grants cleared`
-(`mode` becomes `ask`). The bare `/permissions` panel and the `/help`,
-`/settings`, `/model`, `/theme`, `/agents`, `/skills`, `/mcp`, `/rename`,
-`/fork`, `/resume` picker, `/status` and `/compact` overlays are not part of
-this lane (see "What remains").
+(`mode` becomes `ask`). The bare `/permissions` command opens FX's info panel
+(see "Overlays, pickers and info panels"), as do `/status` and the other
+overlay surfaces.
 
 ## Composer
 
@@ -245,8 +244,12 @@ classification.
   mode`, `Remember`, `Revoke` hints; cursor hidden.
 - **/status** (F07): `Status` with `Session`, `Model`, `Auth`, `Permissions`,
   `Workspace` (path wrapped at the value column, behind the last `/`), `Turns`,
-  `Session grants`, `Step limit`, `Build` (omitted when the build has no
-  revision).
+  `Session grants`, `Step limit`, `Build` (`identity.VERSION`). FX's frozen
+  F07 screen reports FX's own values (`Auth credential`, `Step limit
+  unlimited`, `Build aa4dc93ca90a`), so XFX's panel differs on those three
+  rows by design (`none`, `2000`, `0.0.21`): XFX has no keychain credential
+  (`auth: none` in the parity profile), caps agent steps at 2000 and carries
+  no build revision.
 - **/resume** (T06, F01, G09): `Sessions N  [Current workspace]  All
   workspaces`, rows `<title>    <workspace> · <age> · <N> turn`, `  No sessions
   found.` when empty; Tab switches scope, Enter resumes.
@@ -306,30 +309,24 @@ transcript, usage and title silently; the next prompt starts a new session.
 
 ## What remains
 
-- **Overlays and pickers** (next lane): slash completion under the composer,
-  `/help`, `/settings`, `/model`, `/theme`, `/agents`, `/skills`, `/mcp`
-  panels, `/permissions` info panel, `/status`, `/resume` and `/fork` menus,
-  the hint-row variants for each surface, the top divider when the composer is
-  hidden, and cursor hiding on panels. `view.compose` already takes the
-  screen's entries, note, permission and exit cue as the only inputs and
-  returns rows + cursor, so overlays add footer rows between the composer and
-  the statusline.
 - **Transcript surfaces** (streaming/tools lane): incremental assistant text
   and the activity row (`• Generating (0s) (↑… ↓…)`), FX's tool-group
   projection (`● Ran …`, `● Edited …`, read/write rows, durations), rendered
   Markdown (`markdown_document.zig`: headings, lists, quotes, code fences,
-  links/OSC-8), error and retry rows, cancelled rows, restored turn summaries
-  and the scrollback model for transcript larger than the screen. `screen.Entry`
+  links/OSC-8), error and retry rows, the scrollback model for transcript
+  larger than the screen, and the approval/question overlays. `screen.Entry`
   and `style.Style` (all attributes, links to be added) are the extension
   points; `view.entry_rows` is the single renderer switch.
-- **Session titles**: the title request and its usage accounting (above), the
-  window title OSC, and the `statusline.session` segment.
 - **Statusline toggles** (`/statusline context|session|workspace`) and the
   workspace identity segment (`render.zig` `composeWorkspaceIdentity`), git
-  branch, workspace path clipping.
-- **Themes**: the palette is currently the `fx_dark` default slots used by the
-  composer and statusline as constants in `view.xsh`; `/theme` and the
-  `theme` setting are not wired in.
+  branch, workspace path clipping; `/status` differs from FX's frozen F07
+  screen at the Auth, Step limit and Build rows (see above).
+- **`/model` and `/settings` write paths**: the pickers show the configured
+  model and a fresh profile's settings; changing values from them is not
+  wired in yet. `/theme` switches the six built-in themes; user theme files
+  under `~/.fx/themes` are not scanned.
+- **Fork**: `/fork` opens FX's menu and Enter on it is not exercised by the
+  capture; forking from the menu is not implemented.
 - **Recording fidelity of the reference**: FX's recorder stops before its
   shutdown writes, so the frozen FX tape's final `autowrap` mode differs from
   FX's own live post-exit terminal state (T11).

@@ -20,6 +20,14 @@ data: [DONE]
 
 """
 
+const TITLE_SSE = r"""data: {"id":"chat-title","model":"local-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chat-title","model":"local-model","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":0,"total_tokens":2}}
+
+data: [DONE]
+
+"""
+
 const RESUMED_SSE = r"""data: {"id":"chat-local","model":"local-model","choices":[{"index":0,"delta":{"role":"assistant","content":"resumed reply"},"finish_reason":null}]}
 
 data: {"id":"chat-local","model":"local-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
@@ -356,6 +364,12 @@ proc serve_resume_two_launches(listener: TcpListener) {
   assert "note.txt" in tool_two.get("content")?.require(Str)?
   answer_sse(second, REPLY_SSE)
 
+  # FX asks the model once for a title after a new session's first turn.
+  let title_peer = listener.accept(timeout: 40s)?
+  let title_body = read_request(title_peer)?
+  assert "Generate a short title" in title_body
+  answer_sse(title_peer, TITLE_SSE)
+
   let third = listener.accept(timeout: 40s)?
   let request_three: Map[Any] = json.decode(read_request(third)?)?.require()?
   let messages_three = request_three.get("messages")?.require(List[Any])?
@@ -398,7 +412,8 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   }
   assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty_one.master, bytes.from_text("hello\r"))?
-  text = read_until(pty_one.master, text, "in12 · ↓3", 300)?
+  # The title request adds 2 input tokens after the first committed turn.
+  text = read_until(pty_one.master, text, "in14 · ↓3", 300)?
   assert has(text, "local reply")
   let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}\u{3}"))?
   let _ = read_until(pty_one.master, text, "\u{1b}[<u", 200)?
@@ -421,7 +436,7 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
   var restored_tries = 0
-  while (restored.find("┃ hello") == null or restored.find("in12 · ↓3") == null) and restored_tries < 200 {
+  while (restored.find("┃ hello") == null or restored.find("in14 · ↓3") == null) and restored_tries < 200 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
@@ -432,10 +447,11 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   assert has(restored, "local reply")
   assert has(restored, "● read_file note.txt")
   assert has(restored, "read_file completed: <path>note.txt</path>")
-  assert has(restored, "in12 · ↓3")
-  assert has(restored, "Run /help for commands")
+  assert has(restored, "in14 · ↓3")
+  assert has(restored, "session resumed: hello")
+  assert !has(restored, "Run /help for commands")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("again\r"))?
-  restored = read_until(pty_two.master, restored, "in21 · ↓5", 300)?
+  restored = read_until(pty_two.master, restored, "in23 · ↓5", 300)?
   assert has(restored, "resumed reply")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}\u{3}"))?
   let _ = read_until(pty_two.master, restored, "\u{1b}[<u", 200)?
@@ -574,7 +590,7 @@ test tui_session_resume_refuses_unusable_sessions {
     let bad = run_tui_cli(runtime, root, modules, home, work, fx_home, [@base, "--resume", "not-a-session-id"])?
     assert bad.exit == 2 and "invalid --resume session id" in bad.stderr
     let unknown = run_tui_cli(runtime, root, modules, home, work, fx_home, [@base, "--resume", unknown_id])?
-    assert unknown.exit == 1 and "session not found" in unknown.stderr
+    assert unknown.exit == 1 and "not found" in unknown.stderr
     let pending_run = run_tui_cli(runtime, root, modules, home, work, fx_home, [@base, "--resume", pending_id])?
     assert pending_run.exit == 1 and "unavailable, invalid or interrupted session" in pending_run.stderr
     let foreign_run = run_tui_cli(runtime, root, modules, home, work, fx_home, [@base, "--resume", foreign_id])?
