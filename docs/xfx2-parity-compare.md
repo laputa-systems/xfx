@@ -186,6 +186,9 @@ kind, line/col, got/want char and line, region), `final_screen`, `effects`,
 (`xfx_replay`, `fx_replay`, `xfx_full_replay`), the last XFX pane text and
 duration.
 
+Ctrl-C or SIGTERM closes every live XFX tmux server and gateway and dies by
+the signal (130/143); re-running `--check` starts clean.
+
 Replay commands name the exact tape and frame (`fxtape.py slice <tape> N -o
 cut && ~/.local/bin/fx replay cut --cells`); the XFX tape path is the
 disposable run under `.work/tmp/xfx-compare/runs/<id>/.../screen.fxtape`, the

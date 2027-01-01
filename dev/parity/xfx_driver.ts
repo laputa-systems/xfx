@@ -212,7 +212,7 @@ export class XfxSession {
       session.launched = true;
       return session;
     } catch (error) {
-      await session.close();
+      session.close();
       throw error;
     }
   }
@@ -471,7 +471,9 @@ export class XfxSession {
     }
   }
 
-  async close(): Promise<void> {
+  /// Close the tmux server and gateway. Synchronous so a signal handler can
+  /// stop every live session before dying by the signal.
+  close(): void {
     if (this.closed) return;
     this.closed = true;
     activeSessions.delete(this);

@@ -86,6 +86,11 @@ Options:
   --no-splits             skip the input-chunking split check
   -h, --help              print this help
 
+Interruption:
+  Ctrl-C or SIGTERM closes every live XFX tmux server and gateway, leaves the
+  last flushed tapes in the disposable run directories, and dies by the signal
+  (the shell sees 130/143). Re-running --check starts clean.
+
 Environment:
   FX_BIN                  FX binary (overridden by --fx)
   FX_SOURCE               FX source checkout for the v1 session fixtures (default ~/repos/laputa-systems/fx)
@@ -705,7 +710,7 @@ function makePreSession(
       await session.settle(300);
       await session.exit();
     } finally {
-      await session.close();
+      session.close();
     }
   };
 }
@@ -980,7 +985,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
       base.status = "PASS";
     }
   } finally {
-    if (session !== null) await session.close();
+    if (session !== null) session.close();
     base.duration_ms = Date.now() - started;
   }
   return base;
@@ -1192,7 +1197,7 @@ async function runSplitCase(def: CaseDef, opts: RunOptions, whole: Map<string, C
   } finally {
     for (const chunking of chunkings) {
       const live = runs[chunking];
-      if (live !== undefined) await live.session.close();
+      if (live !== undefined) live.session.close();
     }
   }
 }
@@ -1519,7 +1524,7 @@ async function main(): Promise<number> {
           whole.set(checkpoint.name, normalizeXfxCells(raw, subs));
         }
       } finally {
-        await session.close();
+        session.close();
       }
       try {
         const split = await runSplitCase(def, { runtime, fxBin, scratch, only, waitMs }, whole);
