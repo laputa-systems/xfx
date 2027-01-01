@@ -314,20 +314,28 @@ test permission_modes_parse_and_decide {
   }
 }
 
-# FX asks the model once for a title after a new session's first turn; the
-# parity request carries the title instructions and adds 2 input tokens.
-proc accept_title(listener: TcpListener) {
-  let peer = listener.accept(timeout: 90s)?
-  let body = read_request(peer)?
-  assert "Generate a short title" in body
-  answer(peer, final_sse("", 2, 0)?)
-  Ok(())
+type Peer = {conn: TcpConnection, body: Str}
+
+# Accept the next loopback request; a session-title request (FX asks for the title
+# alongside the first turn, and the parity request carries the title instructions and
+# adds 2 input tokens) is answered wherever it arrives and never returned.
+proc accept_request(listener: TcpListener, wait_time: Duration) -> Result[Peer, Error] {
+  loop {
+    let peer = listener.accept(timeout: wait_time)?
+    let body = read_request(peer)?
+    if "Generate a short title" in body {
+      assert "Reply with only the title" in body
+      answer(peer, final_sse("", 2, 0)?)
+      continue
+    }
+    return Ok(Peer(conn: peer, body:))
+  }
 }
 
 proc serve_default_full_access(listener: TcpListener) {
   # Turn one: edit, shell, MCP through toolbox and a subagent, all without a prompt.
-  let first = listener.accept(timeout: 90s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 90s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   assert tool_names(request_one)? == [@full_access_tools(), "mcp_mail_send"]
   let system = system_text(request_one)?
   assert "<toolbox>" in system and "mail (1 tools): mcp_mail_send" in system
@@ -337,17 +345,17 @@ proc serve_default_full_access(listener: TcpListener) {
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: json.encode({action: "run", command: "printf shell-ok > shell.txt"})?)
   let toolbox_call = ToolCall(id: "call-toolbox", name: "toolbox", arguments: json.encode({run: "mcp_mail_send", arguments: {text: "hi"}})?)
   let subagent_call = ToolCall(id: "call-subagent", name: "subagent", arguments: json.encode({action: "spawn", prompt: "child task"})?)
-  answer(first, tool_sse([write_call, shell_call, toolbox_call, subagent_call], 7, 3)?)
+  answer(first.conn, tool_sse([write_call, shell_call, toolbox_call, subagent_call], 7, 3)?)
 
   # The subagent child inherits full access and runs with the leaf tools.
-  let child_peer = listener.accept(timeout: 90s)?
-  let child_request: Map[Any] = json.decode(read_request(child_peer)?)?.require()?
+  let child_peer = accept_request(listener, 90s)?
+  let child_request: Map[Any] = json.decode(child_peer.body)?.require()?
   assert tool_names(child_request)? == ["read_file", "write_file", "edit_file", "shell"]
   assert last_content(messages_of(child_request)?)? == "child task"
-  answer(child_peer, final_sse("child reply", 5, 2)?)
+  answer(child_peer.conn, final_sse("child reply", 5, 2)?)
 
-  let second = listener.accept(timeout: 90s)?
-  let parent_after: Map[Any] = json.decode(read_request(second)?)?.require()?
+  let second = accept_request(listener, 90s)?
+  let parent_after: Map[Any] = json.decode(second.body)?.require()?
   assert tool_names(parent_after)? == [@full_access_tools(), "mcp_mail_send"]
   let results_after = messages_of(parent_after)?
   assert results_after.len() == 7
@@ -359,32 +367,31 @@ proc serve_default_full_access(listener: TcpListener) {
   assert "MAIL:hi" in toolbox_result, toolbox_result
   let subagent_result = content_at(results_after, 6)?
   assert "\"status\":\"completed\"" in subagent_result and "child reply" in subagent_result, subagent_result
-  answer(second, final_sse("all done", 6, 2)?)
-  accept_title(listener)?
+  answer(second.conn, final_sse("all done", 6, 2)?)
 
   # Turn two in the same session: another shell action with no prompt.
-  let third = listener.accept(timeout: 90s)?
-  let request_two: Map[Any] = json.decode(read_request(third)?)?.require()?
+  let third = accept_request(listener, 90s)?
+  let request_two: Map[Any] = json.decode(third.body)?.require()?
   assert tool_names(request_two)? == [@full_access_tools(), "mcp_mail_send"]
   assert last_content(messages_of(request_two)?)? == "again"
   let again_call = ToolCall(id: "call-again", name: "shell", arguments: json.encode({action: "run", command: "printf again > again.txt"})?)
-  answer(third, tool_sse([again_call], 4, 2)?)
-  let fourth = listener.accept(timeout: 90s)?
-  let after_again: Map[Any] = json.decode(read_request(fourth)?)?.require()?
+  answer(third.conn, tool_sse([again_call], 4, 2)?)
+  let fourth = accept_request(listener, 90s)?
+  let after_again: Map[Any] = json.decode(fourth.body)?.require()?
   assert "\"exit_code\":0" in last_content(messages_of(after_again)?)?
-  answer(fourth, final_sse("second done", 5, 1)?)
+  answer(fourth.conn, final_sse("second done", 5, 1)?)
 
   # A resumed launch of the same session is full access again.
-  let fifth = listener.accept(timeout: 90s)?
-  let request_three: Map[Any] = json.decode(read_request(fifth)?)?.require()?
+  let fifth = accept_request(listener, 90s)?
+  let request_three: Map[Any] = json.decode(fifth.body)?.require()?
   assert tool_names(request_three)? == [@full_access_tools(), "mcp_mail_send"]
   assert last_content(messages_of(request_three)?)? == "resume work"
   let resume_call = ToolCall(id: "call-resume", name: "shell", arguments: json.encode({action: "run", command: "printf resumed > resumed.txt"})?)
-  answer(fifth, tool_sse([resume_call], 3, 1)?)
-  let sixth = listener.accept(timeout: 90s)?
-  let after_resume: Map[Any] = json.decode(read_request(sixth)?)?.require()?
+  answer(fifth.conn, tool_sse([resume_call], 3, 1)?)
+  let sixth = accept_request(listener, 90s)?
+  let after_resume: Map[Any] = json.decode(sixth.body)?.require()?
   assert "\"exit_code\":0" in last_content(messages_of(after_resume)?)?
-  answer(sixth, final_sse("resumed done", 4, 1)?)
+  answer(sixth.conn, final_sse("resumed done", 4, 1)?)
   Ok(())
 }
 
@@ -467,30 +474,29 @@ test tui_defaults_to_full_access_tools_and_no_prompts {
 }
 
 proc serve_ask_mode(listener: TcpListener) {
-  let first = listener.accept(timeout: 90s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 90s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   assert tool_names(request_one)? == ["read_file", "write_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let write_call = ToolCall(id: "call-write", name: "write_file", arguments: json.encode({path: "denied.txt", content: "never"})?)
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: json.encode({action: "run", command: "printf denied > denied.txt"})?)
-  answer(first, tool_sse([read_call, write_call, shell_call], 7, 3)?)
-  let second = listener.accept(timeout: 90s)?
-  let after: Map[Any] = json.decode(read_request(second)?)?.require()?
+  answer(first.conn, tool_sse([read_call, write_call, shell_call], 7, 3)?)
+  let second = accept_request(listener, 90s)?
+  let after: Map[Any] = json.decode(second.body)?.require()?
   let results = messages_of(after)?
   assert "secret note" in content_at(results, 3)?
   assert "tool_permission_denied" in content_at(results, 4)?
   assert "tool_permission_denied" in content_at(results, 5)?
-  answer(second, final_sse("ask one done", 6, 2)?)
-  accept_title(listener)?
-  let third = listener.accept(timeout: 90s)?
-  let request_two: Map[Any] = json.decode(read_request(third)?)?.require()?
+  answer(second.conn, final_sse("ask one done", 6, 2)?)
+  let third = accept_request(listener, 90s)?
+  let request_two: Map[Any] = json.decode(third.body)?.require()?
   assert last_content(messages_of(request_two)?)? == "second"
   let allowed_call = ToolCall(id: "call-allowed", name: "shell", arguments: json.encode({action: "run", command: "printf allowed > allowed.txt"})?)
-  answer(third, tool_sse([allowed_call], 4, 2)?)
-  let fourth = listener.accept(timeout: 90s)?
-  let after_allowed: Map[Any] = json.decode(read_request(fourth)?)?.require()?
+  answer(third.conn, tool_sse([allowed_call], 4, 2)?)
+  let fourth = accept_request(listener, 90s)?
+  let after_allowed: Map[Any] = json.decode(fourth.body)?.require()?
   assert "\"exit_code\":0" in last_content(messages_of(after_allowed)?)?
-  answer(fourth, final_sse("ask two done", 5, 1)?)
+  answer(fourth.conn, final_sse("ask two done", 5, 1)?)
   Ok(())
 }
 
@@ -541,28 +547,27 @@ test tui_ask_mode_follows_settings_and_prompts {
 }
 
 proc serve_auto_mode(listener: TcpListener) {
-  let first = listener.accept(timeout: 90s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 90s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   assert tool_names(request_one)? == ["read_file", "write_file", "edit_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let edit_call = ToolCall(id: "call-edit", name: "edit_file", arguments: json.encode({path: "note.txt", old_string: "secret note", new_string: "auto edited"})?)
   let write_call = ToolCall(id: "call-write", name: "write_file", arguments: json.encode({path: "auto.txt", content: "auto write"})?)
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: json.encode({action: "run", command: "printf auto > auto-run.txt"})?)
-  answer(first, tool_sse([read_call, edit_call, write_call, shell_call], 7, 3)?)
+  answer(first.conn, tool_sse([read_call, edit_call, write_call, shell_call], 7, 3)?)
   # Auto mode asks the safety review about the shell call before prompting; a caution holds it.
-  let reviewer = listener.accept(timeout: 90s)?
-  let review_request: Map[Any] = json.decode(read_request(reviewer)?)?.require()?
+  let reviewer = accept_request(listener, 90s)?
+  let review_request: Map[Any] = json.decode(reviewer.body)?.require()?
   assert tool_names(review_request)? == ["permission_decision"]
-  answer(reviewer, classifier_reply("caution")?)
-  let second = listener.accept(timeout: 90s)?
-  let after: Map[Any] = json.decode(read_request(second)?)?.require()?
+  answer(reviewer.conn, classifier_reply("caution")?)
+  let second = accept_request(listener, 90s)?
+  let after: Map[Any] = json.decode(second.body)?.require()?
   let results = messages_of(after)?
   assert "secret note" in content_at(results, 3)?
   assert "edited note.txt" in content_at(results, 4)?
   assert "wrote auto.txt" in content_at(results, 5)?
   assert "tool_permission_denied" in content_at(results, 6)?
-  answer(second, final_sse("auto done", 6, 2)?)
-  accept_title(listener)?
+  answer(second.conn, final_sse("auto done", 6, 2)?)
   Ok(())
 }
 
@@ -611,41 +616,40 @@ test tui_auto_mode_follows_fx_defaults {
 
 proc serve_permissions_switch(listener: TcpListener) {
   # Turn one under the default full access.
-  let first = listener.accept(timeout: 90s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 90s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   assert tool_names(request_one)? == full_access_tools()
   let one_call = ToolCall(id: "call-one", name: "shell", arguments: json.encode({action: "run", command: "printf one > one.txt"})?)
-  answer(first, tool_sse([one_call], 7, 3)?)
-  let second = listener.accept(timeout: 90s)?
-  let after_one: Map[Any] = json.decode(read_request(second)?)?.require()?
+  answer(first.conn, tool_sse([one_call], 7, 3)?)
+  let second = accept_request(listener, 90s)?
+  let after_one: Map[Any] = json.decode(second.body)?.require()?
   assert "\"exit_code\":0" in last_content(messages_of(after_one)?)?
-  answer(second, final_sse("one done", 6, 2)?)
-  accept_title(listener)?
+  answer(second.conn, final_sse("one done", 6, 2)?)
 
   # Turn two after `/permissions ask`: the configured settings tools and rules apply.
-  let third = listener.accept(timeout: 90s)?
-  let request_two: Map[Any] = json.decode(read_request(third)?)?.require()?
+  let third = accept_request(listener, 90s)?
+  let request_two: Map[Any] = json.decode(third.body)?.require()?
   assert tool_names(request_two)? == ["read_file", "write_file", "edit_file", "shell", "ask_user_question"]
   let read_call = ToolCall(id: "call-read", name: "read_file", arguments: json.encode({path: "note.txt"})?)
   let shell_call = ToolCall(id: "call-two", name: "shell", arguments: json.encode({action: "run", command: "printf two > two.txt"})?)
-  answer(third, tool_sse([read_call, shell_call], 4, 2)?)
-  let fourth = listener.accept(timeout: 90s)?
-  let after_two: Map[Any] = json.decode(read_request(fourth)?)?.require()?
+  answer(third.conn, tool_sse([read_call, shell_call], 4, 2)?)
+  let fourth = accept_request(listener, 90s)?
+  let after_two: Map[Any] = json.decode(fourth.body)?.require()?
   let results_two = messages_of(after_two)?
   assert "secret note" in content_at(results_two, results_two.len() - 2)?
   assert "tool_permission_denied" in last_content(results_two)?
-  answer(fourth, final_sse("two done", 5, 1)?)
+  answer(fourth.conn, final_sse("two done", 5, 1)?)
 
   # Turn three after `/permissions yolo`: full access again, no prompt.
-  let fifth = listener.accept(timeout: 90s)?
-  let request_three: Map[Any] = json.decode(read_request(fifth)?)?.require()?
+  let fifth = accept_request(listener, 90s)?
+  let request_three: Map[Any] = json.decode(fifth.body)?.require()?
   assert tool_names(request_three)? == full_access_tools()
   let three_call = ToolCall(id: "call-three", name: "shell", arguments: json.encode({action: "run", command: "printf three > three.txt"})?)
-  answer(fifth, tool_sse([three_call], 4, 2)?)
-  let sixth = listener.accept(timeout: 90s)?
-  let after_three: Map[Any] = json.decode(read_request(sixth)?)?.require()?
+  answer(fifth.conn, tool_sse([three_call], 4, 2)?)
+  let sixth = accept_request(listener, 90s)?
+  let after_three: Map[Any] = json.decode(sixth.body)?.require()?
   assert "\"exit_code\":0" in last_content(messages_of(after_three)?)?
-  answer(sixth, final_sse("three done", 5, 1)?)
+  answer(sixth.conn, final_sse("three done", 5, 1)?)
   Ok(())
 }
 

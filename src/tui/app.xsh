@@ -713,7 +713,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
 
   let initial: List[Work] = [Poll(input.empty_pending())]
   let queue = initial.to_queue()
-  for done in queue |> par-map(jobs: 2) { |work| perform(work, cfg, control)? } {
+  for done in queue |> par-map(jobs: 3) { |work| perform(work, cfg, control)? } {
     var dirty = false
     var keys: List[input.Key] = []
     match done {
@@ -744,10 +744,6 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         active_dir = null
         interrupt_at = null
         let _ = (control / "cancel").remove()
-        if !title_attempted and panel_ctx.turns == 1 and session_title.is_empty() and tui_title.eligible(first_prompt) {
-          title_attempted = true
-          queue.push(Title(TitleWork(session: session_id, workspace:, prompt: first_prompt)))
-        }
         dirty = true
       }
       TurnFailed(message) => {
@@ -1370,6 +1366,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       let text = pending_prompt
       pending_prompt = null
       if first_prompt.is_empty() { first_prompt = text }
+      if !title_attempted and panel_ctx.turns == 0 and session_title.is_empty() and tui_title.eligible(text) {
+        title_attempted = true
+        queue.push(Title(TitleWork(session: session_id, workspace:, prompt: text)))
+      }
       if !session_ready {
         if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, cfg.model, false) {
           state = screen.apply(state, .Errored(clip_text(cause.message, 160)))

@@ -132,27 +132,36 @@ proc content_at(messages: List[Any], index: Int) -> Result[Str, Error] {
   Ok(content.require(Str) ?? "")
 }
 
-proc serve_compaction_requests(listener: TcpListener) {
-  let first = listener.accept(timeout: 60s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+type Peer = {conn: TcpConnection, body: Str}
+
+# Accept the next loopback request; a session-title request (FX asks for the title
+# alongside the first turn) is answered wherever it arrives, recorded for the
+# assertions and never returned.
+proc accept_request(listener: TcpListener, wait_time: Duration, title_log: Path) -> Result[Peer, Error] {
+  loop {
+    let peer = listener.accept(timeout: wait_time)?
+    let body = read_request(peer)?
+    if "Generate a short title" in body {
+      assert "Reply with only the title" in body
+      title_log.write_atomic(body)
+      answer(peer, final_sse("", 2, 0)?)
+      continue
+    }
+    return Ok(Peer(conn: peer, body:))
+  }
+}
+
+proc serve_compaction_requests(listener: TcpListener, title_log: Path) {
+  let first = accept_request(listener, 60s, title_log)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   let messages_one = request_one.get("messages")?.require(List[Any])?
   assert messages_one.len() == 2
   assert message_roles(messages_one)? == ["system", "user"]
   assert content_at(messages_one, 1)? == first_prompt()
-  answer(first, final_sse(first_reply(), 12, 3)?)
+  answer(first.conn, final_sse(first_reply(), 12, 3)?)
 
-  # FX asks the model once for a title after a new session's first turn.
-  let title_peer = listener.accept(timeout: 60s)?
-  let title_body = read_request(title_peer)?
-  assert "Generate a short title" in title_body
-  let title_request: Map[Any] = json.decode(title_body)?.require()?
-  let title_messages = title_request.get("messages")?.require(List[Any])?
-  assert message_roles(title_messages)? == ["system", "user"]
-  assert content_at(title_messages, 1)? == first_prompt()
-  answer(title_peer, final_sse("", 2, 0)?)
-
-  let second = listener.accept(timeout: 60s)?
-  let body_two = read_request(second)?
+  let second = accept_request(listener, 60s, title_log)?
+  let body_two = second.body
   let request_two: Map[Any] = json.decode(body_two)?.require()?
   let messages_two = request_two.get("messages")?.require(List[Any])?
   assert messages_two.len() == 4
@@ -161,10 +170,10 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert content_at(messages_two, 2)? == first_reply()
   assert content_at(messages_two, 3)? == second_prompt()
   let second_size = body_two.byte_len()
-  answer(second, final_sse(second_reply(), 14, 4)?)
+  answer(second.conn, final_sse(second_reply(), 14, 4)?)
 
-  let third = listener.accept(timeout: 90s)?
-  let body_three = read_request(third)?
+  let third = accept_request(listener, 90s, title_log)?
+  let body_three = third.body
   let request_three: Map[Any] = json.decode(body_three)?.require()?
   let messages_three = request_three.get("messages")?.require(List[Any])?
   assert messages_three.len() == 1
@@ -175,10 +184,10 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert first_prompt() in prompt_text and first_reply() in prompt_text
   assert second_prompt() in prompt_text and second_reply() in prompt_text
   assert request_three.get("tools")?.require(List[Any])?.is_empty()
-  answer(third, final_sse(summary_text(), 20, 5)?)
+  answer(third.conn, final_sse(summary_text(), 20, 5)?)
 
-  let fourth = listener.accept(timeout: 60s)?
-  let body_four = read_request(fourth)?
+  let fourth = accept_request(listener, 60s, title_log)?
+  let body_four = fourth.body
   let request_four: Map[Any] = json.decode(body_four)?.require()?
   let messages_four = request_four.get("messages")?.require(List[Any])?
   assert messages_four.len() == 3
@@ -190,10 +199,10 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert first_prompt() not in body_four and first_reply() not in body_four
   assert second_prompt() not in body_four and second_reply() not in body_four
   assert body_four.byte_len() < second_size
-  answer(fourth, final_sse("after compact reply", 8, 2)?)
+  answer(fourth.conn, final_sse("after compact reply", 8, 2)?)
 
-  let fifth = listener.accept(timeout: 60s)?
-  let body_five = read_request(fifth)?
+  let fifth = accept_request(listener, 60s, title_log)?
+  let body_five = fifth.body
   let request_five: Map[Any] = json.decode(body_five)?.require()?
   let messages_five = request_five.get("messages")?.require(List[Any])?
   assert messages_five.len() == 4
@@ -203,10 +212,10 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert content_at(messages_five, 2)? == "after compact reply"
   assert content_at(messages_five, 3)? == "resumed prompt"
   assert first_prompt() not in body_five and second_reply() not in body_five
-  answer(fifth, final_sse("resumed reply", 7, 1)?)
+  answer(fifth.conn, final_sse("resumed reply", 7, 1)?)
 
-  let sixth = listener.accept(timeout: 60s)?
-  let body_six = read_request(sixth)?
+  let sixth = accept_request(listener, 60s, title_log)?
+  let body_six = sixth.body
   let request_six: Map[Any] = json.decode(body_six)?.require()?
   let messages_six = request_six.get("messages")?.require(List[Any])?
   assert messages_six.len() == 7
@@ -218,7 +227,16 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert content_at(messages_six, 5)? == "resumed reply"
   assert content_at(messages_six, 6)? == "resumed tui prompt"
   assert first_prompt() not in body_six and second_reply() not in body_six
-  answer(sixth, final_sse("resumed tui reply", 6, 1)?)
+  answer(sixth.conn, final_sse("resumed tui reply", 6, 1)?)
+
+  # FX asks the model once for a title alongside the first turn; the title request
+  # carries the title instructions and the first prompt as its user message.
+  let title_body = title_log.read_text()?
+  assert "Generate a short title" in title_body
+  let title_request: Map[Any] = json.decode(title_body)?.require()?
+  let title_messages = title_request.get("messages")?.require(List[Any])?
+  assert message_roles(title_messages)? == ["system", "user"]
+  assert content_at(title_messages, 1)? == first_prompt()
   Ok(())
 }
 
@@ -344,7 +362,7 @@ test tui_compaction_command_compacts_history_and_resumes {
     (fx_home / "settings.json").write(json.encode(settings)?)
     let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
       if job == "listen" {
-        serve_compaction_requests(listener)
+        serve_compaction_requests(listener, home / "title-request.json")
         "listen"
       } else {
         drive_compaction_session(home, work, runtime, root, modules)

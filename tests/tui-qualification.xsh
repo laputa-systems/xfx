@@ -144,9 +144,26 @@ proc message_roles(messages: List[Any]) -> Result[List[Str], Error] {
   Ok([value.require(Map[Any])?.get("role")?.require(Str)? for value in messages])
 }
 
+type Peer = {conn: TcpConnection, body: Str}
+
+# Accept the next loopback request; a session-title request is answered transparently
+# wherever it arrives (FX asks for the title alongside the first turn) and never returned.
+proc accept_request(listener: TcpListener, wait_time: Duration) -> Result[Peer, Error] {
+  loop {
+    let peer = listener.accept(timeout: wait_time)?
+    let body = read_request(peer)?
+    if "Generate a short title" in body {
+      assert "Reply with only the title" in body
+      answer(peer, final_sse("", 2, 0)?)
+      continue
+    }
+    return Ok(Peer(conn: peer, body:))
+  }
+}
+
 proc serve_profile_session(listener: TcpListener, home: Path) {
-  let first = listener.accept(timeout: 60s)?
-  let body_one = read_request(first)?
+  let first = accept_request(listener, 60s)?
+  let body_one = first.body
   let request_one: Map[Any] = json.decode(body_one)?.require()?
   assert request_one.get("reasoning_effort")? == "high"
   let tool_names = collect {
@@ -176,24 +193,19 @@ proc serve_profile_session(listener: TcpListener, home: Path) {
   assert "DAILY BODY SECRET" not in system
   assert messages_one[1].require(Map[Any])?.get("content")? == "hello"
   let shell_call = ToolCall(id: "call-shell", name: "shell", arguments: "{\"action\":\"run\",\"command\":\"printf shell-ok > shell.txt\"}")
-  answer(first, tool_sse([shell_call], 7, 3)?)
+  answer(first.conn, tool_sse([shell_call], 7, 3)?)
 
-  let second = listener.accept(timeout: 60s)?
-  let messages_two = json.decode(read_request(second)?)?.require(Map[Any])?.get("messages")?.require(List[Any])?
+  let second = accept_request(listener, 60s)?
+  let messages_two = json.decode(second.body)?.require(Map[Any])?.get("messages")?.require(List[Any])?
   let tool_row = messages_two[-1].require(Map[Any])?
   assert tool_row.get("role")? == "tool" and tool_row.get("tool_call_id")? == "call-shell"
   let tool_text = tool_row.get("content")?.require(Str)?
   assert "\"exit_code\":0" in tool_text and "\"stdout\":\"\"" in tool_text
-  answer(second, final_sse("interactive reply", 12, 3)?)
+  answer(second.conn, final_sse("interactive reply", 12, 3)?)
 
-  # FX asks the model once for a title after a new session's first turn.
-  let title_peer = listener.accept(timeout: 60s)?
-  let title_body = read_request(title_peer)?
-  assert "Generate a short title" in title_body
-  answer(title_peer, final_sse("", 2, 0)?)
-
-  let third = listener.accept(timeout: 60s)?
-  let messages_three = json.decode(read_request(third)?)?.require(Map[Any])?.get("messages")?.require(List[Any])?
+  # FX asks for the title alongside the first turn; accept_request answered it.
+  let third = accept_request(listener, 60s)?
+  let messages_three = json.decode(third.body)?.require(Map[Any])?.get("messages")?.require(List[Any])?
   assert messages_three.len() == 6
   assert messages_three[0].require(Map[Any])?.get("role")? == "system"
   assert "Trusted home marker: follow the contract." in messages_three[0].require(Map[Any])?.get("content")?.require(Str)?
@@ -206,17 +218,17 @@ proc serve_profile_session(listener: TcpListener, home: Path) {
   assert history_tool.get("role")? == "tool" and history_tool.get("tool_call_id")? == "call-shell"
   assert messages_three[4].require(Map[Any])?.get("content")? == "interactive reply"
   assert messages_three[5].require(Map[Any])?.get("content")? == "second"
-  answer(third, final_sse("second reply", 5, 2)?)
+  answer(third.conn, final_sse("second reply", 5, 2)?)
 
-  let fourth = listener.accept(timeout: 60s)?
-  let messages_four = json.decode(read_request(fourth)?)?.require(Map[Any])?.get("messages")?.require(List[Any])?
+  let fourth = accept_request(listener, 60s)?
+  let messages_four = json.decode(fourth.body)?.require(Map[Any])?.get("messages")?.require(List[Any])?
   assert messages_four.len() == 7
   assert message_roles(messages_four)? == ["user", "assistant", "tool", "assistant", "user", "assistant", "user"]
   assert messages_four[0].require(Map[Any])?.get("content")? == "hello"
   assert messages_four[4].require(Map[Any])?.get("content")? == "second"
   assert messages_four[5].require(Map[Any])?.get("content")? == "second reply"
   assert messages_four[6].require(Map[Any])?.get("content")? == "resume prompt"
-  answer(fourth, final_sse("resumed reply", 6, 1)?)
+  answer(fourth.conn, final_sse("resumed reply", 6, 1)?)
   Ok(())
 }
 

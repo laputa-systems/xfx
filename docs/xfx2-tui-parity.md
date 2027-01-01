@@ -343,25 +343,19 @@ Streaming/tools lane (13 cases, 24 checkpoints; merged with the title lane):
 | M07-auto-classifier-shell (1) | PASS |
 | T01-steer-mid-turn (3) | PASS |
 | T03-cancel-ctrl-c (2) | PASS |
-| T02-cancel-escape (3) | `streaming` and `cancelled` PASS; `esc-armed` differs at one cell: `in2 · ↓0 · cost?` (FX) vs `in0 · ↓0 · cost?` |
-| T04-resize-mid-turn (4) | `streaming-80x24`, `completed-140x36` and `shrunk-80x24` PASS; `resized-140x36` differs at one cell: `in2 · ↓0 · cost?` (FX) vs `in0 · ↓0 · cost?` |
+| T02-cancel-escape (3) | PASS |
+| T04-resize-mid-turn (4) | PASS |
 
-The two remaining cells are the title request's timing: FX starts the title
-request when the first prompt is submitted, in parallel with the turn
-(`maybeStartSessionTitleGeneration` in `app_session_runtime.zig`, spawned as its
-own task), so its two input tokens show on the statusline while the turn is
-still streaming; XFX starts the title request after the first turn settles, so
-the tokens appear as soon as the turn ends (S04, S07, S08, M07, S01, T03 and
-the settled checkpoints of T02/T04 match). Starting the request at submit
-would also change the request order the scripted loopback servers in the TUI
-qualification tests rely on; it is left as a follow-up for the title lane.
+Because the title request starts at prompt submission alongside the turn (see
+"Session titles" below), its two input tokens join the statusline while the
+turn still streams: T02's `esc-armed` and T04's `resized-140x36` show
+`in2 · ↓0 · cost?` exactly as FX does.
 
 Full 46-case run on the merged tree (`bun dev/parity/compare.ts --check`):
-**43 PASS, 3 DIFF (T02, T04, F07), 0 MISSING/TIMEOUT/ERROR; 105 checkpoints
-compared, 102 passed**; both negative controls detected; input-chunking splits
-(C01, C02, M06) identical. G01–G09, M01–M07, C01–C04, S01–S08, T01, T03,
-T05–T11 and F01–F06 pass; F07 differs only at the `/status` value rows (Auth,
-Step limit, Build).
+**45 PASS, 1 DIFF (F07), 0 MISSING/TIMEOUT/ERROR; 105 checkpoints compared,
+104 passed**; both negative controls detected; input-chunking splits (C01, C02,
+M06) identical. Every case passes except F07, which differs only at the
+`/status` value rows (Auth, Step limit, Build).
 
 The `in5`/`in3` difference was FX's session title-generation request: for a new
 session FX asks the model once for a title (`session_title_generation.zig`; the
@@ -451,13 +445,17 @@ transcript, usage and title silently; the next prompt starts a new session.
 ## Session titles, `-c`, resume and FX v1 fixtures
 
 - **Title generation** (`src/tui/title.xsh`): a new session asks the model once
-  for a title after its first committed turn — the title instructions as the
-  system message, the first prompt as the user message, no tools, same route and
-  model (`src/core/session/session_title_generation.zig`). Its usage (2 input
-  tokens against the parity gateway) joins the session totals (statusline
-  `in5`), the sanitized title (or the derived first line when the reply is
-  empty) is stored in `sessions/v2/<id>/title.json`, and `store.committed` adds
-  that record's tokens.
+  for a title alongside its first turn — the title request is queued when the
+  first prompt is submitted and runs concurrently with the turn (`serve`'s work
+  queue runs `par-map(jobs: 3)`), so its two input tokens show on the statusline
+  while the turn still streams (T02 `esc-armed`, T04 `resized-140x36`), as FX's
+  `maybeStartSessionTitleGeneration` does (`app_session_runtime.zig`). The
+  title instructions are the system message, the first prompt as the user
+  message, no tools, same route and model
+  (`src/core/session/session_title_generation.zig`). Its usage joins the
+  session totals (statusline `in5`), the sanitized title (or the derived first
+  line when the reply is empty) is stored in `sessions/v2/<id>/title.json`, and
+  `store.committed` adds that record's tokens.
 - **`-c` / `--continue`** and **`--resume <id>`** (`tui_options_schema`): `-c`
   resumes the workspace's `continue/<sha256(workspace)>` remembered session when
   FX's `~/.fx/continue` pointer exists, else the newest committed session of the
@@ -481,10 +479,6 @@ transcript, usage and title silently; the next prompt starts a new session.
 
 ## What remains
 
-- **Title request timing**: FX starts the title request at prompt submission
-  concurrently with the turn; XFX starts it after the first turn settles, so
-  T02's `esc-armed` and T04's `resized-140x36` checkpoints show `in0` where FX
-  shows `in2` (see the streaming table above).
 - **Restored history and the tool projection**: restored turns render their
   transcript entries through the older `ToolStart`/`ToolEnd` rows rather than
   the live story projection, and FX's full-screen file-change approval review,

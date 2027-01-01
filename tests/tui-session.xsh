@@ -64,6 +64,29 @@ proc read_request(peer: TcpConnection) -> Result[Str, Error] {
   Ok(body.utf8() ?? "")
 }
 
+type Peer = {conn: TcpConnection, body: Str}
+
+proc answer_sse(peer: TcpConnection, response: Str) {
+  let _ = peer.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+  let _ = peer.send(bytes.from_text(response))
+  let _ = peer.close()
+}
+
+# Accept the next loopback request; a session-title request is answered transparently
+# wherever it arrives (FX asks for the title alongside the first turn) and never returned.
+proc accept_request(listener: TcpListener, wait_time: Duration) -> Result[Peer, Error] {
+  loop {
+    let peer = listener.accept(timeout: wait_time)?
+    let body = read_request(peer)?
+    if "Generate a short title" in body {
+      assert "Reply with only the title" in body
+      answer_sse(peer, TITLE_SSE)
+      continue
+    }
+    return Ok(Peer(conn: peer, body:))
+  }
+}
+
 proc strip_ansi(text: Str) -> Str {
   var out = ""
   var index = 0
@@ -133,20 +156,18 @@ proc read_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[S
 }
 
 proc serve_editor(listener: TcpListener, home: Path) {
-  let first = listener.accept(timeout: 25s)?
-  let request = read_request(first)?
+  let first = accept_request(listener, 25s)?
+  let request = first.body
   let messages = json.decode(request)?.require(Request)?.messages
   assert messages[-1].require(Message)?.content == "hello edited"
-  first.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
-  first.send(bytes.from_text(REPLY_SSE))
-  let _ = first.close()
+  answer_sse(first.conn, REPLY_SSE)
   (home / "requests.txt").write_atomic("1")
   Ok(())
 }
 
 proc serve_session(listener: TcpListener, home: Path, expected = "hello") {
-  let first = listener.accept(timeout: 25s)?
-  let request_one = read_request(first)?
+  let first = accept_request(listener, 25s)?
+  let request_one = first.body
   let first_messages = json.decode(request_one)?.require(Request)?.messages
   let first_system = first_messages[0].require(SystemMessage)?
   assert first_system.role == "system"
@@ -157,20 +178,16 @@ proc serve_session(listener: TcpListener, home: Path, expected = "hello") {
   assert "- manual: manual helper" in first_system.content
   assert "MANUAL BODY SECRET" not in first_system.content
   assert first_messages[-1].require(Message)?.content == expected
-  first.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
-  first.send(bytes.from_text(READ_SSE))
-  let _ = first.close()
+  answer_sse(first.conn, READ_SSE)
   (home / "requests.txt").write_atomic("1")
-  let second = listener.accept(timeout: 25s)?
-  let request_two = read_request(second)?
+  let second = accept_request(listener, 25s)?
+  let request_two = second.body
   let second_messages = json.decode(request_two)?.require(Request)?.messages
   assert second_messages[0].require(SystemMessage)?.role == "system"
   let tool = second_messages[-1].require(ToolMessage)?
   assert tool.role == "tool" and tool.tool_call_id == "call-local"
   assert tool.content.find("note.txt") != null
-  second.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
-  second.send(bytes.from_text(REPLY_SSE))
-  let _ = second.close()
+  answer_sse(second.conn, REPLY_SSE)
   (home / "requests.txt").write_atomic("2")
   Ok(())
 }
@@ -206,7 +223,8 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   assert has(text, "Would you like to allow read?")
   assert has(text, "note.txt")
   let _ = unix.write_fd(master, bytes.from_text("y"))?
-  text = read_until(master, text, "in12 · ↓3", 200)?
+  # Turn usage 12/3 plus the title request's 2 input tokens.
+  text = read_until(master, text, "in14 · ↓3", 200)?
   assert has(text, "local reply")
   assert has(text, "┃ hello")
   let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
@@ -304,7 +322,8 @@ proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, 
   assert " icanon" in cooked and "-icanon" not in cooked, f"editor did not run on a cooked terminal: {cooked}"
   assert " echo " in cooked or "\techo" in cooked or "lflags:" in cooked, f"stty output missing: {cooked}"
   let _ = unix.write_fd(master, bytes.from_text("\r"))?
-  text = read_until(master, text, "in12 · ↓3", 300)?
+  # Turn usage 12/3 plus the title request's 2 input tokens.
+  text = read_until(master, text, "in14 · ↓3", 300)?
   assert has(text, "local reply")
   assert has(text, "┃ hello edited")
   let _ = unix.write_fd(master, bytes.from_text("\u{3}\u{3}"))?
@@ -354,23 +373,17 @@ test tui_session_external_editor_round_trip {
 
 type CliResult = {exit: Int, stdout: Str, stderr: Str}
 
-proc answer_sse(peer: TcpConnection, response: Str) {
-  let _ = peer.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
-  let _ = peer.send(bytes.from_text(response))
-  let _ = peer.close()
-}
-
 proc serve_resume_two_launches(listener: TcpListener) {
-  let first = listener.accept(timeout: 40s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 40s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   let messages_one = request_one.get("messages")?.require(List[Any])?
   assert messages_one.len() == 2
   assert messages_one[0].require(Map[Any])?.get("role")? == "system"
   assert messages_one[1].require(Map[Any])?.get("content")? == "hello"
-  answer_sse(first, READ_SSE)
+  answer_sse(first.conn, READ_SSE)
 
-  let second = listener.accept(timeout: 40s)?
-  let request_two: Map[Any] = json.decode(read_request(second)?)?.require()?
+  let second = accept_request(listener, 40s)?
+  let request_two: Map[Any] = json.decode(second.body)?.require()?
   let messages_two = request_two.get("messages")?.require(List[Any])?
   assert messages_two.len() == 4
   let roles_two = [row.require(Map[Any])?.get("role")?.require(Str)? for row in messages_two]
@@ -378,16 +391,11 @@ proc serve_resume_two_launches(listener: TcpListener) {
   let tool_two = messages_two[-1].require(Map[Any])?
   assert tool_two.get("role")? == "tool" and tool_two.get("tool_call_id")? == "call-local"
   assert "note.txt" in tool_two.get("content")?.require(Str)?
-  answer_sse(second, REPLY_SSE)
+  answer_sse(second.conn, REPLY_SSE)
 
-  # FX asks the model once for a title after a new session's first turn.
-  let title_peer = listener.accept(timeout: 40s)?
-  let title_body = read_request(title_peer)?
-  assert "Generate a short title" in title_body
-  answer_sse(title_peer, TITLE_SSE)
-
-  let third = listener.accept(timeout: 40s)?
-  let request_three: Map[Any] = json.decode(read_request(third)?)?.require()?
+  # FX asks for the title alongside the first turn; accept_request answered it.
+  let third = accept_request(listener, 40s)?
+  let request_three: Map[Any] = json.decode(third.body)?.require()?
   let messages_three = request_three.get("messages")?.require(List[Any])?
   assert messages_three.len() == 6
   let roles = [row.require(Map[Any])?.get("role")?.require(Str)? for row in messages_three]
@@ -404,7 +412,7 @@ proc serve_resume_two_launches(listener: TcpListener) {
   assert "note.txt" in tool_result.get("content")?.require(Str)?
   assert messages_three[4].require(Map[Any])?.get("content")? == "local reply"
   assert messages_three[5].require(Map[Any])?.get("content")? == "again"
-  answer_sse(third, RESUMED_SSE)
+  answer_sse(third.conn, RESUMED_SSE)
   Ok(())
 }
 

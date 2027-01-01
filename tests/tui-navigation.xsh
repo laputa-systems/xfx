@@ -23,6 +23,14 @@ data: [DONE]
 
 """
 
+const TITLE_SSE = r"""data: {"id":"chat-title","model":"local-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chat-title","model":"local-model","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":0,"total_tokens":2}}
+
+data: [DONE]
+
+"""
+
 const OLDER = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 const NEWER = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
 const PENDING = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
@@ -86,6 +94,23 @@ proc answer_sse(peer: TcpConnection, response: Str) {
   let _ = peer.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
   let _ = peer.send(bytes.from_text(response))
   let _ = peer.close()
+}
+
+type Peer = {conn: TcpConnection, body: Str}
+
+# Accept the next loopback request; a session-title request is answered transparently
+# wherever it arrives (FX asks for the title alongside the first turn) and never returned.
+proc accept_request(listener: TcpListener, wait_time: Duration) -> Result[Peer, Error] {
+  loop {
+    let peer = listener.accept(timeout: wait_time)?
+    let body = read_request(peer)?
+    if "Generate a short title" in body {
+      assert "Reply with only the title" in body
+      answer_sse(peer, TITLE_SSE)
+      continue
+    }
+    return Ok(Peer(conn: peer, body:))
+  }
 }
 
 proc strip_ansi(text: Str) -> Str {
@@ -166,20 +191,20 @@ proc message_roles(messages: List[Any]) -> List[Str] {
 }
 
 proc serve_navigation(listener: TcpListener) {
-  let first = listener.accept(timeout: 40s)?
-  let request_one: Map[Any] = json.decode(read_request(first)?)?.require()?
+  let first = accept_request(listener, 40s)?
+  let request_one: Map[Any] = json.decode(first.body)?.require()?
   let messages_one = request_one.get("messages")?.require(List[Any])?
   assert message_roles(messages_one) == ["system", "user", "assistant", "user"]
   assert messages_one[1].require(Map[Any])?.get("content")? == "alpha prompt"
   assert messages_one[2].require(Map[Any])?.get("content")? == "alpha reply"
   assert messages_one[3].require(Map[Any])?.get("content")? == "after alpha"
-  answer_sse(first, ALPHA_SSE)
-  let second = listener.accept(timeout: 40s)?
-  let request_two: Map[Any] = json.decode(read_request(second)?)?.require()?
+  answer_sse(first.conn, ALPHA_SSE)
+  let second = accept_request(listener, 40s)?
+  let request_two: Map[Any] = json.decode(second.body)?.require()?
   let messages_two = request_two.get("messages")?.require(List[Any])?
   assert message_roles(messages_two) == ["system", "user"]
   assert messages_two[1].require(Map[Any])?.get("content")? == "fresh prompt"
-  answer_sse(second, FRESH_SSE)
+  answer_sse(second.conn, FRESH_SSE)
   Ok(())
 }
 
@@ -300,7 +325,8 @@ proc drive_navigation(master: Int, replica: Int, tty_name: Str, home: Path, fx_h
   assert "full access · local-model · ?/131k · auto80%" in latest_new
 
   send(master, "fresh prompt\r")
-  text = read_until(master, text, "in4 · ↓1", 400)?
+  # The fresh session's turn (4/1) plus its title request's 2 input tokens.
+  text = read_until(master, text, "in6 · ↓1", 400)?
   assert has(text, "fresh reply")
   let names_after = session_names(fx_home)
   let added = [name for name in names_after if name not in before_names]
