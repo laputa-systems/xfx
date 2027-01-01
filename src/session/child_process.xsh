@@ -1,13 +1,16 @@
-##! Detached child runner launch, process identity and identity-checked stop.
+##! Detached child runner launch, process identity, identity-checked stop and the opt-in XD
+##! delegation seam.
 ##!
 ##! A child run is identified by its PID and the kernel process start time recorded at
 ##! launch, so a reused PID is never signalled or mistaken for the live runner. Process
 ##! queries that fail are treated as unknown: the runner counts as live and is never
-##! signalled. Worktree admission can replace `launch_child` and `stop_child` with the
-##! xd.worker equivalents without changing the child state machine in `session.child`.
+##! signalled. With `XFX_XD_STORE` set, scoped children are admitted and launched through the
+##! XD adapter (`integrations/xd/src/xd_delegate_cmd.xsh`, one short owner process per call)
+##! instead of the native launcher; without it the native path is unchanged.
 
 use applet
 use fs
+use json
 use module
 use process
 use time
@@ -82,17 +85,23 @@ proc entry_script() -> Result[Path, Error] {
   Ok(entry)
 }
 
-## Start one detached child runner in its own session and return its recorded identity.
-## Returns null identity when the process started but the host table did not name it yet.
-export proc launch_child(home: Path, child_id: Str, workspace: Str) -> Result[ChildRun?, Error] {
+## The absolute command line of one detached child runner, valid outside the caller's working directory.
+export proc runner_argv(home: Path, child_id: Str) -> Result[List[Str], Error] {
   let exe = applet.current_exe()?
   let xsh = exe.parent() / "xsh"
   let entry = entry_script()?
+  Ok([f"{xsh}", f"{entry}", "--", f"{home}", child_id])
+}
+
+## Start one detached child runner in its own session and return its recorded identity.
+## Returns null identity when the process started but the host table did not name it yet.
+export proc launch_child(home: Path, child_id: Str, workspace: Str) -> Result[ChildRun?, Error] {
+  let argv = runner_argv(home, child_id)?
   let log = home / f"sessions/v2/{child_id}/runner.log"
   log.parent().mkdir()
   var cwd = fs.cwd()?
   if !workspace.is_empty() and (fp"{workspace}".is_dir() ?? { |_| false }) { cwd = fp"{workspace}" }
-  let plan = process.command_argv(f"{xsh}", [f"{xsh}", f"{entry}", "--", f"{home}", child_id], cwd:,
+  let plan = process.command_argv(argv[0], argv, cwd:,
     stdin: p"/dev/null", stdout: log, stderr: log, stdout_append: true, stderr_append: true, new_session: true)
   let spawned = process.spawn(plan)?
   var tries = 0
@@ -116,4 +125,79 @@ export proc stop_child(run_value: ChildRun, signal: Str) -> Bool {
     Ok(_) => true
     Err(_) => process.kill(run_value.pid, signal) is Ok(_)
   }
+}
+
+## Whether the XD delegation integration is opted in through `XFX_XD_STORE`.
+export proc xd_enabled() -> Bool {
+  let value = e"XFX_XD_STORE" ?? ""
+  !value.trim().is_empty()
+}
+
+## The configured xd store file.
+export proc xd_store() -> Result[Path, Error] {
+  let value = (e"XFX_XD_STORE" ?? "").trim()
+  fail "XFX_XD_STORE is not set" if value.is_empty()
+  Ok(fp"{value}")
+}
+
+# Locate the adapter entry beside the source tree; the release archive does not ship integrations/xd.
+proc xd_entry() -> Result[Path, Error] {
+  guard let module_file = module.path() else { fail "xd delegation entry cannot be located" }
+  let entry = module_file.parent().parent().parent() / "integrations/xd/src/xd_delegate_cmd.xsh"
+  fail "xd delegation is unavailable: integrations/xd/src/xd_delegate_cmd.xsh is not present in this build" unless entry.exists() ?? { |_| false }
+  Ok(entry)
+}
+
+## Run one adapter command in a short owner process and return its JSON result line.
+export proc xd_call(op: Str, words: List[Str]) -> Result[Str, Error] {
+  let store = xd_store()?
+  let entry = xd_entry()?
+  let exe = applet.current_exe()?
+  let xsh = exe.parent() / "xsh"
+  let plan = process.command_argv(f"{xsh}", [f"{xsh}", f"{entry}", "--", op, f"{store}", @words], stdin: p"/dev/null", timeout: 120s)
+  let captured = process.capture(plan, max_output: 1048576) ?? { |cause| return Err(error.failure(f"xd delegation {op} could not run ({cause.message})")) }
+  let out = captured.stdout.decode_lossy().trim()
+  let err = captured.stderr.decode_lossy().trim()
+  if !captured.status.ok {
+    let detail = if !err.is_empty() { err } else if !out.is_empty() { out } else { f"exit {captured.status.exit_code() ?? 1}" }
+    fail f"xd delegation {op} failed: {detail}"
+  }
+  fail f"xd delegation {op} returned no result" if out.is_empty()
+  Ok(out)
+}
+
+## Claim the xd.lease record of a scoped child (the adapter creates the record or claims the next epoch).
+export proc xd_admit(home: Path, child_id: Str) -> Result[Unit, Error] {
+  let _ = xd_call("admit", [f"{home}", child_id])?
+  Ok(())
+}
+
+## Launch the child attempt through an xd.worker record and return the recorded runner identity.
+export proc xd_spawn(home: Path, child_id: Str) -> Result[ChildRun?, Error] {
+  let text = xd_call("spawn", [f"{home}", child_id])?
+  let decoded = json.decode(text) ?? { |_| fail "xd delegation spawn returned invalid JSON" }
+  guard let fields = decoded.require(Map[Any]) else { fail "xd delegation spawn returned an invalid result" }
+  guard let pid = (fields.get("pid") ?? null).require(Int) else { fail "xd delegation spawn returned no pid" }
+  guard let start = (fields.get("start") ?? null).require(Int) else { fail "xd delegation spawn returned no start" }
+  Ok(ChildRun(pid: pid, start: f"{start}", start_ms: start))
+}
+
+## Release the xd.lease record of a child when still held by it at the recorded epoch; a no-op otherwise.
+export proc xd_release(home: Path, child_id: Str) -> Result[Unit, Error] {
+  let _ = xd_call("release", [f"{home}", child_id])?
+  Ok(())
+}
+
+## Stop the child's xd.worker by identity and reconcile its record (cancellation through XD).
+export proc xd_cancel_worker(home: Path, child_id: Str, reason: Str) -> Result[Unit, Error] {
+  let _ = xd_call("cancel-worker", [f"{home}", child_id, reason])?
+  Ok(())
+}
+
+## Drive the child's xd.worker record one poll observation and reconcile the child from its WorkerState.
+export proc xd_status(home: Path, child_id: Str) -> Result[Map[Any], Error] {
+  let text = xd_call("status", [f"{home}", child_id])?
+  let decoded = json.decode(text) ?? { |_| fail "xd delegation status returned invalid JSON" }
+  guard let fields = decoded.require(Map[Any]) else { fail "xd delegation status returned an invalid result" }
+  Ok(fields)
 }

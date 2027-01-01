@@ -155,6 +155,7 @@ export type ChildRecord = {
   acceptance_proof: Str = "",
   stop_on: Str = "",
   lease: Str? = null,
+  lease_epoch: Int? = null,
   worker: Str? = null,
   route: RouteTarget? = null,
   route_status: RouteStatus = DEFAULT_ROUTE_STATUS,
@@ -459,7 +460,7 @@ export proc begin_next(home: Path, id: Str, caller: Str, workspace: Str, prompt:
   let next_prompt = if claimed.prompt.is_empty() { prompt } else { claimed.prompt }
   let updated = {...claimed, state: next_state, mode: mode, attempts: current.attempts + 1,
     updated_at: now, run: run_value, result: null, error: null, question: null, answer: null, steers: [],
-    cancel_requested: false, prompt: next_prompt, model: model, effort: effort, lease: lease,
+    cancel_requested: false, prompt: next_prompt, model: model, effort: effort, lease: lease, worker: null,
     route: null, route_status: DEFAULT_ROUTE_STATUS, routes_tried: [], fallback_detail: null}
   save(home, id, updated)
   if mode == .Background {
@@ -469,19 +470,82 @@ export proc begin_next(home: Path, id: Str, caller: Str, workspace: Str, prompt:
 }
 
 ## ChildRecord the launched runner identity after a spawn, without overwriting a newer runner update.
-export proc after_spawn(home: Path, id: Str, attempt: Int, run_value: ChildRun?) -> Result[Unit, Error] {
+## The XD adapter also records its `xd.worker` record name on the attempt.
+export proc after_spawn(home: Path, id: Str, attempt: Int, run_value: ChildRun?, worker: Str? = null) -> Result[Unit, Error] {
   let dir = dir_of(home, id)
   dir.mkdir()
   let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
   guard let found = load(home, id)? else { return Ok(()) }
   return Ok(()) unless found.attempts == attempt
-  if found.state == .Queued {
-    let next = {...found, state: Running, run: if run_value != null { run_value } else { found.run }, updated_at: time.now()}
-    save(home, id, next)
-  } else if found.state == .Running and found.run == null and run_value != null {
-    save(home, id, {...found, run: run_value, updated_at: time.now()})
+  var next = found
+  if let name = worker { next = {...next, worker: name} }
+  if next.state == .Queued {
+    next = {...next, state: Running, run: if run_value != null { run_value } else { next.run }, updated_at: time.now()}
+  } else if next.state == .Running and next.run == null and run_value != null {
+    next = {...next, run: run_value, updated_at: time.now()}
   }
+  if json.encode(next)? != json.encode(found)? { save(home, id, next) }
   Ok(())
+}
+
+## Record the XD lease epoch of the current admission on a child record.
+export proc record_lease_epoch(home: Path, id: Str, epoch: Int) -> Result[ChildRecord, Error] {
+  let dir = dir_of(home, id)
+  dir.mkdir()
+  let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
+  guard let found = load(home, id)? else { fail "unknown child session" }
+  return Ok(found) if found.lease_epoch == epoch
+  let next = {...found, lease_epoch: epoch, updated_at: time.now()}
+  save(home, id, next)
+  Ok(next)
+}
+
+## Record an XD lease takeover on a child record: the hold moves to a new holder at a new epoch and
+## the previous worker reference is cleared for the next attempt.
+export proc record_takeover(home: Path, id: Str, lease: Str, epoch: Int) -> Result[ChildRecord, Error] {
+  let dir = dir_of(home, id)
+  dir.mkdir()
+  let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
+  guard let found = load(home, id)? else { fail "unknown child session" }
+  let next = {...found, lease: lease, lease_epoch: epoch, worker: null, updated_at: time.now()}
+  save(home, id, next)
+  Ok(next)
+}
+
+## Record a cancellation request without signalling the runner; the XD adapter stops the
+## worker by identity. A terminal child is returned unchanged.
+export proc mark_cancel(home: Path, id: Str) -> Result[ChildRecord, Error] {
+  let dir = dir_of(home, id)
+  dir.mkdir()
+  let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
+  guard let found = load(home, id)? else { fail "unknown child session" }
+  return Ok(found) if is_terminal(found.state)
+  let control = control_dir(home, id)
+  control.mkdir()
+  let _ = control.chmod(0o700)
+  cancel_path(home, id).write_atomic("1")
+  let next = {...found, cancel_requested: true, updated_at: time.now()}
+  save(home, id, next)
+  Ok(next)
+}
+
+## Persist the terminal state of an active child whose XD worker ended: failed, or cancelled when
+## cancellation was requested. A terminal or still-live record is returned as it is.
+export proc worker_ended(home: Path, id: Str, note: Str?) -> Result[ChildRecord, Error] {
+  let dir = dir_of(home, id)
+  dir.mkdir()
+  let _lock = fs.lock(lock_path(home, id), mode: 0o600)?
+  guard let found = load(home, id)? else { fail "unknown child session" }
+  return Ok(found) unless is_active(found.state)
+  let state: ChildState = if found.cancel_requested { Cancelled } else { Failed }
+  var message = found.error
+  if let text = note { if !text.is_empty() and message == null { message = text } }
+  if message == null {
+    message = if found.run == null { "runner did not start" } else { "runner process is gone" }
+  }
+  let next = {...found, state: state, error: message, last_run: found.run, run: null, lease: null, updated_at: time.now()}
+  save(home, id, next)
+  Ok(next)
 }
 
 ## Mark an attempt failed when its runner could not be launched.
@@ -661,9 +725,24 @@ export proc cancel(home: Path, id: Str, caller: Str, workspace: Str) -> Result[C
   let _ = dir.chmod(0o700)
   cancel_path(home, id).write_atomic("1")
   let graceful = await_stop(home, id, CANCEL_GRACE_MS)?
-  return Ok(graceful) if is_terminal(graceful.state)
-  # Grace elapsed: signal only the recorded runner identity, never a reused PID.
+  if is_terminal(graceful.state) {
+    if runner.xd_enabled() and graceful.worker != null and graceful.worktree != null { let _ = runner.xd_release(home, id) }
+    return Ok(graceful)
+  }
+  # Grace elapsed: stop the recorded runner, never a reused PID. With an XD worker the
+  # worker's stop effect signals the process group by identity; a failed XD call falls back
+  # to the native identity-checked stop below.
   var current = graceful
+  if runner.xd_enabled() and current.worker != null and current.worktree != null {
+    match runner.xd_cancel_worker(home, id, "child cancelled") {
+      Ok(_) => {
+        let after = load_reconciled(home, id)?
+        return Ok(after) if is_terminal(after.state)
+        current = after
+      }
+      Err(_) => ()
+    }
+  }
   if let running = current.run {
     if runner.stop_child(running, "TERM") {
       let after_term = await_stop(home, id, TERM_WAIT_MS)?

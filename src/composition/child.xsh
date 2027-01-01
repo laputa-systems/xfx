@@ -53,6 +53,8 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
   if let found = record.branch { branch = found }
   var lease: Any = null
   if let found = record.lease { lease = found }
+  var worker_ref: Any = null
+  if let found = record.worker { worker_ref = found }
   let body: Map[Any] = {
     session: id,
     parent: record.parent,
@@ -81,6 +83,7 @@ export proc snapshot(id: Str, record: child.ChildRecord) -> Map[Any] {
     worktree: worktree,
     branch: branch,
     lease: lease,
+    worker: worker_ref,
   }
   body
 }
@@ -215,9 +218,28 @@ proc start_child(cmd: identity.Ask, parent_id: Str, workspace: Str, call: child_
     let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child job cannot be written ({.message})")
     return Ok(failed_call(child_id, f"child job cannot be written ({.message})"))
   }
-  let launched = runner.launch_child(cmd.home, child_id, run_workspace) ?? {
-    let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child runner could not start ({.message})")
-    return Ok(failed_call(child_id, f"child runner could not start ({.message})"))
+  if scoped and runner.xd_enabled() {
+    let _ = runner.xd_admit(cmd.home, child_id) ?? {
+      let message = f"xd lease admission refused ({.message})"
+      let _ = child.spawn_failed(cmd.home, child_id, current.attempts, message)
+      return Ok(failed_call(child_id, message))
+    }
+  }
+  let launched = if scoped and runner.xd_enabled() {
+    match runner.xd_spawn(cmd.home, child_id) {
+      Ok(value) => value
+      Err(cause) => {
+        let message = f"child runner could not start ({cause.message})"
+        let _ = child.spawn_failed(cmd.home, child_id, current.attempts, message)
+        let _ = runner.xd_release(cmd.home, child_id)
+        return Ok(failed_call(child_id, message))
+      }
+    }
+  } else {
+    runner.launch_child(cmd.home, child_id, run_workspace) ?? {
+      let _ = child.spawn_failed(cmd.home, child_id, current.attempts, f"child runner could not start ({.message})")
+      return Ok(failed_call(child_id, f"child runner could not start ({.message})"))
+    }
   }
   let _ = child.after_spawn(cmd.home, child_id, current.attempts, launched)
   let refreshed = child.load(cmd.home, child_id) ?? { |_| return Ok(failed_call(child_id, "child record is unreadable")) }
@@ -232,21 +254,34 @@ proc action_result(call: child_tool.Call, result: Result[child.ChildRecord, Erro
   }
 }
 
+# With XD opted in, a status or wait of a child with an xd.worker record drives the worker record
+# one poll observation, reconciles a dead runner from its WorkerState and releases the lease when
+# the worker ended. Without XD, or before a worker exists, the record is returned as it is.
+proc xd_synced(home: Path, id: Str, record: child.ChildRecord) -> Result[child.ChildRecord, Error] {
+  if !runner.xd_enabled() or record.worker == null or record.worktree == null { return Ok(record) }
+  let _ = runner.xd_status(home, id)?
+  let fresh = child.load(home, id)?
+  if let found = fresh { return Ok(found) }
+  Ok(record)
+}
+
 ## Run one async subagent tool action and return its model-visible outcome.
 export proc perform(cmd: identity.Ask, parent_id: Str, workspace: Str, call: child_tool.Call) -> Result[child_tool.Outcome, Error] {
   return list_children(cmd.home, workspace, parent_id) when call.action == "list"
   if call.action == "status" {
     return list_children(cmd.home, workspace, parent_id) when call.session.is_empty()
-    let rec = child.status(cmd.home, call.session, parent_id, workspace)
-    return Ok(action_result(call, rec))
+    let rec = child.status(cmd.home, call.session, parent_id, workspace) ?? { return Ok(failed_call(call.session, .message)) }
+    let synced = xd_synced(cmd.home, call.session, rec) ?? { return Ok(failed_call(call.session, .message)) }
+    return Ok(action_result(call, Ok(synced)))
   }
   return start_child(cmd, parent_id, workspace, call) when call.action == "start"
   if call.action == "wait" {
     var timeout_ms = 30000
     if let seconds = call.timeout_seconds { timeout_ms = seconds * 1000 }
     let waited = child.wait_for(cmd.home, call.session, parent_id, workspace, timeout_ms) ?? { return Ok(failed_call(call.session, .message)) }
-    var body = snapshot(call.session, waited)
-    body["timed_out"] = child.is_active(waited.state) and waited.state != child.STATE_QUESTION
+    let synced = xd_synced(cmd.home, call.session, waited) ?? { return Ok(failed_call(call.session, .message)) }
+    var body = snapshot(call.session, synced)
+    body["timed_out"] = child.is_active(synced.state) and synced.state != child.STATE_QUESTION
     return Ok(child_tool.ok(body))
   }
   if call.action == "steer" {
