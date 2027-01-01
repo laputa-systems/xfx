@@ -16,6 +16,8 @@ bun dev/parity/compare.ts --self-test       # both negative controls detected
 bun dev/parity/compare.ts --negate-cell     # cell mutation detected only
 bun dev/parity/compare.ts --negate-permission
 bun dev/parity/compare.ts --splits-only     # input-chunking subset only
+bun dev/parity/compare.ts --check --xfx /path/to/extracted/xfx \
+  --accepted dev/parity/accepted.json       # packaged launcher + accepted differences
 ```
 
 The reference directory defaults to `tests/fx-parity` (the macOS arm64
@@ -25,19 +27,41 @@ selects another reference set, e.g. `tests/fx-parity-linux-x86_64` or
 `compare.ts`. The FX binary (`--fx` or `FX_BIN`, default `~/.local/bin/fx`)
 must have the SHA-256 recorded in the selected manifest's `fx.sha256`.
 
+`--xfx PATH` (or the `XFX_BIN` environment variable) replaces the source-tree
+launch with a packaged launcher: the driver runs `<xfx> tui ...` and `<xfx>
+observe ...` with no `XSH_MODULE_PATH`, so the extracted release archive's own
+`bin/xsh`, `src/` and `modules/` (its `xsht-config.ini`) are what runs. The
+default stays the pinned debug runtime pair plus `src/main.xsh`.
+
+`--accepted PATH` names a `xfx2.parity-accepted/v1` manifest of accepted
+differences (see [xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)
+and `dev/parity/accepted.json`). A differing checkpoint/final line that equals
+an applicable entry's `case`, `checkpoint`, `want_line` and `got_line` verbatim
+becomes `ACCEPTED`; a case whose only differences are accepted is reported
+`ACCEPTED` instead of `DIFF`. Any other difference still fails, and an
+applicable entry that matches no diff fails as unused. `--accepted` is
+targeted by an optional `host` (`platform`/`arch`) on each entry, so one
+manifest covers `tests/fx-parity`, `tests/fx-parity-linux-x86_64` and
+`tests/fx-parity-linux-aarch64`. Without `--accepted` every difference is a
+`DIFF`, as before.
+
 The JSON report defaults to `.work/tmp/xfx-compare/report.json` (`--report
 PATH`), the disposable runs/tapes stay under `.work/tmp/xfx-compare/runs/` so
 the replay commands in the report work right after a run. Exit codes:
-`0` only when every case is PASS with every checkpoint compared, both negative
-controls are detected and the split check passes; `1` on any difference,
-missing case, timeout, error, undetected control or split mismatch; `2` on a
-usage error or when the FX binary's SHA-256 does not match the manifest's
-reference (`fx replay --cells` must be the same terminal engine).
+`0` only when every case is PASS (or ACCEPTED with `--accepted`) with every
+checkpoint compared, both negative controls are detected, the split check
+passes and no applicable accepted entry is unused; `1` on any difference,
+missing case, timeout, error, undetected control, split mismatch or unused
+accepted entry; `2` on a usage error or when the FX binary's SHA-256 does not
+match the manifest's reference (`fx replay --cells` must be the same terminal
+engine).
 
 ## What the harness does
 
 - `dev/parity/xfx_driver.ts` — the XFX driver. It launches the pinned XSH
   debug runtime pair (`.work/tmp/xsh/target/debug/xsh src/main.xsh -- tui ...`,
+  or with `--xfx` the packaged launcher `<extracted>/xfx tui ...` with no
+  `XSH_MODULE_PATH`,
   `XSH_PREPARED_CACHE=off`, `XSH_MODULE_PATH=<repo>/src:<modules cache>`) in a
   tmux pane of a private tmux server, in the same disposable
   `HOME`/`FX_HOME`/`TMPDIR`/workspace layout a capture run uses
@@ -73,7 +97,9 @@ reference (`fx replay --cells` must be the same terminal engine).
   normalizations, compares against `tests/fx-parity/cases/<id>/expected.json`
   and `manifest.json`, checks side effects, runs the negative controls and the
   input-chunking subset, writes the report and prints the human summary.
-- `dev/parity/compare.sh` — the single unattended command wrapper.
+- `dev/parity/compare.sh` — the single unattended command wrapper;
+  `dev/parity/qualify.sh` wraps `qualify.ts` for packaged fresh-install
+  qualification ([xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)).
 
 ## Linux references
 
@@ -229,10 +255,14 @@ runtime paths, manifest SHA-256, case/checkpoint counts); the pairing table
 per case; the normalization list; the terminal-engine evidence (same
 `fx replay --cells` binary/sha256 for both sides, tapes replayed per side);
 summary counts overall, by area and by exercise row; `negative_controls`;
-`splits`; and per case: status, pairing, `checkpoints[]` (name, XFX frame,
-status, first diff, diff sets, XFX screen SHA-256), `first_diff` (checkpoint,
-kind, line/col, got/want char and line, region), `final_screen`, `effects`,
-`sessions`, `tool_calls`, `terminal`, `missing`, `error`, `replay` commands
+`splits`; `accepted` (the manifest path, SHA-256, applicable/used/unused
+entry counts) when `--accepted` is given; and per case: status (`PASS`,
+`ACCEPTED`, `DIFF`, `MISSING`, `TIMEOUT`, `ERROR`), pairing, `checkpoints[]`
+(name, XFX frame, status, first diff, diff sets, `line_diffs` for accepted
+matching, XFX screen SHA-256), `accepted`/`unaccepted` line lists,
+`first_diff` (checkpoint, kind, line/col, got/want char and line, region),
+`final_screen`, `effects`, `sessions`, `tool_calls`, `terminal`, `missing`,
+`error`, `replay` commands
 (`xfx_replay`, `fx_replay`, `xfx_full_replay`), the last XFX pane text and
 duration.
 
@@ -277,19 +307,22 @@ A subset of cases (`C01-compose-wrap-edit-multiline`, `C02-bracketed-paste`,
 input sequence, and each checkpoint's normalized cells must equal the
 "whole" chunking's cells: `whole` (one write), `half` (two writes split at a
 scalar boundary), `chars` (one write per scalar) and `bytes` (two-byte writes
-that cut UTF-8 sequences across pty reads). Split pieces are separated by
-10 ms — below XFX's 25 ms lone-escape poll window (`POLL_MS = 25`), so a key
-sequence split across reads is reassembled rather than read as a slow human's
-Esc. Results are recorded in `splits` (and `--splits-only` runs just this).
+that cut UTF-8 sequences across pty reads). Split pieces are written as
+consecutive tmux `send-keys` commands with no added delay: each tmux client
+spawn takes about 8 ms (measured 7.1–12.1 ms between reads over 74 gaps on a
+loaded host), well inside XFX's 25 ms lone-escape poll window (`POLL_MS =
+25`), so a key sequence split across reads is reassembled rather than read as
+a slow human's Esc. (`5c00922` removed a 10 ms sleep between pieces: with the
+client-spawn latency it put the gap at ~18 ms, and under host load pushed it
+past 25 ms, making M06's split chunkings read ESC as a lone Esc and type
+`[Z`.) Results are recorded in `splits` (and `--splits-only` runs just this).
 
-Current result: `whole`/`half`/`chars` decode identically on all three cases.
-`bytes` matches on M06 (ASCII escape) and **fails on C01 and C02**: a read
-that ends inside a UTF-8 character loses data — C01's `> second line 世界`
-becomes `> second line` and C02's `> héllo 世界 second line 😀` becomes
-`> losecond line`. `src/tui/app.xsh` (`perform` Poll) decodes each
-`read_fd` chunk with `chunk.utf8() ?? ""`, so an invalid partial UTF-8 read
-drops the whole chunk (including valid ASCII bytes in it) and the following
-continuation chunk too. Recorded as an XFX defect; not normalized.
+Current result on main `84ba89d`: `whole`, `half`, `chars` and `bytes` decode
+identically on all three cases (C01 6 checkpoints, C02 2, M06 4), including
+C02's split `ESC[200~`/`ESC[201~` bracketed-paste sequences and C01/C02's
+split UTF-8 characters. The earlier `bytes` defect recorded at `cdbef77` (a
+read ending inside a UTF-8 character lost the chunk) is fixed in
+`src/tui/`.
 
 ## Current inventory (2027-01-01, main `cdbef77`, FX manifest 46 cases / 105 checkpoints)
 
