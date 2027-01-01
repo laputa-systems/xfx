@@ -44,11 +44,15 @@ frozen FX tape shows `false`; the live tmux restored modes match FX.
 
 `src/tui/screen.xsh` — the pure screen state. Transcript entries are semantic
 (`Prompt`, `Reply`, `ToolStart`, `ToolEnd`, `Summary(seconds, inputs, outputs)`,
-`Notice`, `Failure`) and rendered at paint time, so a resize re-wraps the whole
-transcript (T10, T04). `Usage` holds the session totals (`inputs`, `outputs`)
-and the provider input tokens this run has used as context (`context`);
-`note` is the transient right-hand statusline note, `permission` a pending
-tool request. `prompt_tokens` is FX's `StreamingEstimator`
+`Notice`, `Failure`, and the session-history rows `SystemLine(label, text)` for
+`» label: text`, `InfoLine(text)` for a dim line at column 0, `CancelLine(text)`
+for `▪ Cancelled · <text>`, `FailedLine(text)` for `✗ <text>`, `SuccessLine(text)`
+for `✓ <text>` and `ToolLine(text)` for `● <text>`) and rendered at paint time,
+so a resize re-wraps the whole transcript (T10, T04). `welcome` is false on a
+resumed screen, whose history replaces the welcome header. `Usage` holds the
+session totals (`inputs`, `outputs`) and the provider input tokens this run has
+used as context (`context`); `note` is the transient right-hand statusline note,
+`permission` a pending tool request. `prompt_tokens` is FX's `StreamingEstimator`
 (`src/core/shared/token_estimate.zig`): each whitespace-delimited span costs
 `ceil(bytes / 4)`, which is the `↑N` of the turn summary row.
 
@@ -188,15 +192,117 @@ multiline: `text` holds the whole draft, `cursor` is a character index.
 | T10-wide-narrow-reflow (3) | MISSING (wrapped line clipped) | all three widths reflow exactly; differs only at `in5` vs `in3` |
 | T11-quit-ctrl-c-restore (2 + final + terminal) | MISSING (exit on first Ctrl+C) | `exit-armed` PASS, exit status 0, restored tmux modes match FX; `turn-done` differs only at `in5` vs `in3`, and the replayed final screen shows `autowrap: true` where FX's tape shows `false` (see "Terminal state") |
 
-The remaining `in5`/`in3` difference is FX's session title-generation request:
-for a new session FX asks the model once for a title (`session_title_generation.zig`;
-the fake gateway answers `finishOnly` with 2 input tokens and no text), and FX's
+The `in5`/`in3` difference was FX's session title-generation request: for a new
+session FX asks the model once for a title (`session_title_generation.zig`; the
+fake gateway answers `finishOnly` with 2 input tokens and no text) and its
 session usage totals include those 2 input tokens (`in5` = 3 from the turn + 2
-from the title request; two turns give `in8`). XFX has no title generation, so
-its statusline reports the provider's real usage (`in3`, `in6`). Matching
-those cells needs the session-titles feature (a provider request after the
-first committed turn of a new session plus accounting its usage in the
-session journal), which is outside this lane's screen/terminal/composer scope.
+from the title request; two turns give `in8`). XFX now makes the same one-off
+request after the first committed turn (`src/tui/title.xsh`), accounts its
+usage in `sessions/v2/<id>/title.json` and the session totals, so C01–C04, T10
+and T11 report `in5`/`in8` like FX.
+
+## Overlays, pickers and info panels
+
+`src/tui/overlay.xsh` composes the footer panel FX draws between its two
+dividers (`─` × width, `fg=240`), with the composer row above and a hint row
+below; the info panels hide the composer and the cursor. `view.compose` takes an
+optional `overlay.Activation` (the open `overlay.State` and an
+`overlay.Context` with the runtime values) and the palette from
+`view.Chrome.theme`; `src/tui/commands.xsh` owns the catalogs and the command
+classification.
+
+- **Slash completion** (G03): typing `/` opens FX's inline menu under the
+  composer: divider, `commands` title, a blank row, up to five rows of
+  `  /help         show available slash commands                        General`
+  (name/description/category columns sized over every match and shrunk as
+  `menu_frame.fitColumns`: gap 6→2, then the flex description clips and the
+  category column drops below 16 cells), the selected row in bold `fg=255`, the
+  others `fg=245`, `  ↓ N more` when items follow, divider, hint `↑↓ navigate
+  enter use     esc close`. Esc closes the menu and keeps the typed text.
+- **/theme argument list** (G07): `/theme` plus Enter keeps `/theme ` in the
+  composer and lists the six themes under the argument column (col 9,
+  description col 20) with `· current` on the active one; the hint row is the
+  statusline. `/theme geist` and `/theme fx` apply the palette (truecolor slots
+  from FX's shipped `*-dark.json` themes); the right-hand note reads `theme:
+  <name>`.
+- **/help** (G04): `Commands N  [All]  General  Session  …` header packed with
+  `…` when it overflows, rows `  /help           show available slash commands`
+  with the description column at the widest command plus four, Tab cycles the
+  category tabs, Esc closes.
+- **/settings** (G05): `Settings 15  [All]  Interface  Agent  Notifications
+  Advanced`, the 15 rows with their options and the current one bold (values at
+  the widest label plus four), hint `↑↓ navigate     tab category     ←→ change
+  esc close`.
+- **/model** (G06): `models   < All >`, the configured model row, blank,
+  `  Provider catalog: models from profile settings.`.
+- **/agents**, **/skills**, **/mcp** (G08): `  Agents 1` with the local
+  `main  new session  idle  gpt-5` row; `skills   < All >` with `  no skills.` /
+  `  add one to ~/.fx/skills.`; `MCP servers` with `  no MCP servers.` /
+  `  add one with /mcp add NAME URL or /mcp add NAME -- COMMAND.`.
+- **/permissions** (G08, F05): info panel `Permissions` with `Mode`,
+  `Configured rules`, `Session grants`, `Saved rules` (each saved rule as a
+  `• <n> <decision> <identity>` line under the value column) and the `Change
+  mode`, `Remember`, `Revoke` hints; cursor hidden.
+- **/status** (F07): `Status` with `Session`, `Model`, `Auth`, `Permissions`,
+  `Workspace` (path wrapped at the value column, behind the last `/`), `Turns`,
+  `Session grants`, `Step limit`, `Build` (omitted when the build has no
+  revision).
+- **/resume** (T06, F01, G09): `Sessions N  [Current workspace]  All
+  workspaces`, rows `<title>    <workspace> · <age> · <N> turn`, `  No sessions
+  found.` when empty; Tab switches scope, Enter resumes.
+- **/fork** (T08): `Fork N  Select a prompt to fork before`, numbered prompt
+  rows, blank, `     Fork at this exact point` (selected by default).
+
+## Slash commands
+
+`src/tui/commands.xsh` mirrors FX's registry (`src/builtins/commands.zig`
+`slash_specs_src`) minus the six fleet-excluded commands (`/login`, `/logout`,
+`/usage`, `/credits`, `/sandbox`, `/ultrafast`) and the two hidden ones
+(`/mods`, `/monitor`): 37 visible commands with their descriptions, categories
+and argument flag. Enter on a line starting with `/` never submits a prompt: it
+classifies the line and runs the command, or shows `» command: Unknown command.
+Try /help.`. Implemented: `/help`, `/settings`, `/model`, `/theme`, `/agents`,
+`/skills`, `/mcp`, `/permissions [ask|auto|full-access|reset]`, `/status`,
+`/resume [number|id]`, `/fork`, `/compact`, `/new`, `/rename [title]`,
+`/version`, `/clear`, `/reset`, `/quit` (`/exit`). Notices follow FX's wording
+(`permissions: mode set to …`, `theme: …`, `nothing to fork yet`, `nothing to
+name yet: send a message first`, `No context to compact.`, `» context:
+Compaction can drop the saved thinking of <model>, so the next reply may miss
+some context. Press Esc to cancel.` and `✓ Context compacted (0s)`). `/compact`
+runs the compaction without adding its tokens to the shown session totals and
+forgets the context size (`?/256k`) until the next turn. `/new` resets the
+transcript, usage and title silently; the next prompt starts a new session.
+
+## Session titles, `-c`, resume and FX v1 fixtures
+
+- **Title generation** (`src/tui/title.xsh`): a new session asks the model once
+  for a title after its first committed turn — the title instructions as the
+  system message, the first prompt as the user message, no tools, same route and
+  model (`src/core/session/session_title_generation.zig`). Its usage (2 input
+  tokens against the parity gateway) joins the session totals (statusline
+  `in5`), the sanitized title (or the derived first line when the reply is
+  empty) is stored in `sessions/v2/<id>/title.json`, and `store.committed` adds
+  that record's tokens.
+- **`-c` / `--continue`** and **`--resume <id>`** (`tui_options_schema`): `-c`
+  resumes the workspace's `continue/<sha256(workspace)>` remembered session when
+  FX's `~/.fx/continue` pointer exists, else the newest committed session of the
+  workspace (XFX `sessions/v2` or an FX v1 fixture).
+- **Restored screens** (`store.turns_of`, `restored_entries`): a resumed screen
+  has no welcome header; it starts with `» session resumed: <title>` and one
+  block per turn: `┃ prompt` (bold), reply, blank, summary `  0s (↑estimated
+  ↓outputs)`, and `▪ Cancelled · What can fx do differently?` or `✗ Failed` for
+  an interrupted turn. The summary's `↑` is FX's prompt token estimate and `↓`
+  the turn's provider output tokens; a restored session's context size is
+  unknown (`?/256k`) until its next turn.
+- **FX v1 fixtures** (`src/tui/fixtures.xsh`): `<home>/sessions/<id>/` with
+  `session.json` (schema 4), `events.jsonl` (schema 3), `permissions.json` and
+  `recovery.json`. The `/resume` picker and `-c` read them; resuming shows the
+  converted transcript FX 0.0.21 shows (a context checkpoint hides the turns it
+  summarized; an interrupted turn shows its partial text and `▪ Cancelled` /
+  `✗ Failed`; a recovered unfinished turn comes from `recovery.json`'s
+  checkpoint; a failed `vision` tool call is `● Couldn't inspect images ✗`;
+  saved rules appear in /permissions) and imports the committed turns into a
+  fresh XFX v2 session so later prompts continue from a real XFX journal.
 
 ## What remains
 

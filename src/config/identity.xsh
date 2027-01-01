@@ -103,6 +103,7 @@ export type AcpConfig = {
   compaction: Compaction = DEFAULT_COMPACTION,
   context_window: Int? = null,
   effort_levels: Bool = false,
+  continue_session: Bool = false,
 }
 
 type Auth = {type: Str, path: Str? = null}
@@ -194,6 +195,8 @@ export proc acp_options_schema() -> Map[OptionSpec] {
 export proc tui_options_schema() -> Map[OptionSpec] {
   {
     "--resume": OptionSpec(operand: "ID", description: "resume a committed session in this workspace"),
+    "-c": OptionSpec(operand: "", description: "continue the workspace's remembered or latest committed session"),
+    "--continue": OptionSpec(operand: "", description: "continue the workspace's remembered or latest committed session"),
     "--log-file": OptionSpec(operand: "PATH", description: "write bounded lifecycle diagnostics"),
     "--ask": OptionSpec(operand: "", description: "ask mode: prompt for each tool action the settings permission map marks ask and deny the rest"),
     "--auto": OptionSpec(operand: "", description: "auto mode: allow unset reads and workspace edits; prompt for other unset tool actions"),
@@ -640,9 +643,11 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   var resume = null
   if "--resume" in values {
     let wanted = values["--resume"]
-    return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[0-9a-f]{32}$".matches(wanted)
+    return Err(InputError.Invalid("invalid --resume session id")) unless rx"^[A-Za-z0-9_-]{1,64}$".matches(wanted) and wanted != "v2"
     resume = wanted
   }
+  let continue_session = "-c" in values or "--continue" in values
+  return Err(InputError.Invalid("--continue conflicts with --resume")) if continue_session and resume != null
   let profile_home = home_of(profile)?
   let raw = load_raw(profile_home)?
   let home = session_home(profile, profile_home)
@@ -692,7 +697,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   let compaction = compaction_of(raw, provider, model)?
   let context_window = context_window_of(raw, provider, model)?
   let effort_levels = effort_levels_of(raw, provider, model)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:))
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:, continue_session:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

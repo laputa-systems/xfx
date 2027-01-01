@@ -65,7 +65,7 @@ proc transition(phase: Phase, kind: Entry) -> Result[Phase] {
   }
 }
 
-type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, commits: Int, phase: Phase, history: List[Any], pending_messages: List[Any], usage: List[Any], created: Int, updated: Int, segment: Int, total_bytes: Int}
+type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, commits: Int, phase: Phase, history: List[Any], pending_messages: List[Any], usage: List[Any], created: Int, updated: Int, segment: Int, total_bytes: Int, turns: List[Any]}
 
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
@@ -88,7 +88,12 @@ export type Summary = {
   messages: Int,
   prompt: Str,
   life: Life,
+  title: Str = "",
 }
+
+## One committed or interrupted turn as restored screens show it: the messages it
+## added, its provider output tokens and its outcome (completed, cancelled or failed).
+export type TurnRecord = {messages: List[Any], outputs: Int, status: Str}
 
 ## One durable compaction: summary text replacing the leading committed messages.
 export type CompactionRecord = {summary: Str, summarized: Int, model: Str, provider: Str, usage: List[Any]}
@@ -212,6 +217,8 @@ proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, 
   var total_bytes = 0
   var raw = ""
   var committed_text = ""
+  var turns: List[Any] = []
+  var effective_count = 0
   for chunk_index in range(chunk_count) {
     let text = chunks[chunk_index]
     total_bytes += text.byte_len()
@@ -261,6 +268,7 @@ proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, 
           fail "invalid compaction sequence" unless through >= 1 and through <= seq - 1
         }
         effective = [@[summary_message(summary)], @effective[summarized..effective.len()]]
+        effective_count = effective.len()
         committed_end = index
         let rows = as_list(record.get("usage") ?? null) ?? []
         usage = [@usage, @rows]
@@ -278,10 +286,24 @@ proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, 
         turn += 1
         if entry is Commit {
           commits += 1
-          effective = messages
-          committed_end = index
           let rows = as_list(record.get("usage") ?? null) ?? []
+          var outputs = 0
+          for row in rows {
+            if let Ok(fields) = row.require(Map[Any]) {
+              outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
+            }
+          }
+          let base = if effective_count < messages.len() { effective_count } else { messages.len() }
+          turns += [{messages: messages[base..messages.len()], outputs: outputs, status: "completed"}]
+          effective = messages
+          effective_count = effective.len()
+          committed_end = index
           usage = [@usage, @rows]
+        } else if entry is Interrupted {
+          let reason = as_text(record.get("reason") ?? null) ?? ""
+          let outcome_status = if reason == "cancelled" { "cancelled" } else { "failed" }
+          let base = if effective_count < pending_messages.len() { effective_count } else { pending_messages.len() }
+          turns += [{messages: pending_messages[base..pending_messages.len()], outputs: 0, status: outcome_status}]
         }
       }
     }
@@ -300,7 +322,7 @@ proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, 
     committed_text = text
   }
   fail "empty session log" if seq == 0
-  Ok(Snapshot(raw:, committed: committed_text, seq:, turn:, commits:, phase:, history: effective, pending_messages:, usage:, created:, updated:, segment:, total_bytes:))
+  Ok(Snapshot(raw:, committed: committed_text, seq:, turn:, commits:, phase:, history: effective, pending_messages:, usage:, created:, updated:, segment:, total_bytes:, turns:))
 }
 
 proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
@@ -354,6 +376,10 @@ proc entry_line(state: Snapshot, kind: Entry, seq: Int, messages: List[Any], usa
   if kind is Commit {
     record["usage"] = usage
     order += ["usage"]
+  }
+  if kind is Interrupted {
+    record["reason"] = "interrupted"
+    order += ["reason"]
   }
   json.encode(record, field_order: order)
 }
@@ -468,8 +494,14 @@ export proc committed(s: Store) -> Result[Committed, Error] {
   var outputs = 0
   for row in state.usage {
     let fields = as_fields(row) ?? {}
+    # FX's session totals leave compaction requests out; only turn usage counts.
+    continue when (as_text(fields.get("purpose") ?? null) ?? "") == "compaction"
     inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
+  }
+  if let extra = title_record(s.home, s.id) {
+    inputs += as_int(extra.get("prompt_tokens") ?? null) ?? 0
+    outputs += as_int(extra.get("output_tokens") ?? null) ?? 0
   }
   Ok(Committed(history: state.history, inputs:, outputs:, bytes: state.total_bytes))
 }
@@ -493,6 +525,45 @@ proc first_header(root: FsRoot, id: Str) -> Result[Map[Any], Error] {
   decode_record(text.split(separator: "\n")[0])?
 }
 
+# The stored title sidecar of one session (`title.json`), or null when it has none.
+proc title_record(home: Path, id: Str) -> Map[Any]? {
+  guard rx"^[0-9a-f]{32}$".matches(id) else { return null }
+  let root = fs.open_root(home) ?? { |_| return null }
+  let rel = fp"sessions/v2/{id}/title.json".require(RelPath) ?? { |_| return null }
+  let snapshot = root.read_regular(rel, max_bytes: 4096) ?? { |_| return null }
+  let text = snapshot.data.utf8() ?? { |_| return null }
+  let decoded = json.decode(text) ?? { |_| return null }
+  as_fields(decoded)
+}
+
+## The stored title of one session, or null when none was recorded.
+export proc title_of(home: Path, id: Str) -> Str? {
+  if let record = title_record(home, id) {
+    return as_text(record.get("title") ?? null)
+  }
+  null
+}
+
+## The turns of one settled session as restored screens show them, in order.
+export proc turns_of(home: Path, id: Str) -> Result[List[TurnRecord], Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
+  let root = fs.open_root(home)?
+  let record = first_header(root, id)?
+  let workspace = as_text(record.get("workspace") ?? null) ?? ""
+  let provider = as_text(record.get("provider") ?? null) ?? ""
+  let model = as_text(record.get("model") ?? null) ?? ""
+  let s = Store(home:, id:, workspace:, provider:, model:)
+  let state = read_state(root, s)?
+  fail "pending session state" unless state.phase == Ready
+  let records: List[TurnRecord] = collect {
+    for row in state.turns {
+      let fields = as_fields(row) ?? {}
+      yield TurnRecord(messages: as_list(fields.get("messages") ?? null) ?? [], outputs: as_int(fields.get("outputs") ?? null) ?? 0, status: as_text(fields.get("status") ?? null) ?? "completed")
+    }
+  }
+  Ok(records)
+}
+
 ## Read one session log without modifying it and classify its committed content.
 export proc inspect(home: Path, id: Str) -> Result[Summary, Error] {
   fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
@@ -507,7 +578,8 @@ export proc inspect(home: Path, id: Str) -> Result[Summary, Error] {
   let s = Store(home:, id:, workspace:, provider:, model:)
   let state = read_state(root, s)?
   let life = if state.phase != Ready { Awaiting } else if state.commits == 0 { Empty } else { Settled }
-  Ok(Summary(id:, workspace:, provider:, model:, created: state.created, updated: state.updated, turns: state.commits, messages: state.history.len(), prompt: first_prompt(state.history), life:))
+  let title = title_of(home, id) ?? ""
+  Ok(Summary(id:, workspace:, provider:, model:, created: state.created, updated: state.updated, turns: state.commits, messages: state.history.len(), prompt: first_prompt(state.history), life:, title:))
 }
 
 ## Journal texts of one session from oldest to newest: sealed segments followed by the active
@@ -606,6 +678,26 @@ export proc abort_id(home: Path, id: Str) -> Result[Unit, Error] {
   let model = as_text(record.get("model") ?? null) ?? ""
   let store = Store(home:, id:, workspace:, provider:, model:)
   abort(store)
+}
+
+## Close a pending turn as interrupted with its outcome, keeping the effective history unchanged.
+export proc interrupt(s: Store, messages: List[Any], reason: Str) -> Result[Unit, Error] {
+  let root = fs.open_root(s.home)?
+  let state = read_state(root, s)?
+  fail "interruption without pending turn" if state.phase == Ready
+  let record: Map[Any] = {
+    v: 1,
+    seq: state.seq + 1,
+    ts: time.now(),
+    kind: "turn_interrupted",
+    turn: state.turn + 1,
+    messages: messages,
+    reason: reason,
+  }
+  let line = json.encode(record, field_order: ["v", "seq", "ts", "kind", "turn", "messages", "reason"])?
+  let text = state.raw + line + "\n"
+  fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
+  write_active(root, s, text)
 }
 
 ## Drop an uncommitted turn so a cancelled or refused request can resume from the last commit.

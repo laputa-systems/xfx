@@ -11,11 +11,15 @@ use session.compact
 use session.store
 use skills.load as skills
 use time
+use tui.commands as tui_commands
 use tui.editor
+use tui.fixtures as tui_fixtures
 use tui.input
+use tui.overlay
 use tui.screen
 use tui.sessions
 use tui.term
+use tui.title as tui_title
 use tui.view
 use turn.runtime
 use unix
@@ -24,11 +28,8 @@ const POLL_MS = 25
 
 type EventBatch = {events: List[Map[Any]], seen: Int}
 type CompactionWork = {session: Str, workspace: Str, instructions: Str}
-
-enum ComposerCommand {
-  CompactRequest(Str),
-  PromptInput,
-}
+type TitleWork = {session: Str, workspace: Str, prompt: Str}
+type Resumed = {session: Str, entries: List[screen.Entry], inputs: Int, outputs: Int, title: Str, turns: Int, rules: List[Str]}
 
 enum PermissionsCommand {
   Show,
@@ -41,6 +42,7 @@ enum Work {
   Poll(input.Incomplete),
   Turn(identity.Ask, Path),
   Compact(CompactionWork),
+  Title(TitleWork),
 }
 
 enum Done {
@@ -49,6 +51,8 @@ enum Done {
   TurnFailed(Str),
   Compacted(compact.Outcome),
   CompactFailed(Str),
+  Titled(Str, tui_title.Outcome),
+  TitleSkipped,
 }
 
 proc field_text(fields: Map[Any], key: Str) -> Str {
@@ -190,12 +194,6 @@ proc explicit_prompt(listing: skills.Listing, text: Str) -> Result[Str, Error] {
   skills.invocation_prompt(found, rest)
 }
 
-proc parse_command(text: Str) -> ComposerCommand {
-  return CompactRequest("") when text == "/compact"
-  return CompactRequest(text[9..text.count_chars()].trim()) when text.starts_with("/compact ")
-  PromptInput
-}
-
 proc permissions_command(text: Str) -> PermissionsCommand? {
   return Show when text == "/permissions"
   return null unless text.starts_with("/permissions ")
@@ -214,17 +212,56 @@ proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
 
-proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode) -> view.Chrome {
+proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str = "fx") -> view.Chrome {
   var effort = null
   if cfg.effort_levels {
     let name = identity.effort_name(cfg.effort)
     if name != "low" { effort = name }
   }
-  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:)
+  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:, theme:)
 }
 
-proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool) {
-  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint)
+# The /status Auth row: the auth kind the profile's route uses.
+proc auth_label(cfg: identity.AcpConfig) -> Str {
+  if cfg.auth_path != null { return "credential" }
+  return "broker" when cfg.route is identity.Stencil
+  "none"
+}
+
+# The overlay state after one composer edit: a slash prefix opens the completion menu,
+# a /theme argument opens the theme list, anything else closes it.
+proc completion_state(text: Str, theme: Str) -> overlay.State {
+  let trimmed = text.trim()
+  if !trimmed.starts_with("/") or "\n" in trimmed { return overlay.State() }
+  let words = trimmed.split(" ")
+  let first = words[0]
+  if words.len() > 1 {
+    return overlay.State() unless first == "/theme"
+    let query = words[1..words.len()].join(" ").trim()
+    var index = tui_commands.theme_index(theme)
+    if !query.is_empty() {
+      let found = tui_commands.theme_match(query)
+      if found >= 0 { index = found }
+    }
+    return overlay.State(surface: overlay.ThemeList, selected: index, query: trimmed)
+  }
+  let items = tui_commands.completions(first)
+  return overlay.State() when items.is_empty()
+  overlay.State(surface: overlay.Slash, selected: 0, query: first)
+}
+
+# Move the open surface's selection by delta, wrapping as FX's `selected % count` does.
+proc overlay_step(ov: overlay.State, delta: Int, ctx: overlay.Context) -> overlay.State {
+  let count = overlay.item_count(ov, ctx)
+  if count <= 0 { return ov }
+  var next = ov.selected + delta
+  if next < 0 { next = count - 1 }
+  if next >= count { next = 0 }
+  {...ov, selected: next}
+}
+
+proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool, ov: overlay.State, ctx: overlay.Context) {
+  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint, overlay.Activation(state: ov, ctx:))
   term.write(1, term.frame(frame))
 }
 
@@ -310,6 +347,12 @@ proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done,
         Err(cause) => Ok(CompactFailed(clip_text(cause.message, 160))),
       }
     }
+    Title(job) => {
+      match tui_title.generate(cfg, job.session, job.workspace, job.prompt, control / "cancel", control / "signal") {
+        Ok(outcome) => Ok(Titled(job.session, outcome)),
+        Err(_) => Ok(TitleSkipped),
+      }
+    }
   }
 }
 
@@ -320,6 +363,132 @@ proc answer_permission(turn_dir: Path, id: Str, allow: Bool) {
   Ok(())
 }
 
+
+# The prompts of the visible transcript for the /fork menu.
+proc screen_prompts(entries: List[screen.Entry]) -> List[Str] {
+  collect {
+    for entry in entries {
+      match entry {
+        screen.Prompt(text) => { yield text }
+        else => {}
+      }
+    }
+  }
+}
+
+# The session's display title: a stored title, else the first prompt's first line.
+proc session_title_of(home: Path, id: Str, history: List[Any]) -> Str {
+  if let stored = store.title_of(home, id) { return stored }
+  for value in history {
+    if let Ok(fields) = value.require(Map[Any]) {
+      if field_text(fields, "role") == "user" {
+        let text = field_text(fields, "content")
+        if !text.trim().is_empty() { return sessions.derived_title(text) }
+      }
+    }
+  }
+  "Untitled session"
+}
+
+# The committed turn count of one stored session.
+proc committed_turns(home: Path, id: Str) -> Int {
+  match store.inspect(home, id) {
+    Ok(summary) => summary.turns
+    Err(_) => 0
+  }
+}
+
+# Restored transcript entries for a stored session: each turn's new messages plus a
+# summary row measured like FX's restored screens (↑ estimated prompt tokens,
+# ↓ the turn's provider output tokens), or a cancelled/failed row for an interrupted turn.
+proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.Entry] {
+  match store.turns_of(home, id) {
+    Err(_) => history_entries(history)
+    Ok(turns) => {
+      if turns.is_empty() { return history_entries(history) }
+      var out: List[screen.Entry] = []
+      # Messages the turns do not carry (a compaction summary at the context start)
+      # lead the transcript.
+      var covered = 0
+      for turn in turns { covered += turn.messages.len() }
+      if covered < history.len() {
+        out += history_entries(history[0..history.len() - covered])
+      }
+      for turn in turns {
+        out += history_entries(turn.messages)
+        var prompt = ""
+        for value in turn.messages {
+          if let Ok(fields) = value.require(Map[Any]) {
+            if field_text(fields, "role") == "user" { prompt = field_text(fields, "content") }
+          }
+        }
+        if turn.status == "completed" {
+          out += [screen.Summary(0, screen.prompt_tokens(prompt), turn.outputs)]
+        } else if turn.status == "cancelled" {
+          out += [screen.CancelLine("What can fx do differently?")]
+        } else {
+          out += [screen.FailedLine("Failed")]
+        }
+      }
+      out
+    }
+  }
+}
+
+# The restored screen of a resumed session: the `» session resumed:` notice above
+# the restored transcript, with no welcome header.
+proc resumed_screen(entries: List[screen.Entry], inputs: Int, outputs: Int, title: Str) -> screen.Screen {
+  var rows: List[screen.Entry] = [screen.SystemLine("session resumed", title)]
+  rows += entries
+  screen.restore(rows, screen.Usage(inputs:, outputs:, context: 0))
+}
+
+# Resolve one resume target to its restored screen: an FX v1 fixture is imported
+# into a fresh XFX v2 session and shown with FX's converted transcript; an XFX
+# session is opened, refused like /resume or restored with its committed history.
+proc resume_target(cfg: identity.AcpConfig, workspace: Str, target: Str) -> Result[Resumed, Str] {
+  match tui_fixtures.read(cfg.home, target) {
+    Ok(session) => {
+      match tui_fixtures.import(cfg.home, session) {
+        Ok(fresh) => {
+          return Ok(Resumed(session: fresh, entries: tui_fixtures.entries(session), inputs: 0, outputs: 0, title: tui_fixtures.title_of(session), turns: committed_turns(cfg.home, fresh), rules: session.rules))
+        }
+        Err(cause) => { return Err(cause.message) }
+      }
+    }
+    Err(_) => {}
+  }
+  if !rx"^[0-9a-f]{1,32}$".matches(target) {
+    return Err("usage: /resume <number|id> (id is 1-32 lowercase hex)")
+  }
+  let short = sessions.short_id(target)
+  if rx"^[0-9a-f]{32}$".matches(target) and !((cfg.home / "sessions/v2" / target).is_dir() ?? { |_| false }) {
+    return Err(f"session {target} not found")
+  }
+  match store.inspect(cfg.home, target) {
+    Err(cause) => { return Err(f"session {short} is unusable: {cause.message}") }
+    Ok(summary) => {
+      if summary.workspace != workspace { return Err(f"session {short} belongs to another workspace") }
+      if summary.life is store.Awaiting { return Err(f"session {short} is pending an unfinished turn") }
+      if summary.life is store.Empty { return Err(f"session {short} has no committed turns") }
+      if summary.provider != cfg.provider or summary.model != cfg.model {
+        return Err(f"session {short} uses {summary.provider}/{summary.model}, not {cfg.provider}/{cfg.model}")
+      }
+      match store.begin(cfg.home, workspace, target, cfg.provider, cfg.model, true) {
+        Err(cause) => { return Err(f"session {short} is unusable: {cause.message}") }
+        Ok(opened) => {
+          match store.committed(opened) {
+            Err(cause) => { return Err(f"session {short} is unusable: {cause.message}") }
+            Ok(found) => {
+              return Ok(Resumed(session: target, entries: restored_entries(cfg.home, target, found.history), inputs: found.inputs, outputs: found.outputs, title: session_title_of(cfg.home, target, found.history), turns: summary.turns, rules: []))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 ## Run the interactive terminal session until exit, EOF or a captured signal.
 export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   let workspace = f"{fs.cwd()?.resolve()?}"
@@ -327,14 +496,44 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var mode = cfg.permission_mode
   var state = screen.empty()
   var session_ready = false
-  if let wanted = cfg.resume {
-    let opened = store.begin(cfg.home, workspace, wanted, cfg.provider, cfg.model, true) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
-    let found = store.committed(opened) ?? { |cause| return Err(runtime.TurnError.Session(cause)) }
-    session_id = wanted
-    session_ready = true
-    state = screen.restore(history_entries(found.history), screen.Usage(inputs: found.inputs, outputs: found.outputs, context: 0))
+  var theme = "fx"
+  var ov = overlay.State()
+  var panel_ctx = overlay.Context(model: cfg.model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", theme: theme)
+  var session_title = ""
+  var title_attempted = false
+  var compact_started = 0
+  var resume_ids: List[Str] = []
+  var first_prompt = ""
+  var wanted: Str? = null
+  if let requested = cfg.resume { wanted = requested } else if cfg.continue_session {
+    match tui_fixtures.remembered(cfg.home, workspace) {
+      Ok(found) => { wanted = found }
+      Err(_) => {}
+    }
+    if wanted == null {
+      let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+      if !page.ids.is_empty() { wanted = page.ids[0] }
+    }
+  }
+  if let target = wanted {
+    match resume_target(cfg, workspace, target) {
+      Ok(resumed) => {
+        session_id = resumed.session
+        session_ready = true
+        session_title = resumed.title
+        title_attempted = true
+        panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
+        state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
+      }
+      Err(reason) => {
+        if cfg.resume != null { return Err(runtime.TurnError.Session(error.failure(reason))) }
+        session_id = random.secure_bytes(16)?.hex()
+        panel_ctx = {...panel_ctx, session_id: session_id}
+      }
+    }
   } else {
     session_id = random.secure_bytes(16)?.hex()
+    panel_ctx = {...panel_ctx, session_id: session_id}
   }
   let probe = fs.tempdir()?
   let base = probe.host_path()?.parent()?
@@ -369,7 +568,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var exit_armed = false
   var turn_started = 0
   let user_home = fp"{e"HOME"?}"
-  paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |cause| return Err(cause) }
+  paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -380,13 +579,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
-      paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |problem| return Err(problem) }
+      paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
     state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |problem| return Err(problem) }
+    paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
   }
 
   let initial: List[Work] = [Poll(input.empty_pending())]
@@ -415,9 +614,14 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let now = time.monotonic() ?? turn_started
         let seconds = if now > turn_started { (now - turn_started) / 1000000000 } else { 0 }
         state = screen.apply(state, .Settled(stop_of(outcome.stop), seconds, outcome.inputs, outcome.outputs))
+        panel_ctx = {...panel_ctx, turns: panel_ctx.turns + 1, session_saved: true}
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
+        if !title_attempted and panel_ctx.turns == 1 and session_title.is_empty() and tui_title.eligible(first_prompt) {
+          title_attempted = true
+          queue.push(Title(TitleWork(session: session_id, workspace:, prompt: first_prompt)))
+        }
         if queued_prompt != null {
           pending_prompt = queued_prompt
           queued_prompt = null
@@ -435,7 +639,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         dirty = true
       }
       Compacted(outcome) => {
-        state = screen.apply(state, .Compacted(outcome.summarized, outcome.inputs, outcome.outputs))
+        let now = time.monotonic() ?? compact_started
+        let seconds = if now > compact_started { (now - compact_started) / 1000000000 } else { 0 }
+        state = screen.apply(state, .ContextCompacted(seconds))
         active = false
         active_dir = null
         let _ = (control / "cancel").remove()
@@ -452,6 +658,17 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let _ = (control / "cancel").remove()
         dirty = true
       }
+      Titled(session, outcome) => {
+        if session == session_id and session_title.is_empty() {
+          let name = if outcome.title.is_empty() { sessions.derived_title(first_prompt) } else { outcome.title }
+          session_title = name
+          let record = tui_title.TitleRecord(title: name, prompt_tokens: outcome.inputs, output_tokens: outcome.outputs)
+          let _ = tui_title.save(cfg.home, session_id, record)
+          state = screen.apply(state, .UsageAdded(outcome.inputs, outcome.outputs))
+          dirty = true
+        }
+      }
+      TitleSkipped => {}
     }
 
     let waited = if editor_signals.is_empty() { pending_signals() } else {
@@ -504,6 +721,78 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         continue
       }
+      # An open overlay owns its keys: Esc closes it, Up/Down move its selection,
+      # Tab changes its tab or scope, and a full picker keeps keys from the composer.
+      # An open overlay owns its keys: Esc closes it, Up/Down move its selection,
+      # Tab changes its tab or scope, and a full picker keeps keys from the composer.
+      if !(ov.surface is overlay.None) {
+        let menu = ov.surface is overlay.Slash or ov.surface is overlay.ThemeList
+        let picker = ov.surface is overlay.Help or ov.surface is overlay.Settings or ov.surface is overlay.Model or ov.surface is overlay.Agents or ov.surface is overlay.Skills or ov.surface is overlay.Mcp or ov.surface is overlay.Resume or ov.surface is overlay.Fork
+        let info = ov.surface is overlay.Permissions or ov.surface is overlay.StatusInfo
+        var consumed = true
+        match key {
+          input.Escape => { ov = overlay.State() }
+          input.Up => { ov = overlay_step(ov, -1, panel_ctx) }
+          input.Down => { ov = overlay_step(ov, 1, panel_ctx) }
+          input.Tab => {
+            if ov.surface is overlay.Help {
+              let total = tui_commands.help_categories().len() + 1
+              ov = {...ov, category: (ov.category + 1) % total, selected: 0, window_start: 0}
+            } else if ov.surface is overlay.Settings {
+              let total = tui_commands.settings_categories().len()
+              ov = {...ov, category: (ov.category + 1) % total, selected: 0}
+            } else if ov.surface is overlay.Resume {
+              let scope = if ov.category == 0 { 1 } else { 0 }
+              let page = sessions.picker_page(cfg.home, workspace, scope, time.now())
+              resume_ids = page.ids
+              panel_ctx = {...panel_ctx, sessions: page.items}
+              ov = {...ov, category: scope, selected: 0}
+            } else {
+              consumed = false
+            }
+          }
+          input.Insert(value) => {
+            # Typing dismisses an info panel and goes to the composer.
+            if info {
+              ov = overlay.State()
+              composer = input.insert(composer, value)
+              dirty = true
+            } else {
+              consumed = picker
+            }
+          }
+          input.Enter => {
+            if ov.surface is overlay.Resume and !resume_ids.is_empty() {
+              let target = resume_ids[ov.selected % resume_ids.len()]
+              ov = overlay.State()
+              if target == session_id {
+                state = screen.apply(state, .ShowSystem("session", f"already in session {sessions.short_id(session_id)}"))
+              } else {
+                match resume_target(cfg, workspace, target) {
+                  Ok(resumed) => {
+                    session_id = resumed.session
+                    session_ready = true
+                    session_title = resumed.title
+                    title_attempted = true
+                    panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
+                    state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
+                  }
+                  Err(reason) => {
+                    state = screen.apply(state, .ShowNotice(reason))
+                  }
+                }
+              }
+            } else if menu {
+              consumed = false
+            }
+          }
+          else => { consumed = picker or info }
+        }
+        if consumed {
+          dirty = true
+          continue
+        }
+      }
       match key {
         input.Insert(value) => {
           composer = input.insert(composer, value)
@@ -523,106 +812,180 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         input.Enter => {
           exit_armed = false
           let typed = composer.text.trim()
+          let was_slash = ov.surface is overlay.Slash
+          let slash_selected = ov.selected
           composer = input.submit(composer)
+          ov = overlay.State()
+          state = screen.clear_info(state)
           if !typed.is_empty() {
-            if let perm = permissions_command(typed) {
-              match perm {
-                Show => {
-                  state = screen.apply(state, .ShowNotice(permissions_summary(mode, cfg.permission)))
-                }
-                Set(next) => {
-                  mode = next
-                  state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
-                }
-                Reset => {
-                  mode = pmode.Ask
-                  state = screen.apply(state, .ShowNote("permissions: permissions reset to ask, session grants cleared"))
-                }
-                Usage => {
-                  state = screen.apply(state, .ShowNotice("usage: /permissions [ask|auto|full-access|reset]"))
+            if typed.starts_with("/") {
+              var submitted = typed
+              if was_slash {
+                let matched = tui_commands.completions(typed)
+                if !matched.is_empty() {
+                  let picked = matched[slash_selected % matched.len()].name
+                  if picked != typed { submitted = picked }
                 }
               }
-            } else if let command = sessions.command(typed) {
-              let busy = active or pending_prompt != null or queued_prompt != null
-              match command {
-                sessions.List => {
-                  match sessions.list(cfg.home, workspace) {
-                    Ok(listing) => {
-                      let lines = sessions.render(listing, session_id)
-                      state = screen.apply(state, .ShowNotice(lines.join("\n")))
-                    }
-                    Err(cause) => {
-                      state = screen.apply(state, .Errored(f"session listing failed: {clip_text(cause.message, 160)}"))
-                    }
+              if let perm = permissions_command(submitted) {
+                match perm {
+                  Show => {
+                    ov = overlay.State(surface: overlay.Permissions)
+                  }
+                  Set(next) => {
+                    mode = next
+                    panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(next)}
+                    state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
+                  }
+                  Reset => {
+                    mode = pmode.Ask
+                    panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(pmode.Ask)}
+                    state = screen.apply(state, .ShowNote("permissions: permissions reset to ask, session grants cleared"))
+                  }
+                  Usage => {
+                    state = screen.apply(state, .ShowSystem("permissions", "usage: /permissions [ask|auto|full-access|reset]"))
                   }
                 }
-                sessions.Resume(argument) => {
-                  if busy {
-                    state = screen.apply(state, .ShowNotice("cannot switch sessions while a turn is running; cancel it first"))
-                  } else {
-                    match sessions.resume(cfg.home, workspace, cfg.provider, cfg.model, session_id, argument) {
-                      Ok(choice) => {
-                        match choice {
-                          sessions.Switched(id, history, inputs, outputs) => {
-                            session_id = id
-                            session_ready = true
-                            state = screen.restore(history_entries(history), screen.Usage(inputs:, outputs:, context: 0))
-                            state = screen.apply(state, .ShowNotice(f"resumed session {sessions.short_id(id)}"))
-                          }
-                          sessions.Same(id) => {
-                            state = screen.apply(state, .ShowNotice(f"already in session {sessions.short_id(id)}"))
-                          }
-                          sessions.Refused(reason) => {
-                            state = screen.apply(state, .ShowNotice(reason))
-                          }
+              } else {
+                let busy = active or pending_prompt != null or queued_prompt != null
+                match tui_commands.action(submitted) {
+                  tui_commands.SessionList => {
+                    match sessions.list(cfg.home, workspace) {
+                      Ok(listing) => { state = screen.apply(state, .ShowNotice(sessions.render(listing, session_id).join("\n"))) }
+                      Err(cause) => { state = screen.apply(state, .Errored(f"session listing failed: {clip_text(cause.message, 160)}")) }
+                    }
+                  }
+                  tui_commands.ResumeSession(argument) => {
+                    if argument.is_empty() {
+                      if busy {
+                        state = screen.apply(state, .ShowNotice("cannot switch sessions while a turn is running; cancel it first"))
+                      } else {
+                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+                        resume_ids = page.ids
+                        panel_ctx = {...panel_ctx, sessions: page.items}
+                        ov = overlay.State(surface: overlay.Resume)
+                      }
+                    } else if busy {
+                      state = screen.apply(state, .ShowNotice("cannot switch sessions while a turn is running; cancel it first"))
+                    } else {
+                      var chosen = argument
+                      if rx"^[0-9]{1,2}$".matches(argument) {
+                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+                        let wanted = argument.parse_int() ?? 0
+                        if wanted < 1 or wanted > page.ids.len() {
+                          chosen = ""
+                          state = screen.apply(state, .ShowNotice(f"no session {argument} in the listing; run /sessions"))
+                        } else {
+                          chosen = page.ids[wanted - 1]
                         }
                       }
-                      Err(cause) => {
-                        state = screen.apply(state, .Errored(f"session navigation failed: {clip_text(cause.message, 160)}"))
+                      if chosen == session_id {
+                        state = screen.apply(state, .ShowSystem("session", f"already in session {sessions.short_id(session_id)}"))
+                      } else if chosen == "" {
+                      } else {
+                      match resume_target(cfg, workspace, chosen) {
+                        Ok(resumed) => {
+                          session_id = resumed.session
+                          session_ready = true
+                          session_title = resumed.title
+                          title_attempted = true
+                          panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
+                          state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
+                        }
+                        Err(reason) => {
+                          state = screen.apply(state, .ShowNotice(reason))
+                        }
+                      }
                       }
                     }
                   }
-                }
-                sessions.New => {
-                  if busy {
-                    state = screen.apply(state, .ShowNotice("cannot start a new session while a turn is running; cancel it first"))
-                  } else {
-                    match random.secure_bytes(16) {
-                      Ok(fresh_bytes) => {
-                        let fresh = fresh_bytes.hex()
-                        session_id = fresh
-                        session_ready = false
-                        state = screen.empty()
-                        state = screen.apply(state, .ShowNotice(f"new session {sessions.short_id(fresh)}"))
-                      }
-                      Err(cause) => {
-                        state = screen.apply(state, .Errored(f"new session failed: {clip_text(cause.message, 160)}"))
+                  tui_commands.NewSession => {
+                    if busy {
+                      state = screen.apply(state, .ShowNotice("cannot start a new session while a turn is running; cancel it first"))
+                    } else {
+                      match random.secure_bytes(16) {
+                        Ok(fresh_bytes) => {
+                          let fresh = fresh_bytes.hex()
+                          session_id = fresh
+                          session_ready = false
+                          session_title = ""
+                          title_attempted = false
+                          first_prompt = ""
+                          state = screen.empty()
+                          panel_ctx = {...panel_ctx, session_id: fresh, session_saved: false, turns: 0, grants: 0, rules: []}
+                        }
+                        Err(cause) => {
+                          state = screen.apply(state, .Errored(f"new session failed: {clip_text(cause.message, 160)}"))
+                        }
                       }
                     }
                   }
+                  tui_commands.HelpMenu => { ov = overlay.State(surface: overlay.Help) }
+                  tui_commands.SettingsMenu => { ov = overlay.State(surface: overlay.Settings) }
+                  tui_commands.ModelPicker => { ov = overlay.State(surface: overlay.Model) }
+                  tui_commands.ThemeArgList => {
+                    composer = input.replace(composer, "/theme ")
+                    ov = overlay.State(surface: overlay.ThemeList, selected: tui_commands.theme_index(theme), query: "/theme")
+                  }
+                  tui_commands.PickTheme(name) => {
+                    if tui_commands.theme_exists(name) {
+                      theme = name
+                      panel_ctx = {...panel_ctx, theme: name}
+                      state = screen.apply(state, .ShowNote(f"theme: {name}"))
+                    } else {
+                      state = screen.apply(state, .ShowSystem("theme", f"no theme named {name}"))
+                    }
+                  }
+                  tui_commands.AgentsMenu => { ov = overlay.State(surface: overlay.Agents) }
+                  tui_commands.SkillsMenu => { ov = overlay.State(surface: overlay.Skills) }
+                  tui_commands.McpPanel => { ov = overlay.State(surface: overlay.Mcp) }
+                  tui_commands.StatusPanel => { ov = overlay.State(surface: overlay.StatusInfo) }
+                  tui_commands.PermissionsAction => { ov = overlay.State(surface: overlay.Permissions) }
+                  tui_commands.ForkMenu => {
+                    let prompts = screen_prompts(state.entries)
+                    if prompts.is_empty() {
+                      state = screen.apply(state, .ShowNote("nothing to fork yet"))
+                    } else {
+                      panel_ctx = {...panel_ctx, fork_prompts: prompts}
+                      ov = overlay.State(surface: overlay.Fork, selected: prompts.len())
+                    }
+                  }
+                  tui_commands.CompactRun(instructions) => {
+                    if active {
+                      state = screen.apply(state, .ShowNotice("cannot compact while a turn is running"))
+                    } else if !session_ready {
+                      state = screen.apply(state, .ShowInfo("No context to compact."))
+                    } else {
+                      pending_compact = instructions
+                    }
+                  }
+                  tui_commands.RenameSession(argument) => {
+                    if session_title.is_empty() or panel_ctx.turns == 0 {
+                      state = screen.apply(state, .ShowSystem("session", "nothing to name yet: send a message first"))
+                    } else if !argument.is_empty() {
+                      session_title = argument
+                      state = screen.apply(state, .ShowSystem("session", f"named {argument}"))
+                    } else {
+                      state = screen.apply(state, .ShowSystem("session", f"session is named {session_title}"))
+                    }
+                  }
+                  tui_commands.QuitApp => { running = false; let _ = (control / "cancel").write_atomic("") }
+                  tui_commands.VersionInfo => { state = screen.apply(state, .ShowSystem("version", identity.VERSION)) }
+                  tui_commands.ClearScreen => { state = screen.restore([], state.usage, true) }
+                  tui_commands.ResetContext => { state = screen.apply(state, .ShowInfo("No context to compact.")) }
+                  tui_commands.UnsupportedCommand(name) => { state = screen.apply(state, .ShowSystem("command", f"{name} is not available in xfx")) }
+                  tui_commands.UnknownCommand => { state = screen.apply(state, .ShowSystem("command", "Unknown command. Try /help.")) }
+                  tui_commands.PlainPrompt => {}
                 }
               }
             } else {
-              match parse_command(typed) {
-                CompactRequest(instructions) => {
-                  if active {
-                    state = screen.apply(state, .ShowNotice("cannot compact while a turn is running"))
-                  } else if !session_ready {
-                    state = screen.apply(state, .ShowNotice("nothing to compact"))
-                  } else {
-                    pending_compact = instructions
-                  }
-                }
-                PromptInput => {
-                  let text = explicit_prompt(skill_listing, typed) ?? typed
-                  if active {
-                    queued_prompt = text
-                    state = screen.apply(state, .ShowNotice(f"queued: {typed}"))
-                  } else {
-                    pending_prompt = text
-                    state = screen.apply(state, .Submitted(typed))
-                  }
-                }
+              let text = explicit_prompt(skill_listing, typed) ?? typed
+              if active {
+                queued_prompt = text
+                state = screen.apply(state, .ShowNotice(f"queued: {typed}"))
+              } else {
+                pending_prompt = text
+                state = screen.apply(state, .Submitted(typed))
               }
             }
           }
@@ -631,6 +994,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         input.Interrupt => {
           if exit_armed {
             running = false
+            let _ = (control / "cancel").write_atomic("")
           } else if active {
             let _ = (control / "cancel").write_atomic("")
             exit_armed = true
@@ -642,7 +1006,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           }
         }
         input.Eof => {
-          if !active and composer.text.is_empty() { running = false }
+          if !active and composer.text.is_empty() {
+            running = false
+            let _ = (control / "cancel").write_atomic("")
+          }
         }
         input.Editor => {
           exit_armed = false
@@ -690,6 +1057,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         input.BackTab => {
           mode = pmode.mode_cycle(mode)
+          panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(mode)}
           state = screen.apply(state, .ShowNote(""))
           exit_armed = false
           dirty = true
@@ -710,6 +1078,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
       }
+      if !(key is input.Enter) {
+        let next = completion_state(composer.text, theme)
+        if !(next.surface is overlay.None) or ov.surface is overlay.Slash or ov.surface is overlay.ThemeList {
+          ov = next
+        }
+      }
     }
 
     if !active and running and pending_compact != null {
@@ -719,11 +1093,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       match store.history(s) {
         Ok(history) => {
           if history.is_empty() {
-            state = screen.apply(state, .ShowNotice("nothing to compact"))
+            state = screen.apply(state, .ShowInfo("No context to compact."))
           } else {
             active = true
             active_dir = null
-            state = screen.apply(state, .ShowNotice("compacting conversation"))
+            compact_started = time.monotonic() ?? 0
+            state = screen.apply(state, .ShowSystem("context", f"Compaction can drop the saved thinking of {cfg.model}, so the next reply may miss some context. Press Esc to cancel."))
             queue.push(Compact(CompactionWork(session: session_id, workspace:, instructions:)))
           }
         }
@@ -737,6 +1112,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     if !active and running and pending_prompt != null {
       let text = pending_prompt
       pending_prompt = null
+      if first_prompt.is_empty() { first_prompt = text }
       if !session_ready {
         if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, cfg.model, false) {
           state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
@@ -789,7 +1165,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      paint(size, state, composer, chrome_of(cfg, mode), exit_armed) ?? { |cause| return Err(cause) }
+      paint(size, state, composer, chrome_of(cfg, mode, theme), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
     }
 
     if running or active {

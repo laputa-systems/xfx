@@ -203,7 +203,9 @@ export class XfxSession {
       const deadline = Date.now() + (opts.readyTimeoutMs ?? 15_000);
       for (;;) {
         const pane = session.paneText();
-        if (pane.includes("Run /help for commands")) break;
+        // A fresh session greets with the welcome header; a continued or resumed
+        // session paints its history and the `» session resumed:` notice instead.
+        if (pane.includes("Run /help for commands") || pane.includes("session resumed")) break;
         const status = session.exitedStatus();
         if (status !== undefined) {
           throw new XfxLaunchError(status, session.stderrTail(), pane);

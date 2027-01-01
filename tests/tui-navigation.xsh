@@ -232,8 +232,9 @@ proc drive_navigation(master: Int, replica: Int, tty_name: Str, home: Path, fx_h
   assert log_snapshot(fx_home, [OLDER, NEWER, PENDING, FOREIGN, EMPTY, BROKEN_ONE, BROKEN_TWO]) == before_logs
 
   send(master, "/resume 2\r")
-  text = read_until(master, text, f"resumed session {older_short}", 300)?
+  text = read_until(master, text, "session resumed: alpha prompt", 300)?
   assert has(text, "┃ alpha prompt") and has(text, "alpha reply")
+  assert has(text, "0s (↑4 ↓2)")
   assert has(text, "full access · local-model · ?/131k · CH? · auto80% · in5 · ↓2 · cost?")
   let resumed_logs = log_snapshot(fx_home, [OLDER, NEWER])
   assert resumed_logs[OLDER] == before_logs[OLDER] and resumed_logs[NEWER] == before_logs[NEWER]
@@ -277,11 +278,17 @@ proc drive_navigation(master: Int, replica: Int, tty_name: Str, home: Path, fx_h
   }
 
   send(master, "/new\r")
-  text = read_until(master, text, "new session ", 300)?
+  var new_tries = 0
+  while "┃ alpha prompt" in last_frame(text) and new_tries < 300 {
+    new_tries += 1
+    let ready_new = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
+    if !ready_new.is_empty() {
+      if let Ok(part) = unix.read_fd(master, 65536) { text += part.utf8() ?? "" }
+    }
+  }
   let latest_new = last_frame(text)
   assert "┃ alpha prompt" not in latest_new and "alpha reply" not in latest_new
   assert "full access · local-model · ?/131k · auto80%" in latest_new
-  assert "new session " in latest_new
 
   send(master, "fresh prompt\r")
   text = read_until(master, text, "in4 · ↓1", 400)?

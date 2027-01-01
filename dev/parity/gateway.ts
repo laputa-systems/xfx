@@ -233,6 +233,16 @@ export function editFileCall(id: string, path: string, oldString: string, newStr
   return { tool: { id, name: "edit_file", input: { path, old_string: oldString, new_string: newString } } };
 }
 
+/// An OpenAI chat-completions stream that finishes without content, carrying
+/// the title request's usage (the same 2 input tokens the FX gateway reports).
+function chatFinishOnly(model: string, inputTokens = 2, outputTokens = 0): Response {
+  const finish = { id: "chat-title", model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] };
+  const usage = { id: "chat-title", model, choices: [], usage: { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: inputTokens + outputTokens } };
+  return new Response(`data: ${JSON.stringify(finish)}\n\ndata: ${JSON.stringify(usage)}\n\ndata: [DONE]\n\n`, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
 function finishOnly(inputTokens = 2, outputTokens = 0): Response {
   return new Response(
     `${[
@@ -304,6 +314,7 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
           classifiers += 1;
           return new Response("no classifier", { status: 500 });
         }
+        if (body.includes(TITLE_GENERATION_MARKER)) return chatFinishOnly(model);
         const next = replies.shift();
         if (!next) {
           return new Response(JSON.stringify({ error: { message: "unexpected request" } }), {

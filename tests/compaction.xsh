@@ -186,11 +186,13 @@ test compaction_observation_reports_original_entries_summary_and_usage {
 
 test compaction_screen_applies_marker_and_usage {
   var state = screen.empty()
-  state = screen.apply(state, .Compacted(4, 20, 5))
-  assert state.entries == [screen.Notice("compacted 4 messages into a summary; conversation continues")]
-  assert state.usage == screen.Usage(inputs: 20, outputs: 5, context: 20)
+  state = screen.apply(state, .Settled(screen.EndTurn, 0, 20, 5))
+  state = screen.apply(state, .ContextCompacted(0))
+  assert state.entries[-1] == screen.SuccessLine("Context compacted (0s)")
+  # FX keeps the session totals and forgets the context size until the next turn.
+  assert state.usage == screen.Usage(inputs: 20, outputs: 5, context: 0)
   assert !state.busy
-  let single = screen.apply(screen.empty(), .Compacted(1, 1, 1))
-  assert single.entries == [screen.Notice("compacted 1 message into a summary; conversation continues")]
-  assert single.usage == screen.Usage(inputs: 1, outputs: 1, context: 1)
+  let single = screen.apply(screen.empty(), .ContextCompacted(1))
+  assert single.entries == [screen.SuccessLine("Context compacted (1s)")]
+  assert single.usage == screen.Usage(inputs: 0, outputs: 0, context: 0)
 }

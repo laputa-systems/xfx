@@ -12,6 +12,8 @@ use fs
 use session.store
 use time
 use tui
+use tui.fixtures
+use tui.overlay
 
 const LIST_LIMIT = 20
 const EXCERPT_LIMIT = 32
@@ -21,7 +23,7 @@ const SHORT_ID_CHARS = 8
 export enum NavCommand { List, Resume(Str), New }
 
 ## One listed committed session in the current workspace.
-export type Row = {id: Str, short: Str, updated: Int, messages: Int, prompt: Str}
+export type Row = {id: Str, short: Str, updated: Int, messages: Int, prompt: Str, turns: Int = 0}
 
 ## One workspace-scoped session listing with skipped and hidden counts.
 export type Listing = {rows: List[Row], total: Int, hidden: Int, pending: Int, empty: Int, unusable: Int}
@@ -202,4 +204,109 @@ export proc resume(home: Path, workspace: Str, provider: Str, model: Str, curren
       Ok(Switched(target, found.history, found.inputs, found.outputs))
     }
   }
+}
+
+
+# The workspace leaf name shown in a /resume picker row.
+proc workspace_leaf(path: Str) -> Str {
+  let parts = [part for part in path.split("/") if !part.is_empty()]
+  return "(unknown workspace)" when parts.is_empty()
+  parts[parts.len() - 1]
+}
+
+# FX's compact activity age: now, 5m, 2h, 1d.
+proc age_label(updated: Int, now: Int) -> Str {
+  var delta = now - updated
+  if delta < 0 { delta = 0 }
+  return "now" when delta < 60000
+  return f"{delta / 60000}m" when delta < 3600000
+  return f"{delta / 3600000}h" when delta < 86400000
+  f"{delta / 86400000}d"
+}
+
+## FX's display title derived from a session's first prompt: the first non-empty line.
+export proc derived_title(prompt: Str) -> Str {
+  for line in prompt.split("\n") {
+    let trimmed = tui.safe_single_line(line).trim()
+    if !trimmed.is_empty() { return trimmed }
+  }
+  "Untitled session"
+}
+
+proc turns_text(count: Int) -> Str {
+  if count == 1 { "1 turn" } else { f"{count} turns" }
+}
+
+## One /resume picker page: the session ids in row order and the aligned rows.
+export type PickerPage = {ids: List[Str], items: List[overlay.SessionItem]}
+
+type PickRow = {id: Str, title: Str, workspace: Str, updated: Int, turns: Int}
+
+## The /resume picker rows for one scope (0 current workspace, 1 all workspaces),
+## newest first with the right-hand cluster aligned across rows.
+export proc picker(home: Path, workspace: Str, scope: Int, now: Int) -> List[overlay.SessionItem] {
+  picker_page(home, workspace, scope, now).items
+}
+
+## The /resume picker page for one scope: session ids and rows in the same order.
+export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int) -> PickerPage {
+  let directory = home / "sessions/v2"
+  var rows: List[PickRow] = []
+  if directory.is_dir() ?? { |_| false } {
+    match fs.children(directory, ordered: true) {
+      Err(_) => ()
+      Ok(children) => {
+        for entry in children {
+          continue unless entry.kind == "dir"
+          continue unless rx"^[0-9a-f]{32}$".matches(entry.name)
+          match store.inspect(home, entry.name) {
+            Err(_) => ()
+            Ok(summary) => {
+              if summary.life is store.Awaiting or summary.life is store.Empty { continue }
+              if scope == 0 and summary.workspace != workspace { continue }
+              let title = if summary.title.is_empty() { derived_title(summary.prompt) } else { summary.title }
+              rows += [PickRow(id: summary.id, title:, workspace: summary.workspace, updated: summary.updated, turns: summary.turns)]
+            }
+          }
+        }
+      }
+    }
+  }
+  for item in fixtures.picker_rows(home, workspace, scope) {
+    rows += [PickRow(id: item.id, title: item.title, workspace: item.workspace, updated: item.updated, turns: item.turns)]
+  }
+  let ordered = rows |> sort-by .id |> sort-by(desc: true) .updated
+  let bounded = if ordered.len() > LIST_LIMIT { ordered[0..LIST_LIMIT] } else { ordered }
+  var workspace_col = 0
+  var age_col = 0
+  var turns_col = 0
+  var leaves: List[Str] = []
+  var ages: List[Str] = []
+  var turn_texts: List[Str] = []
+  for row in bounded {
+    let leaf = workspace_leaf(row.workspace)
+    let age = age_label(row.updated, now)
+    let turns = turns_text(if row.turns > 0 { row.turns } else { 1 })
+    leaves += [leaf]
+    ages += [age]
+    turn_texts += [turns]
+    if tui.cell_width(leaf) > workspace_col { workspace_col = tui.cell_width(leaf) }
+    if tui.cell_width(age) > age_col { age_col = tui.cell_width(age) }
+    if tui.cell_width(turns) > turns_col { turns_col = tui.cell_width(turns) }
+  }
+  var items: List[overlay.SessionItem] = []
+  var ids: List[Str] = []
+  for index in range(bounded.len()) {
+    var detail = leaves[index]
+    let leaf_gap = workspace_col - tui.cell_width(leaves[index])
+    if leaf_gap > 0 { detail += " ".repeat(leaf_gap) ?? "" }
+    detail += " · "
+    let age_gap = age_col - tui.cell_width(ages[index])
+    if age_gap > 0 { detail += " ".repeat(age_gap) ?? "" }
+    detail += ages[index] + " · " + turn_texts[index]
+    detail += " ".repeat(turns_col - tui.cell_width(turn_texts[index])) ?? ""
+    items += [overlay.SessionItem(title: bounded[index].title, detail:)]
+    ids += [bounded[index].id]
+  }
+  PickerPage(ids:, items:)
 }

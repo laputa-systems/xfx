@@ -3,7 +3,8 @@
 use tui
 
 ## Terminal attributes of one styled span; null colours keep the terminal's own.
-export type Style = {fg: Int?, bg: Int?, bold: Bool, faint: Bool, italic: Bool, underline: Bool, reverse: Bool}
+## A truecolor slot carries its `#rrggbb` text in `fg_hex`/`bg_hex` (themes).
+export type Style = {fg: Int?, bg: Int?, bold: Bool, faint: Bool, italic: Bool, underline: Bool, reverse: Bool, fg_hex: Str? = null, bg_hex: Str? = null}
 
 ## A run of text sharing one style.
 export type Span = {text: Str, style: Style}
@@ -24,6 +25,11 @@ export pure colour(fg: Int) -> Style {
 ## Bold over the terminal's own foreground.
 export pure strong() -> Style {
   Style(fg: null, bg: null, bold: true, faint: false, italic: false, underline: false, reverse: false)
+}
+
+## A truecolor foreground from a `#rrggbb` colour.
+export pure colour_hex(fg: Str) -> Style {
+  Style(fg: null, bg: null, bold: false, faint: false, italic: false, underline: false, reverse: false, fg_hex: fg)
 }
 
 ## The same style with a foreground colour.
@@ -235,6 +241,34 @@ export pure place_over(left: Row, right: Row, col: Int) -> Row {
   extend(out, right)
 }
 
+pure hex_digit(ch: Str) -> Int {
+  let digits = "0123456789abcdef"
+  for index in range(16) {
+    if digits[index..index + 1] == ch { return index }
+  }
+  -1
+}
+
+# The 0..255 components of a #rrggbb colour, or nulls when it is not one.
+pure rgb_of(hex: Str) -> List[Int] {
+  let text = hex.trim().lower()
+  guard text.starts_with("#") and text.count_chars() == 7 else { return [] }
+  var out: List[Int] = []
+  for index in range(3) {
+    let high = hex_digit(text[1 + index * 2..2 + index * 2])
+    let low = hex_digit(text[2 + index * 2..3 + index * 2])
+    guard high >= 0 and low >= 0 else { return [] }
+    out += [high * 16 + low]
+  }
+  out
+}
+
+pure truecolor_code(hex: Str, base: Int) -> Str? {
+  let parts = rgb_of(hex)
+  guard parts.len() == 3 else { return null }
+  f"{base};2;{parts[0]};{parts[1]};{parts[2]}"
+}
+
 ## Encode one row as SGR-styled text with a reset after every styled span.
 export pure ansi(row: Row) -> Str {
   var out = ""
@@ -244,7 +278,13 @@ export pure ansi(row: Row) -> Str {
     let style = item.style
     var codes = attribute_codes(style)
     if let fg = style.fg { codes += [f"38;5;{fg}"] }
+    if let fg = style.fg_hex {
+      if let found = truecolor_code(fg, 38) { codes += [found] }
+    }
     if let bg = style.bg { codes += [f"48;5;{bg}"] }
+    if let bg = style.bg_hex {
+      if let found = truecolor_code(bg, 48) { codes += [found] }
+    }
     if codes.is_empty() {
       out += text
     } else {

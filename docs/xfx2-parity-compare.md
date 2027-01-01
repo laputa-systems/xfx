@@ -124,8 +124,8 @@ default." FX's bare launch defaults to `auto`; XFX's bare launch defaults to
 | `--ask` | `--ask` | XFX `--ask` ↔ FX `--ask` (M03, S04) |
 | `--auto` | `--auto` | XFX `--auto` ↔ FX `--auto` (M04) |
 | bare (FX default `auto`) | `--auto` | FX default (auto) ↔ XFX `--auto` (G, C, S, T cases captured under auto) |
-| `-c` | — | **MISSING**: XFX `tui` has no continue flag (only `--resume <32-hex id>`) |
-| `-r <FX id>` | — | **MISSING**: XFX cannot read FX 0.0.21/v1 session files; `--resume` takes only a 32-hex XFX session id |
+| `-c` | `--continue` | XFX `--continue` resumes the workspace's remembered pointer (`continue/<sha256(workspace)>`) or newest committed session (T05, T07–T09, F02, F04, F05, F07) |
+| `-r <FX id>` | `--resume <id>` | XFX reads FX 0.0.21/v1 fixtures for display and imports their committed turns into a fresh XFX v2 session (F03, F06) |
 
 XFX's settings carry `tools: [read_file, write_file, edit_file, shell,
 toolbox, subagent]` for every case (XFX's default is `["read_file"]`) and a

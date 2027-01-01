@@ -109,12 +109,6 @@ Environment:
 // help names; anything not listed here has no documented XFX equivalent and
 // stays a recorded MISSING feature when its wait times out.
 const WAIT_OVERRIDES: Record<string, Record<string, string>> = {
-  "T02-cancel-escape": {
-    "Cancelled · What can fx do differently?": "cancelled |",
-  },
-  "T03-cancel-ctrl-c": {
-    "Cancelled · What can fx do differently?": "cancelled |",
-  },
   "S04-approval-shell-ask": {
     // FX's approval panel title; XFX documents its footer prompt
     // "allow <key>[ <path>]? [y/n]".
@@ -209,26 +203,18 @@ function pairingOf(def: CaseDef): Pairing {
     if (arg === "-c" || arg === "--continue") {
       return {
         fx_args: fxArgs,
-        xfx_args: [],
+        xfx_args: ["--continue", "--auto"],
         mode: "auto",
-        rule: "unsupported FX flag",
-        unsupported: {
-          flag: arg,
-          reason: `FX ${arg} (continue the workspace's remembered session) has no XFX tui equivalent: XFX has no continue flag and its --resume takes a 32-hex XFX session id`,
-        },
+        rule: "XFX --continue <-> FX -c (continue the workspace's remembered or latest committed session)",
       };
     }
     if (arg === "-r" || arg === "--resume") {
       const value = fxArgs[index + 1] ?? "";
       return {
         fx_args: fxArgs,
-        xfx_args: [],
+        xfx_args: ["--resume", value, "--auto"],
         mode: "auto",
-        rule: "unsupported FX flag",
-        unsupported: {
-          flag: `${arg} ${value}`.trim(),
-          reason: `FX ${arg} ${value} resumes an FX 0.0.21/v1 session; XFX cannot read FX session files (docs/xfx2-fx-inventory.md "Session storage") and --resume accepts only a 32-hex XFX session id`,
-        },
+        rule: "XFX --resume <id> <-> FX -r <id> (XFX reads FX v1 fixtures and imports them into its own journal)",
       };
     }
   }

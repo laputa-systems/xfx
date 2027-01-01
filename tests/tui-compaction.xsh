@@ -137,6 +137,16 @@ proc serve_compaction_requests(listener: TcpListener) {
   assert content_at(messages_one, 1)? == first_prompt()
   answer(first, final_sse(first_reply(), 12, 3)?)
 
+  # FX asks the model once for a title after a new session's first turn.
+  let title_peer = listener.accept(timeout: 60s)?
+  let title_body = read_request(title_peer)?
+  assert "Generate a short title" in title_body
+  let title_request: Map[Any] = json.decode(title_body)?.require()?
+  let title_messages = title_request.get("messages")?.require(List[Any])?
+  assert message_roles(title_messages)? == ["system", "user"]
+  assert content_at(title_messages, 1)? == first_prompt()
+  answer(title_peer, final_sse("", 2, 0)?)
+
   let second = listener.accept(timeout: 60s)?
   let body_two = read_request(second)?
   let request_two: Map[Any] = json.decode(body_two)?.require()?
@@ -229,17 +239,17 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   }
   assert has(text, "Run /help for commands"), f"no welcome frame; text={text}; err={(home / "child1.err").read_text() ?? "none"}"
   let _ = unix.write_fd(pty_one.master, bytes.from_text(first_prompt() + "\r"))?
-  text = read_until(pty_one.master, text, "in12 · ↓3", 600)?
+  text = read_until(pty_one.master, text, "in14 · ↓3", 600)?
   assert has(text, first_reply())
   let _ = unix.write_fd(pty_one.master, bytes.from_text(second_prompt() + "\r"))?
-  text = read_until(pty_one.master, text, "in26 · ↓7", 600)?
+  text = read_until(pty_one.master, text, "in28 · ↓7", 600)?
   assert has(text, second_reply())
   let _ = unix.write_fd(pty_one.master, bytes.from_text("/compact\r"))?
-  text = read_until(pty_one.master, text, "conversation continues", 900)?
-  assert has(text, "compacted 4 messages into a summary; conversation continues")
-  text = read_until(pty_one.master, text, "in46 · ↓12", 600)?
+  text = read_until(pty_one.master, text, "Context compacted (0s)", 900)?
+  assert has(text, "Compaction can drop the saved thinking of local-model")
+  text = read_until(pty_one.master, text, "in28 · ↓7", 600)?
   let _ = unix.write_fd(pty_one.master, bytes.from_text("after compact\r"))?
-  text = read_until(pty_one.master, text, "in54 · ↓14", 600)?
+  text = read_until(pty_one.master, text, "in36 · ↓9", 600)?
   assert has(text, "after compact reply")
   let _ = unix.write_fd(pty_one.master, bytes.from_text("\u{3}\u{3}"))?
   let _ = read_until(pty_one.master, text, "\u{1b}[<u", 200)?
@@ -274,20 +284,20 @@ proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path,
   let _second = unix.spawn_with_tty(second_command, tty: pty_two.name)?
   var restored = ""
   var restored_tries = 0
-  while (restored.find("Run /help for commands") == null or restored.find("in61 · ↓15") == null) and restored_tries < 400 {
+  while (restored.find("session resumed: ") == null or restored.find("in35 · ↓8") == null) and restored_tries < 400 {
     restored_tries += 1
     let ready = unix.poll_fd(pty_two.master, ["readable"], timeout_ms: 100)?
     if !ready.is_empty() {
       if let Ok(chunk) = unix.read_fd(pty_two.master, 65536) { restored += chunk.utf8() ?? "" }
     }
   }
-  assert has(restored, "Run /help for commands"), f"resumed tui launch made no welcome frame; err={(home / "child2.err").read_text() ?? "none"}"
-  assert has(restored, "in61 · ↓15"), f"resumed usage missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
+  assert has(restored, "session resumed: "), f"resumed tui launch made no resume notice; err={(home / "child2.err").read_text() ?? "none"}"
+  assert has(restored, "in35 · ↓8"), f"resumed usage missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
   assert has(restored, "SUMMARY-OF-THE-THREAD decisions and open tasks")
   assert has(restored, "after compact reply")
   assert has(restored, "resumed reply")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("resumed tui prompt\r"))?
-  restored = read_until(pty_two.master, restored, "in67 · ↓16", 600)?
+  restored = read_until(pty_two.master, restored, "in41 · ↓9", 600)?
   assert has(restored, "resumed tui reply")
   let _ = unix.write_fd(pty_two.master, bytes.from_text("\u{3}\u{3}"))?
   let _ = read_until(pty_two.master, restored, "\u{1b}[<u", 200)?
