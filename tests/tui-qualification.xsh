@@ -100,7 +100,7 @@ proc serve_profile_session(listener: TcpListener, home: Path) {
       yield tool.require(Map[Any])?.get("function")?.require(Map[Any])?.get("name")?.require(Str)?
     }
   }
-  assert tool_names == ["read_file", "write_file", "edit_file", "shell", "toolbox"]
+  assert tool_names == ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
   let messages_one = request_one.get("messages")?.require(List[Any])?
   assert messages_one.len() == 2
   let system_row = messages_one[0].require(Map[Any])?
@@ -178,11 +178,10 @@ proc drive_interactive_session(master: Int, replica: Int, tty_name: Str, home: P
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  assert text.find("full access | ready") != null, f"no full-access ready frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
-  text = read_until(master, text, "allow shell? [y/n]", 400)?
-  let _ = unix.write_fd(master, bytes.from_text("y"))?
   text = read_until(master, text, "in 19 out 6", 400)?
+  assert text.find("allow shell") == null, f"full access prompted: {text[-600..]}"
   assert text.find("interactive reply") != null
   assert text.find("end_turn") != null
   let _ = unix.write_fd(master, bytes.from_text("second\r"))?

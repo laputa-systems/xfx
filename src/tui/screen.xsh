@@ -1,5 +1,6 @@
 ##! Pure screen state for the interactive terminal session.
 
+use permission.mode as pmode
 use tui.view
 
 ## Terminal state of the displayed turn.
@@ -116,16 +117,19 @@ export pure apply(screen: Screen, event: Event) -> Screen {
   }
 }
 
-## Render one terminal frame of the screen for the given size.
-export pure render(screen: Screen, width: Int, height: Int) -> view.View {
+## The one-line footer: the active permission mode leads, as FX's statusline does,
+## followed by the turn status, token usage and scroll offset.
+export pure footer(screen: Screen, mode: pmode.Mode) -> Str {
   let usage = f"in {screen.usage.inputs} out {screen.usage.outputs}"
-  let footer = f"{screen.status} | {usage} | scroll {screen.scroll}"
-  view.render(screen.transcript, width, height, screen.scroll, footer)
+  f"{pmode.mode_label(mode)} | {screen.status} | {usage} | scroll {screen.scroll}"
+}
+
+## Render one terminal frame of the screen for the given size and permission mode.
+export pure render(screen: Screen, width: Int, height: Int, mode: pmode.Mode) -> view.View {
+  view.render(screen.transcript, width, height, screen.scroll, footer(screen, mode))
 }
 
 ## Render the transcript with the editable prompt line above the footer.
-export pure render_input(screen: Screen, draft: Str, width: Int, height: Int) -> view.View {
-  let usage = f"in {screen.usage.inputs} out {screen.usage.outputs}"
-  let footer = f"{screen.status} | {usage} | scroll {screen.scroll}"
-  view.render([@screen.transcript, f"> {draft}"], width, height, screen.scroll, footer)
+export pure render_input(screen: Screen, draft: Str, width: Int, height: Int, mode: pmode.Mode) -> view.View {
+  view.render([@screen.transcript, f"> {draft}"], width, height, screen.scroll, footer(screen, mode))
 }

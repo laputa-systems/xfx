@@ -1,5 +1,6 @@
 use fs
 use json
+use permission.mode as pmode
 use permission.rules as permission
 use session.checkpoint
 use session.observe
@@ -11,7 +12,7 @@ proc config_for(workspace: Str) -> step.Config {
   let rules = permission.decode(policy.get("read") ?? "deny")
   step.Config(session: "11111111111111111111111111111111", workspace:, provider: "omlx", route: "local",
     url: "http://127.0.0.1:1/v1", model: "local-model", effort: "low", timeout_ms: 10000, steps: 4, interactive: true, system: "",
-    tools: ["read_file"], policy:, rules:, extra_tools: [])
+    tools: ["read_file"], policy:, permission_mode: pmode.Ask, rules:, extra_tools: [])
 }
 
 test observe_legacy_log_projects_entries_calls_and_provenance {

@@ -3,6 +3,7 @@ use fs
 use json
 use mcp.children
 use net
+use permission.mode as pmode
 use permission.rules as permission
 use provider.wire
 use session.checkpoint
@@ -88,7 +89,7 @@ proc make_config(policy: Map[Any], tools_list: List[Str], steps_limit: Int, inte
   let url = f"http://127.0.0.1:{port}/v1"
   Ok(step.Config(session: "11111111111111111111111111111111", workspace: "/workspace", provider: "omlx", route: "local",
     url:, model: "local-model", effort: "low", timeout_ms: 10000, steps:, interactive:, system: "",
-    tools: tools_list, policy:, rules:, extra_tools: []))
+    tools: tools_list, policy:, permission_mode: pmode.Ask, rules:, extra_tools: []))
 }
 
 proc expect_submit(action: step.Action) -> Result[step.Effect, Error] {

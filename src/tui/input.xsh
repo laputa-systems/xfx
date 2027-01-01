@@ -17,6 +17,7 @@ export enum Key {
   KillLine,
   BackWord,
   Tab,
+  BackTab,
   Escape,
   Interrupt,
   Eof,
@@ -69,6 +70,7 @@ pure csi_key(seq: Str) -> Key? {
   return Delete when seq == "\u{1b}[3~"
   return PageUp when seq == "\u{1b}[5~"
   return PageDown when seq == "\u{1b}[6~"
+  return BackTab when seq == "\u{1b}[Z"
   null
 }
 
@@ -150,6 +152,11 @@ export pure decode(pending: Str, chunk: Str) -> Decoded {
             yield found
           }
           index += 3
+          continue
+        }
+        if next == "Z" {
+          yield BackTab
+          index += 2
           continue
         }
         yield Escape
@@ -313,6 +320,6 @@ export pure apply(line: Line, key: Key) -> Line {
     ClearLine => clear_line(line)
     KillLine => kill_line(line)
     BackWord => back_word(line)
-    Enter | Tab | Escape | Interrupt | Eof | Editor | PageUp | PageDown => line
+    Enter | Tab | BackTab | Escape | Interrupt | Eof | Editor | PageUp | PageDown => line
   }
 }

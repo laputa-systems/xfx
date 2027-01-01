@@ -4,6 +4,7 @@ use bytes
 use fs
 use json
 use mcp.children
+use permission.mode as pmode
 use permission.rules as permission
 use process
 use random
@@ -11,7 +12,7 @@ use time
 use unix
 
 ## One live bridge socket and the host it can reach.
-export type Bridge = {fd: Int, dir: Path, socket: Path, token: Str, host: children.Host, policy: Map[Any]}
+export type Bridge = {fd: Int, dir: Path, socket: Path, token: Str, host: children.Host, policy: Map[Any], mode: pmode.Mode}
 
 proc failure(status: Str, kind: Str, reason: Str, message: Str, tool_name: Str) -> Str {
   let denied = kind == "tool_permission_denied"
@@ -19,7 +20,7 @@ proc failure(status: Str, kind: Str, reason: Str, message: Str, tool_name: Str) 
 }
 
 ## Open a private bridge socket for one shell command; the caller closes it.
-export proc open(host: children.Host, policy: Map[Any]) -> Result[Bridge?, Error] {
+export proc open(host: children.Host, policy: Map[Any], mode: pmode.Mode) -> Result[Bridge?, Error] {
   return Ok(null) when host.children.is_empty()
   let probe = fs.tempdir()?
   let base = probe.host_path()?.parent()?
@@ -35,7 +36,7 @@ export proc open(host: children.Host, policy: Map[Any]) -> Result[Bridge?, Error
     return Err(problem)
   }
   let token = random.secure_bytes(16)?.hex()
-  Ok(Bridge(fd:, dir:, socket:, token:, host:, policy:))
+  Ok(Bridge(fd:, dir:, socket:, token:, host:, policy:, mode:))
 }
 
 ## Close the socket and remove its private directory.
@@ -95,7 +96,7 @@ proc handle_conn(bridge: Bridge, conn: Int) {
     write_all(conn, bytes.from_text(failure("error", "tool_bridge_error", "invalid_request", "expected op call with a tool name", tool_name) + "\n"))
     return
   }
-  let decision = permission.decide(bridge.policy, tool_name, null)
+  let decision = permission.decide_mode(bridge.mode, bridge.policy, tool_name, null)
   if decision != .Allow {
     write_all(conn, bytes.from_text(failure("refused", "tool_permission_denied", "policy_denied", "", tool_name) + "\n"))
     return

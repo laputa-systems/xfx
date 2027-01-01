@@ -11,6 +11,7 @@ use fs
 use json
 use mcp.children
 use net
+use permission.mode as pmode
 use permission.rules as permission
 use session.checkpoint
 use session.store as journal
@@ -136,7 +137,7 @@ proc make_ask(port: Int, workspace: Str, home: Path, policy: Map[Any], tools: Li
   let rules = permission.decode(policy.get("read") ?? "deny")
   Ok(identity.Ask(home:, provider: "omlx", route: identity.Local, url: f"http://127.0.0.1:{port}/v1",
     model: "local-model", effort: identity.Low, prompt:, mode: identity.Acp, resume: SESSION, save: false,
-    steps:, timeout: 10s, timeout_ms: 10000, rules:, policy:, workspace:, mcp_limit: 8, system: "", tools:))
+    steps:, timeout: 10s, timeout_ms: 10000, rules:, policy:, permission_mode: pmode.Ask, workspace:, mcp_limit: 8, system: "", tools:))
 }
 
 proc read_call() -> step.ToolCall {
@@ -260,7 +261,7 @@ proc marked_input(port: Int, work: Path, home: Path) -> Result[xd_driver.TurnInp
   let url = f"http://127.0.0.1:{port}/v1/{URL_MARKER}"
   let ask = identity.Ask(home:, provider: "omlx", route: identity.Local, url:, model: "local-model", effort: identity.Low,
     prompt: PROMPT_MARKER, mode: identity.Acp, resume: SESSION, save: false, steps: 4, timeout: 10s, timeout_ms: 10000,
-    rules:, policy:, workspace: f"{work}", mcp_limit: 8, system: SYSTEM_MARKER, tools: ["read_file"])
+    rules:, policy:, permission_mode: pmode.Ask, workspace: f"{work}", mcp_limit: 8, system: SYSTEM_MARKER, tools: ["read_file"])
   let host = children.prepare([], 8)?
   let config = step.config_of(ask, SESSION, f"{work}", children.schemas(host), SYSTEM_MARKER)?
   children.close(host)

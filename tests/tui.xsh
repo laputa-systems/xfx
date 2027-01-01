@@ -1,3 +1,4 @@
+use permission.mode as pmode
 use tui.input
 use tui.screen
 use tui.term
@@ -214,7 +215,30 @@ test tui_screen_tracks_permission_failure_and_scroll {
   assert state.scroll == state.transcript.len()
   state = screen.apply(state, .Notice("saved"))
   assert state.transcript[-1] == "~ saved"
-  let frame = screen.render(state, width: 60, height: 5)
+  let frame = screen.render(state, width: 60, height: 5, mode: pmode.Ask)
   assert !frame.lines.is_empty()
-  assert frame.footer == f"error | in 0 out 0 | scroll {state.scroll}"
+  assert frame.footer == f"ask | error | in 0 out 0 | scroll {state.scroll}"
+}
+
+test tui_screen_footer_shows_the_permission_mode_first {
+  let state = screen.empty()
+  assert screen.footer(state, pmode.Ask) == "ask | ready | in 0 out 0 | scroll 0"
+  assert screen.footer(state, pmode.Auto) == "auto | ready | in 0 out 0 | scroll 0"
+  assert screen.footer(state, pmode.FullAccess) == "full access | ready | in 0 out 0 | scroll 0"
+  let frame = screen.render_input(state, "draft", width: 80, height: 6, mode: pmode.FullAccess)
+  assert frame.footer == "full access | ready | in 0 out 0 | scroll 0"
+  assert frame.lines[-1] == "> draft"
+}
+
+test tui_input_decodes_shift_tab_back_tab {
+  let decoded = input.decode("", "\u{1b}[Z")
+  assert decoded.rest == "" and decoded.keys == [input.BackTab]
+  let prefixed = input.decode("", "\u{1b}Z")
+  assert prefixed.rest == "" and prefixed.keys == [input.BackTab]
+  let partial = input.decode("", "\u{1b}[")
+  assert partial.keys.is_empty() and partial.rest == "\u{1b}["
+  let finished = input.decode(partial.rest, "Z")
+  assert finished.keys == [input.BackTab] and finished.rest == ""
+  let line = input.apply(input.insert(input.empty_line(), "hi"), input.BackTab)
+  assert line.text == "hi"
 }

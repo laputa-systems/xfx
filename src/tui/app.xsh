@@ -5,6 +5,7 @@ use composition.context
 use config.identity
 use json
 use mcp.children
+use permission.mode as pmode
 use permission.rules as permission
 use session.compact
 use session.store
@@ -26,6 +27,13 @@ type CompactionWork = {session: Str, workspace: Str, instructions: Str}
 enum ComposerCommand {
   CompactRequest(Str),
   PromptInput,
+}
+
+enum PermissionsCommand {
+  Show,
+  Set(pmode.Mode),
+  Reset,
+  Usage,
 }
 
 enum Work {
@@ -160,13 +168,18 @@ proc new_events(path: Path, seen: Int) -> EventBatch {
   EventBatch(events:, seen: count)
 }
 
-proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, system: Str) -> Result[identity.Ask, Error] {
+proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, system: Str, mode: pmode.Mode) -> Result[identity.Ask, Error] {
   let policy = cfg.permission
-  let rules = permission.decode(policy.get("read") ?? "deny")
+  var rules = permission.decode(policy.get("read") ?? "deny")
+  var tools = cfg.tools
+  if mode == .FullAccess {
+    rules = permission.Scope(true, [])
+    tools = identity.TOOLS
+  }
   Ok(identity.Ask(
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms, timeout_ms: cfg.deadline_ms,
-    rules:, policy:, workspace:, mcp_limit: cfg.mcp_limit, system:, tools: cfg.tools, auth_path: cfg.auth_path,
+    rules:, policy:, permission_mode: mode, workspace:, mcp_limit: cfg.mcp_limit, system:, tools:, auth_path: cfg.auth_path,
     subagent: cfg.subagent, compaction: cfg.compaction,
   ))
 }
@@ -187,6 +200,20 @@ proc parse_command(text: Str) -> ComposerCommand {
   PromptInput
 }
 
+proc permissions_command(text: Str) -> PermissionsCommand? {
+  return Show when text == "/permissions"
+  return null unless text.starts_with("/permissions ")
+  let rest = text[13..text.count_chars()].trim()
+  return Reset when rest == "reset"
+  if let found = pmode.mode_of(rest) { return Set(found) }
+  Usage
+}
+
+proc permissions_summary(mode: pmode.Mode, policy: Map[Any]) -> Str {
+  let rules = json.encode(policy) ?? "{}"
+  f"permissions: {pmode.mode_label(mode)}\npermission rules: {rules}\nusage: /permissions [ask|auto|full-access|reset]"
+}
+
 proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
@@ -205,10 +232,9 @@ proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any
 
 proc turn_decide(control: Path?, session: Str, policy: Map[Any], interactive: Bool, deadline: Int?, key: Str, path: Str?, raw_input: Map[Any], tool_name: Str, tool_kind: Str) [fs, net, process, env, time, error, io] -> Result[permission.Decision, Error] {
   let _ = session
+  let _ = policy
   let _ = tool_name
   let _ = tool_kind
-  let rule = permission.decide(policy, key, path)
-  return Ok(rule) when rule != .Ask
   return Ok(.Deny) when control == null or !interactive
   let top = control.parent()
   let request_path = control / "request.json"
@@ -293,6 +319,7 @@ proc answer_permission(turn_dir: Path, id: Str, allow: Bool) {
 export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   let workspace = f"{fs.cwd()?.resolve()?}"
   var session_id = ""
+  var mode = cfg.permission_mode
   var current = screen.empty()
   var session_ready = false
   if let wanted = cfg.resume {
@@ -336,7 +363,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var editor_signals = []
   var polling = true
   let user_home = fp"{e"HOME"?}"
-  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
+  term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |cause| return Err(cause) }
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -347,13 +374,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       current = screen.apply(current, .Failed(clip_text(cause.message, 160)))
-      term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |problem| return Err(problem) }
+      term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |problem| return Err(problem) }
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
     current = screen.apply(current, .Notice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows), size)) ?? { |problem| return Err(problem) }
+    term.write(1, term.frame(screen.render_input(current, "", size.cols, size.rows, mode), size)) ?? { |problem| return Err(problem) }
   }
 
   let initial: List[Work] = [Poll("")]
@@ -482,7 +509,24 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           let typed = line.text.trim()
           line = input.submit(line)
           if !typed.is_empty() {
-            if let command = sessions.command(typed) {
+            if let perm = permissions_command(typed) {
+              match perm {
+                Show => {
+                  current = screen.apply(current, .Notice(permissions_summary(mode, cfg.permission)))
+                }
+                Set(next) => {
+                  mode = next
+                  current = screen.apply(current, .Notice(f"mode set to {pmode.mode_label(next)}"))
+                }
+                Reset => {
+                  mode = pmode.Ask
+                  current = screen.apply(current, .Notice("permissions reset to ask"))
+                }
+                Usage => {
+                  current = screen.apply(current, .Notice("usage: /permissions [ask|auto|full-access|reset]"))
+                }
+              }
+            } else if let command = sessions.command(typed) {
               let busy = active or pending_prompt != null or queued_prompt != null
               match command {
                 sessions.List => {
@@ -623,6 +667,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             dirty = true
           }
         }
+        input.BackTab => {
+          mode = pmode.mode_cycle(mode)
+          dirty = true
+        }
         else => {
           line = input.apply(line, key)
           dirty = true
@@ -664,7 +712,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
       }
       if session_ready {
-        match make_ask(cfg, workspace, session_id, text, context_text) {
+        match make_ask(cfg, workspace, session_id, text, context_text, mode) {
           Ok(ask) => {
             turn_seq += 1
             let dir = control / f"turn-{turn_seq}"
@@ -706,7 +754,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      term.write(1, term.frame(screen.render_input(current, line.text, size.cols, size.rows), size)) ?? { |cause| return Err(cause) }
+      term.write(1, term.frame(screen.render_input(current, line.text, size.cols, size.rows, mode), size)) ?? { |cause| return Err(cause) }
     }
 
     if running or active {

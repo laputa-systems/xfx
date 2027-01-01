@@ -10,6 +10,8 @@
 | `mcp.json` | profile MCP servers (CLI `ask`, ACP sessions and TUI all start them; ACP adds any `mcpServers` the client supplied) | no |
 | `.agents/instructions/AGENTS.md` | home instructions composed into the system prompt (ACP profile home; TUI uses `$HOME`) | no (labeled trusted) |
 
+The settings `tools` list and `permission` map drive `ask`, `acp` and the TUI's `--ask`/`--auto` modes. Every interactive TUI launch defaults to FX's `full-access` mode, which ignores the permission map, offers the full built-in tool set and widens the configured list only for that launch (see [xfx2-full-access.md](xfx2-full-access.md)).
+
 `xfx status --json` reports the loaded servers (`mcp_servers`), `mcp_awaits_trust`, `hooks_approved` and `trusted` without making a model call or network request (see [status-doctor.md](status-doctor.md)).
 
 ## `mcp.json`

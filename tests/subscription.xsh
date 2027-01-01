@@ -2,6 +2,7 @@ use bytes
 use config.identity
 use json
 use net
+use permission.mode as pmode
 use permission.rules as permission
 use provider.client
 
@@ -78,7 +79,7 @@ proc blocked_keys() -> List[Str] {
 }
 
 test subscription_projection_builds_responses_request {
-  let cmd = identity.Ask(home: p"/tmp/unused", provider: "subscription", route: identity.route_of_name("responses")?, url: "http://127.0.0.1:9/v1/responses", model: "gpt-x", effort: identity.effort_of("low")?, prompt: "", mode: .Text, resume: null, save: false, steps: 4, timeout: 10s, timeout_ms: 10000, rules: permission.decode("allow"), policy: {}, workspace: "", mcp_limit: 8, system: "", tools: [])
+  let cmd = identity.Ask(home: p"/tmp/unused", provider: "subscription", route: identity.route_of_name("responses")?, url: "http://127.0.0.1:9/v1/responses", model: "gpt-x", effort: identity.effort_of("low")?, prompt: "", mode: .Text, resume: null, save: false, steps: 4, timeout: 10s, timeout_ms: 10000, rules: permission.decode("allow"), policy: {}, permission_mode: pmode.Ask, workspace: "", mcp_limit: 8, system: "", tools: [])
   let messages: List[Any] = [
     {role: "system", content: "be careful"},
     {role: "user", content: "read note"},

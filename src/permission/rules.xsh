@@ -1,5 +1,7 @@
 ##! Explicit permission policy for relative paths and named tools.
 
+use permission.mode as pmode
+
 ## Reports whether a path is a nonempty relative path without NUL, dot or dot-dot components.
 export pure valid_path(candidate: Str) -> Bool {
   return false when candidate.is_empty() or candidate.starts_with("/") or candidate.find("\0") != null
@@ -34,16 +36,16 @@ export pure permitted(candidate: Str, rules: Scope) -> Bool {
 ## A permission decision for one effect. Ask requires an interactive client.
 export enum Decision { Allow, Deny, Ask, Stop, Cancel }
 
-## Resolve a named permission rule, optionally with a relative path for read.
-## Unknown values, missing rules and non-read maps deny.
-export proc decide(permission: Map[Any], key: Str, path: Str?) -> Decision {
+# The configured rule for one key, or null when the map names neither the key nor `*`.
+# Unknown values, missing path entries and non-read maps deny.
+proc rule_of(permission: Map[Any], key: Str, path: Str?) -> Decision? {
   var value: Any = null
   if key in permission {
     value = permission.get(key) ?? null
   } else if "*" in permission {
     value = permission.get("*") ?? null
   } else {
-    return Deny
+    return null
   }
   if value is Str {
     let rule = value
@@ -68,4 +70,23 @@ export proc decide(permission: Map[Any], key: Str, path: Str?) -> Decision {
     return Deny
   }
   Deny
+}
+
+## Resolve a named permission rule, optionally with a relative path for read.
+## Unknown values, missing rules and non-read maps deny.
+export proc decide(permission: Map[Any], key: Str, path: Str?) -> Decision {
+  if let found = rule_of(permission, key, path) { return found }
+  Deny
+}
+
+## Decide one key under a permission mode.
+## Full access applies no rule. Ask uses the configured rules and denies an unset key.
+## Auto, like FX's auto mode, runs read-only and workspace-local edit actions that no
+## rule names and asks for every other unset key.
+export proc decide_mode(mode: pmode.Mode, permission: Map[Any], key: Str, path: Str?) -> Decision {
+  return Allow when mode == .FullAccess
+  if let found = rule_of(permission, key, path) { return found }
+  return Deny when mode == .Ask
+  return Allow when key == "read" or key == "edit"
+  Ask
 }

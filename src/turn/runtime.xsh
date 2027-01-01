@@ -151,7 +151,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
     home: cmd.home, provider: cmd.provider, route: cmd.route, url: cmd.url, model: settings.model, effort: settings.effort,
     prompt: call.prompt, mode: cmd.mode, resume: if resume_flag { child_id } else { null }, save: true,
     steps: settings.steps, timeout: time.millis(settings.timeout_ms), timeout_ms: settings.timeout_ms,
-    rules: cmd.rules, policy: child_policy, workspace:, mcp_limit: 0, system: cmd.system,
+    rules: cmd.rules, policy: child_policy, permission_mode: cmd.permission_mode, workspace:, mcp_limit: 0, system: cmd.system,
     tools: child_tools, auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
   )
   let child_state = store.begin(cmd.home, workspace, child_id, cmd.provider, settings.model, resume_flag, resume_flag) ?? { |cause|
@@ -230,7 +230,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
 proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?) -> Result[Outcome, Error] {
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
-  let menu = toolbox.system_text(host, cmd.policy, cmd.tools)
+  let menu = toolbox.system_text(host, cmd.policy, cmd.tools, cmd.permission_mode)
   let system = if menu.is_empty() { cmd.system } else if cmd.system.is_empty() { menu } else { f"{cmd.system}\n{menu}" }
   let config = step.config_of(cmd, id, workspace, children.schemas(host), system) ?? { |cause| return Err(TurnError.Config(cause)) }
   var history = []
@@ -351,7 +351,7 @@ proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host
             if tool_verdict == "ask" { runnable = {...effect, payload: effect.payload.set("decision", "deny").set("reason", "hook_ask")} }
           }
         }
-        let bridge = if name == "shell" or name == "toolbox" { mcp_call.open(host, cmd.policy) ?? { |_| null } } else { null }
+        let bridge = if name == "shell" or name == "toolbox" { mcp_call.open(host, cmd.policy, cmd.permission_mode) ?? { |_| null } } else { null }
         let allowed_subagent = name == "subagent" and ((runnable.payload.get("decision") ?? null).require(Str) ?? "") == "allow"
         let tool_outcome = if allowed_subagent {
           subagent_run(cmd, id, workspace, arguments, hooks, control, deadline) ?? { |cause| return Err(TurnError.Tool(cause)) }

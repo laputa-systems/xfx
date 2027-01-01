@@ -9,6 +9,7 @@ use fs
 use io
 use json
 use mcp.children
+use permission.mode as pmode
 use permission.rules as permission
 use random
 use session.store
@@ -426,6 +427,7 @@ proc prompt_session(cfg: identity.AcpConfig, control: Path, params: Map[Any]) ->
     timeout_ms: cfg.deadline_ms,
     rules: rules,
     policy: cfg.permission,
+    permission_mode: pmode.Ask,
     workspace: info.cwd,
     mcp_limit: cfg.mcp_limit,
     system: system,

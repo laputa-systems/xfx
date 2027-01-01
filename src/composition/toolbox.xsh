@@ -3,6 +3,7 @@
 use composition.mcp_call
 use json
 use mcp.children
+use permission.mode as pmode
 use permission.rules as permission
 use tools.edit
 use tools.read
@@ -193,11 +194,11 @@ proc run_builtin(call_id: Str, target: Str, arguments: Str, rules: permission.Sc
   Ok(Outcome(call.success, call.result.text))
 }
 
-proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[Any], policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel?, bridge: mcp_call.Bridge?) -> Result[Outcome, Error] {
+proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[Any], policy: Map[Any], tools: List[Str], rules: permission.Scope, mode: pmode.Mode, watch: shell.Cancel?, bridge: mcp_call.Bridge?) -> Result[Outcome, Error] {
   for child in host.children {
     for tool in child.tools {
       if tool.exposed == target {
-        let decision = permission.decide(policy, target, null)
+        let decision = permission.decide_mode(mode, policy, target, null)
         return Ok(denied(target)) when decision != .Allow
         let cancel_path: Path? = watch?.cancel
         match children.call(host, target, args_map, cancel_path) {
@@ -214,7 +215,7 @@ proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[A
     }
     let candidate = if kind == "read" or kind == "edit" { path_candidate(args_map) } else { null }
     let key = if kind == "read" { "read" } else if kind == "edit" { "edit" } else { "shell" }
-    let decision = permission.decide(policy, key, candidate)
+    let decision = permission.decide_mode(mode, policy, key, candidate)
     return Ok(denied(target)) when decision != .Allow
     let encoded = json.encode(args_map) ?? "{}"
     return run_builtin(call_id, target, encoded, rules, watch, bridge)
@@ -223,7 +224,7 @@ proc run_outcome(call_id: Str, host: children.Host, target: Str, args_map: Map[A
 }
 
 ## Evaluate one toolbox call: search or open the menu, or run one tool under the policy.
-export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: Map[Any], tools: List[Str], rules: permission.Scope, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[Outcome, Error] {
+export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: Map[Any], tools: List[Str], rules: permission.Scope, mode: pmode.Mode, watch: shell.Cancel? = null, bridge: mcp_call.Bridge? = null) -> Result[Outcome, Error] {
   fail "invalid tool call id" if call_id.is_empty()
   guard let decoded = json.decode(arguments) else {
     return Ok(failure("tool_argument_error", "invalid_json", "toolbox arguments must be valid JSON", "toolbox"))
@@ -278,17 +279,17 @@ export proc perform(call_id: Str, arguments: Str, host: children.Host, policy: M
       return Ok(failure("tool_argument_error", "invalid_argument", "toolbox arguments must be a JSON object", "toolbox"))
     }
   }
-  run_outcome(call_id, host, target, args_map, policy, tools, rules, watch, bridge)
+  run_outcome(call_id, host, target, args_map, policy, tools, rules, mode, watch, bridge)
 }
 
-## Whether the toolbox tool is offered under the current policy.
-export proc offered(policy: Map[Any], tools: List[Str]) -> Bool {
+## Whether the toolbox tool is offered under the current policy and permission mode.
+export proc offered(mode: pmode.Mode, policy: Map[Any], tools: List[Str]) -> Bool {
   return false unless "toolbox" in tools
-  permission.decide(policy, "toolbox", null) != .Deny
+  permission.decide_mode(mode, policy, "toolbox", null) != .Deny
 }
 
 ## The system prompt addition that lists the toolbox menu, or "" when it is not offered or empty.
-export proc system_text(host: children.Host, policy: Map[Any], tools: List[Str]) -> Str {
-  return "" unless offered(policy, tools)
+export proc system_text(host: children.Host, policy: Map[Any], tools: List[Str], mode: pmode.Mode) -> Str {
+  return "" unless offered(mode, policy, tools)
   menu(host)
 }

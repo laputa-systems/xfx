@@ -4,6 +4,7 @@ use bytes
 use config.identity
 use hash
 use json
+use permission.mode as pmode
 use permission.rules as permission
 use provider.client
 use provider.wire
@@ -35,6 +36,7 @@ export type Config = {
   system: Str,
   tools: List[Str],
   policy: Map[Any],
+  permission_mode: pmode.Mode,
   rules: permission.Scope,
   extra_tools: List[Any],
   auth_path: Str? = null,
@@ -129,8 +131,8 @@ export proc config_of(cmd: identity.Ask, session: Str, workspace: Str, schemas: 
   Ok(Config(
     session:, workspace:, provider: cmd.provider, route: identity.route_name(cmd.route), url: cmd.url, model: cmd.model,
     effort: identity.effort_name(cmd.effort), timeout_ms: cmd.timeout_ms, steps: cmd.steps,
-    interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system:, tools: cmd.tools, policy: cmd.policy, rules: cmd.rules,
-    extra_tools: schemas, auth_path: cmd.auth_path,
+    interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system:, tools: cmd.tools, policy: cmd.policy,
+    permission_mode: cmd.permission_mode, rules: cmd.rules, extra_tools: schemas, auth_path: cmd.auth_path,
   ))
 }
 
@@ -142,7 +144,8 @@ export proc ask_of(config: Config) -> Result[identity.Ask, Error] {
     home: p"", provider: config.provider, route:, url: config.url, model: config.model, effort:, prompt: "",
     mode: if config.interactive { .Acp } else { .Text }, resume: null, save: false, steps: config.steps,
     timeout: time.millis(config.timeout_ms), timeout_ms: config.timeout_ms, rules: config.rules, policy: config.policy,
-    workspace: config.workspace, mcp_limit: 8, system: config.system, tools: config.tools, auth_path: config.auth_path,
+    permission_mode: config.permission_mode, workspace: config.workspace, mcp_limit: 8, system: config.system,
+    tools: config.tools, auth_path: config.auth_path,
   ))
 }
 
@@ -389,6 +392,7 @@ proc tool_effect(state: State, call: ToolCall, kind: Str, decision: Str, reason:
   if kind == "toolbox" {
     payload["policy"] = state.config.policy
     payload["tools"] = state.config.tools
+    payload["permission_mode"] = state.config.permission_mode
   }
   effect(state.config.session, f"tool:{call.id}", f"tool.{call.name}", replay, payload)
 }
@@ -436,7 +440,7 @@ export proc advance(input: State) -> Result[Advance, Error] {
     }
     let candidate = if kind == "read" or kind == "edit" { read_candidate(parsed.map) } else { null }
     let key = permission_key(kind, call.name)
-    var rule = permission.decide(state.config.policy, key, candidate)
+    var rule = permission.decide_mode(state.config.permission_mode, state.config.policy, key, candidate)
     if !state.config.interactive and (rule == .Ask or rule == .Stop or rule == .Cancel) { rule = .Deny }
     var choice = ""
     if rule == .Ask {

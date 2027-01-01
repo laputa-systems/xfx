@@ -3,6 +3,7 @@ use composition.toolbox
 use json
 use mcp.children
 use net
+use permission.mode as pmode
 use permission.rules as permission
 
 ## One HTTP request read from a child connection.
@@ -118,30 +119,30 @@ test code_mode_toolbox_menu_actions_and_policy {
         let menu = toolbox.menu(host)
         assert "<toolbox>" in menu and "fixture (2 tools): mcp_fixture_echo, mcp_fixture_touch" in menu, menu
         assert toolbox.menu(children.Host([])) == ""
-        assert toolbox.system_text(host, policy, ["toolbox"]) == menu
-        assert toolbox.system_text(host, policy, ["read_file"]) == ""
-        assert toolbox.system_text(host, {toolbox: "deny"}, ["toolbox"]) == ""
-        let search = toolbox.perform("c1", "{\"search\":\"echo\"}", host, policy, ["toolbox"], rules)?
+        assert toolbox.system_text(host, policy, ["toolbox"], pmode.Ask) == menu
+        assert toolbox.system_text(host, policy, ["read_file"], pmode.Ask) == ""
+        assert toolbox.system_text(host, {toolbox: "deny"}, ["toolbox"], pmode.Ask) == ""
+        let search = toolbox.perform("c1", "{\"search\":\"echo\"}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert search.success and "mcp_fixture_echo" in search.text and !("mcp_fixture_touch" in search.text), search.text
-        let limited = toolbox.perform("c2", "{\"search\":\"fixture\",\"limit\":1}", host, policy, ["toolbox"], rules)?
+        let limited = toolbox.perform("c2", "{\"search\":\"fixture\",\"limit\":1}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert limited.success and "mcp_fixture_echo" in limited.text and !("mcp_fixture_touch" in limited.text), limited.text
-        let open = toolbox.perform("c3", "{\"open\":\"fixture\"}", host, policy, ["toolbox"], rules)?
+        let open = toolbox.perform("c3", "{\"open\":\"fixture\"}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert open.success and "mcp_fixture_echo" in open.text and "mcp_fixture_touch" in open.text, open.text
-        let tool_open = toolbox.perform("c4", "{\"open\":\"mcp_fixture_echo\"}", host, policy, ["toolbox"], rules)?
+        let tool_open = toolbox.perform("c4", "{\"open\":\"mcp_fixture_echo\"}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert tool_open.success and "Echo text" in tool_open.text and "\"parameters\"" in tool_open.text, tool_open.text
-        let ran = toolbox.perform("c5", "{\"run\":\"mcp_fixture_echo\",\"arguments\":{\"text\":\"ok\"}}", host, policy, ["toolbox"], rules)?
+        let ran = toolbox.perform("c5", "{\"run\":\"mcp_fixture_echo\",\"arguments\":{\"text\":\"ok\"}}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert ran.success and ran.text == "ECHO:ok", ran.text
-        let denied = toolbox.perform("c6", "{\"run\":\"mcp_fixture_touch\",\"arguments\":{\"path\":\"x\"}}", host, policy, ["toolbox"], rules)?
+        let denied = toolbox.perform("c6", "{\"run\":\"mcp_fixture_touch\",\"arguments\":{\"path\":\"x\"}}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !denied.success and "tool_permission_denied" in denied.text and "mcp_fixture_touch" in denied.text, denied.text
-        let hidden = toolbox.perform("c7", "{\"run\":\"mcp_missing_tool\"}", host, policy, ["toolbox"], rules)?
+        let hidden = toolbox.perform("c7", "{\"run\":\"mcp_missing_tool\"}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !hidden.success and "No tool named mcp_missing_tool" in hidden.text, hidden.text
-        let missing = toolbox.perform("c8", "{}", host, policy, ["toolbox"], rules)?
+        let missing = toolbox.perform("c8", "{}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !missing.success and "needs one of open, run, or search" in missing.text, missing.text
-        let both = toolbox.perform("c9", "{\"open\":\"fixture\",\"run\":\"mcp_fixture_echo\"}", host, policy, ["toolbox"], rules)?
+        let both = toolbox.perform("c9", "{\"open\":\"fixture\",\"run\":\"mcp_fixture_echo\"}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !both.success and "takes exactly one" in both.text, both.text
-        let extra = toolbox.perform("c10", "{\"search\":\"echo\",\"bogus\":1}", host, policy, ["toolbox"], rules)?
+        let extra = toolbox.perform("c10", "{\"search\":\"echo\",\"bogus\":1}", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !extra.success and "accepts only" in extra.text, extra.text
-        let bad_json = toolbox.perform("c11", "{", host, policy, ["toolbox"], rules)?
+        let bad_json = toolbox.perform("c11", "{", host, policy, ["toolbox"], rules, pmode.Ask)?
         assert !bad_json.success and "valid JSON" in bad_json.text, bad_json.text
         "toolbox-ok"
       }

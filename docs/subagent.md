@@ -39,7 +39,7 @@ Result JSON (the tool result `content`):
 
 - The child sees the parent's system prompt (composed instructions and skill list) and the parent's provider route, URL and credential path.
 - The child's tools are the parent's minus `subagent` and `toolbox`: a child cannot start another child (one level of nesting) and cannot reach tools through the toolbox. MCP child servers are not started for a child.
-- The child's policy is the parent's policy with `subagent` and `toolbox` forced to `deny`; any remaining `ask` rule is denied inside the child (there is no interactive permission prompt in a child turn).
+- The child inherits the parent's permission mode and policy, with `subagent` and `toolbox` forced to `deny` and removed from its tool list. Under an `ask` or `auto` parent any remaining `ask` rule is denied inside the child (there is no interactive permission prompt in a child turn); under a `full-access` parent (the interactive TUI default) the child's leaf tools run allowed.
 - A denied `subagent` call never starts a child or contacts the provider.
 - PreToolUse/PostToolUse hooks and the provider deadline still apply to the child's requests. Cancelling the parent turn (ACP `session/cancel`, the control `signal` file) stops a running child through its own cancel file.
 

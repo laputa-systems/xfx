@@ -118,7 +118,7 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   assert saved.echo and !saved.raw
   (home / "report.xsh").write("let a = unix.tty_attrs(0)?\nprint f\"raw={a.raw} echo={a.echo}\"\n")
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --ask --provider omlx --model local-model --effort low 2>{home}/child.err"
   let report = f"env -i HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' '{runtime}' '{home}/report.xsh' > '{home}/tty.txt' 2>&1"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
@@ -131,7 +131,7 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
       if let Ok(chunk) = unix.read_fd(master, 65536) { text += chunk.utf8() ?? "" }
     }
   }
-  assert text.find("ready") != null, f"no ready frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  assert text.find("ask | ready") != null, f"no ask ready frame after 15s; text={text}; err={(home / "child.err").read_text() ?? "none"}"
   let _ = unix.write_fd(master, bytes.from_text("hello\r"))?
   text = read_until(master, text, "allow read note.txt? [y/n]", 100)?
   let _ = unix.write_fd(master, bytes.from_text("y"))?

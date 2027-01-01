@@ -1,6 +1,7 @@
 use bytes
 use json
 use net
+use permission.mode as pmode
 use permission.rules as permission
 use session.checkpoint
 use session.observe
@@ -53,7 +54,7 @@ proc config_for(port: Int, model: Str, system: Str, effort: Str) -> step.Config 
   let rules = permission.decode(policy.get("read") ?? "deny")
   step.Config(session: "11111111111111111111111111111111", workspace: "/workspace", provider: "omlx", route: "local",
     url: f"http://127.0.0.1:{port}/v1", model:, effort:, timeout_ms: 10000, steps: 4, interactive: true, system:,
-    tools: [], policy:, rules:, extra_tools: [])
+    tools: [], policy:, permission_mode: pmode.Ask, rules:, extra_tools: [])
 }
 
 proc expect_submit(action: step.Action) -> Result[step.Effect, Error] {

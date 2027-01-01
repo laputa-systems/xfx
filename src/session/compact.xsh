@@ -136,8 +136,8 @@ proc ask_for(cfg: identity.AcpConfig, session: Str, workspace: Str) -> identity.
     home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
     prompt: "", mode: .Interactive, resume: session, save: false, steps: 1,
     timeout: time.millis(cfg.deadline_ms), timeout_ms: cfg.deadline_ms,
-    rules:, policy:, workspace:, mcp_limit: 0, system: "", tools: [], auth_path: cfg.auth_path, subagent: null,
-    compaction: cfg.compaction,
+    rules:, policy:, permission_mode: cfg.permission_mode, workspace:, mcp_limit: 0, system: "", tools: [], auth_path: cfg.auth_path,
+    subagent: null, compaction: cfg.compaction,
   )
 }
 
@@ -145,8 +145,8 @@ proc auto_ask(cmd: identity.Ask, session: Str, workspace: Str) -> identity.Ask {
   identity.Ask(
     home: cmd.home, provider: cmd.provider, route: cmd.route, url: cmd.url, model: cmd.model, effort: cmd.effort,
     prompt: "", mode: .Interactive, resume: session, save: false, steps: 1,
-    timeout: cmd.timeout, timeout_ms: cmd.timeout_ms, rules: cmd.rules, policy: cmd.policy, workspace:,
-    mcp_limit: 0, system: "", tools: [], auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
+    timeout: cmd.timeout, timeout_ms: cmd.timeout_ms, rules: cmd.rules, policy: cmd.policy, permission_mode: cmd.permission_mode,
+    workspace:, mcp_limit: 0, system: "", tools: [], auth_path: cmd.auth_path, subagent: null, compaction: cmd.compaction,
   )
 }
 

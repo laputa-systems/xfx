@@ -4,6 +4,7 @@ use bytes
 use config.identity
 use json
 use net
+use permission.mode as pmode
 use permission.rules as permission
 use process
 use session.store
@@ -112,7 +113,7 @@ proc subagent_ask(home: Path, workspace: Str, port: Int, prompt: Str, policy: Ma
   Ok(identity.Ask(
     home: fx, provider: "omlx", route: identity.route_of_name("local")?, url: f"http://127.0.0.1:{port}/v1",
     model: "local-model", effort: identity.effort_of("low")?, prompt:, mode: .Json, resume: parent_id, save: true,
-    steps: 20, timeout: 60s, timeout_ms: 60000, rules:, policy:, workspace:, mcp_limit: 0, system: "",
+    steps: 20, timeout: 60s, timeout_ms: 60000, rules:, policy:, permission_mode: pmode.Ask, workspace:, mcp_limit: 0, system: "",
     tools: tools_list, auth_path: null, subagent: identity.Subagent(model: "child-model", effort: identity.effort_of("high")?, steps: 6, timeout_ms: 30000),
   ))
 }

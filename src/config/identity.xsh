@@ -1,6 +1,7 @@
 ##! Parse trusted profile settings and the explicit headless or ACP commands.
 
 use config.secrets as secrets
+use permission.mode as pmode
 use permission.rules as permission
 use session.store
 
@@ -13,6 +14,8 @@ export error InputError = Invalid(message: Str)
 
 ## Harness version reported by `--version`, `agentInfo.version` and observation records.
 export const VERSION = "0.0.21"
+## Every built-in tool name; full-access interactive turns offer all of them.
+export const TOOLS = ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
 
 ## Render the effort at the provider boundary.
 export pure effort_name(effort: Effort) -> Str {
@@ -63,6 +66,7 @@ export type Ask = {
   timeout_ms: Int,
   rules: permission.Scope,
   policy: Map[Any],
+  permission_mode: pmode.Mode,
   workspace: Str,
   mcp_limit: Int,
   system: Str,
@@ -86,6 +90,7 @@ export type AcpConfig = {
   steps: Int,
   deadline_ms: Int,
   permission: Map[Any],
+  permission_mode: pmode.Mode,
   log_file: Str?,
   mcp_limit: Int,
   tools: List[Str],
@@ -185,6 +190,11 @@ export proc tui_options_schema() -> Map[OptionSpec] {
   {
     "--resume": OptionSpec(operand: "ID", description: "resume a committed session in this workspace"),
     "--log-file": OptionSpec(operand: "PATH", description: "write bounded lifecycle diagnostics"),
+    "--ask": OptionSpec(operand: "", description: "ask mode: prompt for each tool action the settings permission map marks ask and deny the rest"),
+    "--auto": OptionSpec(operand: "", description: "auto mode: allow unset reads and workspace edits; prompt for other unset tool actions"),
+    "--full-access": OptionSpec(operand: "", description: "full-access mode (the default): allow every tool action without a prompt"),
+    "--yolo": OptionSpec(operand: "", description: "older name for --full-access"),
+    "--permission-mode": OptionSpec(operand: "MODE", description: "ask, auto or full-access"),
   }
 }
 
@@ -303,7 +313,6 @@ proc mcp_limit_of(raw: Map[Any]) -> Result[Int, Error] {
 }
 
 proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
-  let known = ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"]
   return Ok(["read_file"]) when "tools" not in raw
   let value = raw.get("tools") ?? null
   var items: List[Any] = []
@@ -312,7 +321,7 @@ proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
   for item in items {
     var name = ""
     if let Ok(tool_name) = item.require(Str) { name = tool_name } else { return Err(InputError.Invalid("invalid tools list")) }
-    return Err(InputError.Invalid("unknown tool in tools list")) unless name in known
+    return Err(InputError.Invalid("unknown tool in tools list")) unless name in TOOLS
     return Err(InputError.Invalid("duplicate tool in tools list")) if name in tools
     tools += [name]
   }
@@ -532,7 +541,29 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   let tools = tools_of(raw)?
   let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
   let compaction = compaction_of(raw, provider, model)?
-  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent, compaction:))
+  Ok(Ask(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, prompt: words[i], mode:, resume:, save:, steps:, timeout: seconds * 1s, timeout_ms: seconds * 1000, rules:, policy:, permission_mode: pmode.Ask, workspace: "", mcp_limit:, system: "", tools:, auth_path: target.auth_path, subagent: subagent, compaction:))
+}
+
+proc choose_mode(selected: pmode.Mode?, mode: pmode.Mode) -> Result[pmode.Mode, Error] {
+  return Err(InputError.Invalid("conflicting permission mode options")) when selected != null
+  Ok(mode)
+}
+
+# The permission mode a service command starts in: acp stays settings-driven ask;
+# tui starts in FX's full access unless an explicit flag picks another mode.
+proc service_permission_mode(command_name: Str, values: Map[Str]) -> Result[pmode.Mode, Error] {
+  return Ok(pmode.Ask) unless command_name == "tui"
+  var selected: pmode.Mode? = null
+  if "--ask" in values { selected = choose_mode(selected, pmode.Ask)? }
+  if "--auto" in values { selected = choose_mode(selected, pmode.Auto)? }
+  if "--full-access" in values { selected = choose_mode(selected, pmode.FullAccess)? }
+  if "--yolo" in values { selected = choose_mode(selected, pmode.FullAccess)? }
+  if "--permission-mode" in values {
+    guard let found = pmode.mode_of(values["--permission-mode"]) else { return Err(InputError.Invalid("unknown permission mode")) }
+    selected = choose_mode(selected, found)?
+  }
+  if let chosen = selected { return Ok(chosen) }
+  Ok(pmode.FullAccess)
 }
 
 proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Error] {
@@ -555,10 +586,15 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
     i += 1
     return Err(InputError.Invalid(f"unknown {command_name} option")) unless key in command or key in service
     return Err(InputError.Invalid(f"duplicate {command_name} option")) if key in values
+    if key in service and service[key].operand.is_empty() {
+      values[key] = ""
+      continue
+    }
     return Err(InputError.Invalid(f"expected a value for the {command_name} option")) unless i < words.len()
     values[key] = words[i]
     i += 1
   }
+  let permission_mode = service_permission_mode(command_name, values)?
   var resume = null
   if "--resume" in values {
     let wanted = values["--resume"]
@@ -612,7 +648,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   if log_file != null and log_file.byte_len() > 4096 { return Err(InputError.Invalid("invalid log path")) }
   let subagent = subagent_of(raw, model, effort, route, target.auth_path != null)?
   let compaction = compaction_of(raw, provider, model)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:))
+  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

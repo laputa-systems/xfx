@@ -4,6 +4,7 @@ use composition.mcp_call
 use composition.toolbox
 use config.identity
 use mcp.children
+use permission.mode as pmode
 use permission.rules as permission
 use provider.client
 use provider.wire
@@ -114,7 +115,9 @@ export proc run_tool(effect: step.Effect, host: children.Host, watch: shell.Canc
       }
     }
     let declared_rules = (payload.get("rules") ?? null).require(permission.Scope)? ?? permission.Scope(false, [])
-    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules, watch, bridge)?
+    var mode = pmode.Ask
+    if let Ok(found) = (payload.get("permission_mode") ?? null).require(pmode.Mode) { mode = found }
+    let outcome = toolbox.perform(call_id, arguments, host, policy, nested_tools, declared_rules, mode, watch, bridge)?
     return Ok(step.ToolOutcome(arguments: parsed, ...outcome))
   }
   if kind == "mcp" and decision == "allow" {
