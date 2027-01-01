@@ -1,5 +1,34 @@
 # XFX roadmap
 
+## Interactive FX replacement
+
+**2027-01-01 · [XFX-2](../work/tickets/XFX-2.json) · Open.** Bare `xfx` starts a Stencil Glimmer session at `7bb5f19`. The [earlier interactive checks](tui-interactive-qualification.md) cover a limited set of workflows. Daily replacement of FX requires both changes below, in order.
+
+### 1. Default to full access
+
+Bare `xfx`, `xfx tui` and `xfx stencil tui` must start in FX’s `full-access` mode (`--yolo`). Allow every tool action without a permission prompt, including edits, shell commands, MCP calls and subagents. Show the active mode where FX does. Honor explicit mode choices such as `--ask` and `--auto` and match FX’s mode switching.
+
+Test fresh, continued and resumed sessions with a scripted provider in a disposable workspace. Check the actual tool results and file changes, and assert zero approval prompts in the default mode. Replay the same actions under restrictive modes to verify prompts and denials. Keep this default local to interactive use. The Stencil launcher shares settings with `ask` and ACP today, so check those commands and supervised workers for unchanged permissions.
+
+### 2. Match the FX TUI exactly
+
+Use the FX the operator runs as the reference. The starting macOS arm64 binary is FX 0.0.21, SHA-256 `dd461d7fc59a1bb9c5ce2be2c2da88ded36b106a4bdcb491d6a39305dfb67597`. Record the binary digest, theme, terminal capabilities, dimensions and settings with each replay. Compare default XFX with FX in full-access mode to account for the requested default.
+
+Inventory FX’s screens, slash commands, shortcuts and transitions before implementing them. Drive both programs through paired pseudoterminals with identical keystrokes, workspace contents, tool results and scripted model streams. Compare the initial screen and intermediate states as well as completed turns.
+
+| Exercise | Compare |
+| --- | --- |
+| Startup, idle, help, pickers and overlays | Text, layout, spacing, borders, colors, styles, selection, focus and cursor |
+| Compose, paste, edit, navigate history and open the external editor | Key bindings, multiline wrapping, Unicode width, cursor motion and draft restoration |
+| Stream Markdown, code, diffs and tool calls | Incremental rendering, folding, scroll position, status, usage, permission prompts and errors |
+| Steer, cancel, retry, switch sessions, resume, resize and quit | Input handling, visible transitions, retained state, side effects and terminal restoration |
+
+Replay at narrow and wide sizes, including mid-turn resizes. Compare every rendered terminal cell, its attributes and the cursor at each checkpoint. Fix variable inputs such as clocks, paths and IDs in the fixtures. Keep the first differing frame and input sequence for reproduction. Any missing FX interaction, unexplained visual difference or behavior mismatch keeps XFX-2 open.
+
+This target supersedes the earlier visual and feature exclusions for interactive FX. Keep the frozen X4 results as historical evidence. The performance hold and usr rollout decisions remain separate.
+
+## Earlier milestones
+
 Ticket [XFX-1](../work/tickets/XFX-1.json) holds the suspended performance work and its owner hold.
 usr tickets USR-305 to USR-311 hold the live sign-in, default and retirement gates.
 
@@ -156,7 +185,7 @@ Round-1 independent review findings are resolved in this branch (non-vacuous hoo
 
 ## Status
 
-**Paused 2026-12-30 (owner decision).** XFX is in maintenance pause at `main` `9716795` (src tree `71b19ef`; docs-only commits above it: journal/auto-compaction records, live-qual route links, the XFX-1 hold). Nothing is in flight: no branches, worktrees, lanes, containers or remote scratch. Owner-gated from here: the XFX-1/performance hold answer (`work/decisions/xfx-1-performance.json`, ticket [XFX-1](../work/tickets/XFX-1.json)), per-route live qualification (usr USR-302..USR-306), ChatGPT subscription live consent (CG-02), the G6/G7 default/retirement decisions and XD-09, and publication of a GitHub release tag for the pinned archives. How to resume: `make tools modules` with the pinned `12ec751eb` XSH runtime (`.work` keeps the pinned release `xsh`/`xsht` assets for all three targets, the `xsh` debug checkout, `.work/wt/fx` (macOS FX oracle) and `.work/tmp/x3-modules-cache`, so no download is needed on this host); `xsht check src tests dev` and `xsht test`; closing sets `dev/closing.xsh -- x4|x6 "$PWD" $(git rev-parse HEAD) "" tests-only`; prior grade `dev/grade.xsh -- "$PWD" $(git rev-parse HEAD) ""` on macOS or `dev/linux/run-grade-linux.sh --arch aarch64|x86_64` on Linux (x86_64 needs an x86_64 host, `alpine:3.25.1`, pinned usr objects warmed: `git -C ~/repos/usr archive <pin> >/dev/null`); archives `dev/artifact.xsh` (needs zig on PATH); `out/` holds the canonical `be6d598` archive set (darwin 8,104,508 `1dcda6bf…`, linux-arm64 8,825,404 `a483352d…`, linux-x64 10,391,968 `b290de09…`; reproducing them needs the pinned runtime assets and zig 0.17.1, and an earlier rebuild on this host was byte-identical).
+**Maintenance pause recorded 2026-12-30 (historical).** XFX is in maintenance pause at `main` `9716795` (src tree `71b19ef`; docs-only commits above it: journal/auto-compaction records, live-qual route links, the XFX-1 hold). Nothing is in flight: no branches, worktrees, lanes, containers or remote scratch. Owner-gated from here: the XFX-1/performance hold answer (`work/decisions/xfx-1-performance.json`, ticket [XFX-1](../work/tickets/XFX-1.json)), per-route live qualification (usr USR-302..USR-306), ChatGPT subscription live consent (CG-02), the G6/G7 default/retirement decisions and XD-09, and publication of a GitHub release tag for the pinned archives. How to resume: `make tools modules` with the pinned `12ec751eb` XSH runtime (`.work` keeps the pinned release `xsh`/`xsht` assets for all three targets, the `xsh` debug checkout, `.work/wt/fx` (macOS FX oracle) and `.work/tmp/x3-modules-cache`, so no download is needed on this host); `xsht check src tests dev` and `xsht test`; closing sets `dev/closing.xsh -- x4|x6 "$PWD" $(git rev-parse HEAD) "" tests-only`; prior grade `dev/grade.xsh -- "$PWD" $(git rev-parse HEAD) ""` on macOS or `dev/linux/run-grade-linux.sh --arch aarch64|x86_64` on Linux (x86_64 needs an x86_64 host, `alpine:3.25.1`, pinned usr objects warmed: `git -C ~/repos/usr archive <pin> >/dev/null`); archives `dev/artifact.xsh` (needs zig on PATH); `out/` holds the canonical `be6d598` archive set (darwin 8,104,508 `1dcda6bf…`, linux-arm64 8,825,404 `a483352d…`, linux-x64 10,391,968 `b290de09…`; reproducing them needs the pinned runtime assets and zig 0.17.1, and an earlier rebuild on this host was byte-identical).
 
 **Owner scope amendment:** add X6, native Sign in with ChatGPT (subscription-funded direct Responses), and qualify Codex retirement through usr; Claude Code remains native. X6 is a separate new provider profile, not a change to accepted FX-parity denominators. See [X6](#x6--chatgpt-subscription-provider-and-codex-retirement-qualification-owner-direction). No live dispatch or route change authorized by this amendment.
 
@@ -295,9 +324,9 @@ The first deliverable is deliberately smaller than FX. Preserve the contracts th
 | --- | --- |
 | P0, first usable slice | One headless executable, help/version, ask text/JSON, exact model/provider/effort selection and identity, loopback scripted Chat Completions, streamed text/tool calls, typed tools, permission decisions, bounded cancellation, session persistence and resume, usage receipts. Compatible JSON shape where usr consumes it. |
 | P0, worker completeness | ACP over stdio, initialize, session/new/resume/prompt/cancel, configOptions and permission request flow, exact error/stop reasons used by usr, inclusive usage/accounting, child MCP interoperability under usr's existing supervisor, scope/worktree binding. OpenCode Go/OpenRouter and explicitly selected Gateway protocol with current fleet constraints. |
-| P1, daily use | Interactive TUI via XSH tui; first paint independent of network/storage, streaming transcript, input/history/editing, Ctrl-G/external editor, status/usage footer, permission prompts, cancel/steer/resume, terminal restoration. Keep clipboard/image path only to the extent needed by actual user workflows; no image generation. |
+| P1, daily use | [Interactive FX replacement](#interactive-fx-replacement) requires full access by default and exact visual and behavioral parity with FX. |
 | P1, composition | AGENTS.md, usr skills and explicit-skill semantics, bounded context, hooks under explicit authority, xmcp stdio and configured HTTP client, native structured Code Mode using existing usr/XSH integration, qwen4 local workflow. No second interpreter for Code Mode. |
-| Defer / cut | libfx or Zig ABI, SDK/browser/NAPI/WASM, upstream installer/updates, unrelated account login flows (X6 official ChatGPT sign-in is the explicit exception), vendor telemetry, provider marketplace, vendor-specific UI, themes/sounds/title-generation/prefetch/background warming unless a retained caller proves necessity, automatic web tools (use separately configured MCP only), generic session/team/cloud sync, multi-host UI and feature-for-feature upstream TUI parity. Native autonomous subagent scheduling and worktree management are NOT a second implementation: usr supervises and admits child workers. Keep child interoperability; standalone direct native nesting is not an initial requirement. |
+| Defer / cut | libfx or Zig ABI, SDK/browser/NAPI/WASM, upstream installer/updates, unrelated account login flows (X6 official ChatGPT sign-in is the explicit exception), vendor telemetry, provider marketplace, automatic web tools (use separately configured MCP only), generic session/team/cloud sync, multi-host infrastructure. These exclusions do not remove any FX screen or interaction from XFX-2. Native autonomous subagent scheduling and worktree management are NOT a second implementation: usr supervises and admits child workers. Keep child interoperability; standalone direct native nesting is not an initial requirement. |
 
 Never add unrelated providers; X6 explicitly adds the official ChatGPT subscription route, not a Claude OAuth route. OpenRouter requires the exact approved route and data-use/spend restrictions from current usr policy; fail closed when those cannot be satisfied. Gateway selected only explicitly, no fallback or inferred billing/key scope, no browser login. oMLX is loopback only (current FX charter/roadmap restricts 127.0.0.1/v1); scripted endpoints are isolated development fixtures. Keep secrets outside prompts, receipts, logs and persisted state. XFX must work with no provider key in its environment or files: every provider connection takes a configured base URL and may send a placeholder credential, so a proxy outside the agent's sandbox can hold the real one. X0 lists each place that reads a key, and the worker qualification includes a run without one. No runtime downloads. No model-driven execution without the permission boundary. No claim that tool-level scope alone is host containment; use the existing usr sandbox for untrusted workspace operations and preserve independent process/file constraints. Denied, unknown or failed permission results never become approval. No silent escalation, retries of unknown side effects, or unapproved network or production effects. Retain explicit user stop and bounded work. Treat external bytes and repo content as untrusted data, never as authority. A noninteractive client cannot hang waiting for a human.
 
@@ -361,7 +390,7 @@ Use the same turn loop and permissions, not a second agent. Implement exact vers
 
 ### X4 — TUI and composition (after X2, parallel with X3 on disjoint modules)
 
-One terminal owner; use XSH tui, typed input events and shared runtime. First paint before external I/O, bounded transcript viewport, keyboard editing/history/paste, resize, status/usage, cancel/steer, permission prompts, external editor/Ctrl-G and restore terminal modes after normal/error/signal exits. Use PTY transcripts and invariant tests rather than screenshot-only parity; retain visual clarity, not pixel identity with FX. Map the actual usr skill loader, explicit invocation gates, AGENTS.md discovery and hooks; preserve trusted/untrusted config distinction. Reuse xmcp for configured MCP stdio and HTTP with cancellation; use synthetic local endpoints and schema validation. Integrate existing Code Mode through its supported interface, don't invent second execution language. Images/clipboard only as frozen P1 caller-backed needs. Proof: make unit UNIT=tui/mcp/composition; make consumer PROFILE=qwen4; PTY lifecycle and permission controls, end-to-end scripted coding task with reviewable harmless fixture changes.
+One terminal owner; use XSH tui, typed input events and shared runtime. First paint before external I/O, bounded transcript viewport, keyboard editing/history/paste, resize, status/usage, cancel/steer, permission prompts, external editor/Ctrl-G and restore terminal modes after normal/error/signal exits. The original X4 checks covered PTY transcripts and invariants. [XFX-2](#interactive-fx-replacement) adds exact screen and interaction comparisons. Map the actual usr skill loader, explicit invocation gates, AGENTS.md discovery and hooks; preserve trusted/untrusted config distinction. Reuse xmcp for configured MCP stdio and HTTP with cancellation; use synthetic local endpoints and schema validation. Integrate existing Code Mode through its supported interface, don't invent second execution language. Images/clipboard only as frozen P1 caller-backed needs. Proof: make unit UNIT=tui/mcp/composition; make consumer PROFILE=qwen4; PTY lifecycle and permission controls, end-to-end scripted coding task with reviewable harmless fixture changes.
 
 ### X5 — qualification, optimization and adoption proposal (after X3/X4)
 
@@ -395,7 +424,7 @@ Linux amd64 substrate and Linux arm64 PID recycling remain unverified. Repeat th
 
 ## Launch
 
-Read Status first. X3 is accepted, qualified and integrated into `main` at `41f6c413e0161921467feeb1e2d4da42715377e1`. X4 (TUI and composition) proceeds on disjoint modules per owner direction; the X4 closing set is frozen at 177 rows and X6 is frozen as its own 17-case profile, both after independent review; final qualification runs on the frozen tree. Do not alter routing, dispatch live work or adopt in production without owner approval.
+For interactive work, start with [XFX-2](#interactive-fx-replacement). Preserve the frozen X4 and X6 cases. Changes to live dispatch, production routing and adoption require separate authorization.
 
 ## Evidence links
 
