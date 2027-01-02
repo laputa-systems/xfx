@@ -842,7 +842,7 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   `background` and `foreground` slots parse but are not painted. VS Code
   (`tokenColors`) theme files, the `light`/`dark` reserved values, `-light`-
   sibling files and mod theme folders are not implemented; a file whose type is
-  `light` reports `not a dark theme`.
+  `light` reports `not a dark theme`. Tracked as XFX-3 (P4).
 - **Fork**: fork pinning (`forked_from` origin, fork-of-fork chain, newest-first
   `/resume` order) and the subagent copy question are implemented (above);
   FX's instance opens (`opensForksInInstances`: a fork while the source's turn
