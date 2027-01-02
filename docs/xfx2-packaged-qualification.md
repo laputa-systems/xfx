@@ -198,7 +198,10 @@ and `integrations/xd/src/`; `xsht-config.ini` names `src`, `modules` and `xd`).
 | Install check | 111 files, `bin/xsh` matches lock, 14/14 modules, `xd/` 7/7 matches lock, adapter matches repo, `src/` 85 files matches repo | same | same |
 
 The archive digests are the canonical built-at-main bytes; publication of a release
-tag for them is owner-gated.
+tag for them is owner-gated. **Published 2027-01-02 (owner-approved):** tag
+`release-6d93c7b5fc0b45fa8202ef4ca8de32863681a1cf` at `6d93c7b` with these three
+archives and `SHA256SUMS` (prerelease); the re-downloaded assets verify against
+`SHA256SUMS` and the witness check passes 9/9 on the released darwin archive.
 
 Tested revision: branch `feat/xfx2-packaged-qual` at `5c00922` (on main
 `84ba89d`, source tree `a66ebd4`). Each target ran `dev/parity/qualify.ts`
