@@ -1,0 +1,871 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "T13-restored-tool-history",
+  "row": "T",
+  "title": "-c restores a session's tool groups, failed calls and markdown replies",
+  "tape_sha256": "f48c337614c8a1a75ef3f0333cb04abdff897720b9e1484226a2db735535a295",
+  "checkpoints": [
+    {
+      "name": "restored",
+      "frame": 9,
+      "cells": {
+        "cols": 100,
+        "rows": 40,
+        "cursor": {
+          "row": 28,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "» session resumed: update note.txt and check it",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 16,
+                "text": "session resumed:",
+                "fg": 255
+              },
+              {
+                "col": 18,
+                "width": 29,
+                "text": " update note.txt and check it",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ update note.txt and check it",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 28,
+                "text": "update note.txt and check it",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  I will edit note.txt and check it.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Edited a file, ran a command ✓",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 30,
+                "text": "Edited a file, ran a command ✓",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "├ Edited note.txt +4/-1 · 2 changes",
+            "runs": [
+              {
+                "col": 0,
+                "width": 9,
+                "text": "├ Edited ",
+                "fg": 245
+              },
+              {
+                "col": 9,
+                "width": 8,
+                "text": "note.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/note.txt"
+              },
+              {
+                "col": 17,
+                "width": 18,
+                "text": " +4/-1 · 2 changes",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "└ Ran wc, cat",
+            "runs": [
+              {
+                "col": 0,
+                "width": 6,
+                "text": "└ Ran ",
+                "fg": 245
+              },
+              {
+                "col": 6,
+                "width": 2,
+                "text": "wc",
+                "fg": 252
+              },
+              {
+                "col": 8,
+                "width": 2,
+                "text": ", ",
+                "fg": 245
+              },
+              {
+                "col": 10,
+                "width": 3,
+                "text": "cat",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  CODING_TURN_DONE",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 52,
+                "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ inspect note.txt then run a failing command",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 43,
+                "text": "inspect note.txt then run a failing command",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Read note.txt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Read ",
+                "fg": 245
+              },
+              {
+                "col": 7,
+                "width": 8,
+                "text": "note.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/note.txt"
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Reading done.",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Ran a command ✗",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Ran a command ✗",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "├ Exited 3 printf · out-lineerr-line",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "├ Exited 3 ",
+                "fg": 245
+              },
+              {
+                "col": 11,
+                "width": 6,
+                "text": "printf",
+                "fg": 252
+              },
+              {
+                "col": 17,
+                "width": 19,
+                "text": " · out-lineerr-line",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 57,
+                "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  SECOND TURN DONE",
+            "runs": [
+              {
+                "col": 9,
+                "width": 4,
+                "text": "TURN",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑11 ↓15)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 14,
+                "text": "  0s (↑11 ↓15)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in23 · ↓35 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 54,
+                "text": " · gpt-5 · ?/256k · CH? · auto80% · in23 · ↓35 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199"
+    }
+  ],
+  "final": {
+    "frame_count": 9,
+    "cells": {
+      "cols": 100,
+      "rows": 40,
+      "cursor": {
+        "row": 28,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "» session resumed: update note.txt and check it",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 16,
+              "text": "session resumed:",
+              "fg": 255
+            },
+            {
+              "col": 18,
+              "width": 29,
+              "text": " update note.txt and check it",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ update note.txt and check it",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 28,
+              "text": "update note.txt and check it",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  I will edit note.txt and check it.",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Edited a file, ran a command ✓",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 30,
+              "text": "Edited a file, ran a command ✓",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "├ Edited note.txt +4/-1 · 2 changes",
+          "runs": [
+            {
+              "col": 0,
+              "width": 9,
+              "text": "├ Edited ",
+              "fg": 245
+            },
+            {
+              "col": 9,
+              "width": 8,
+              "text": "note.txt",
+              "fg": 245,
+              "link": "file://<WORKSPACE>/note.txt"
+            },
+            {
+              "col": 17,
+              "width": 18,
+              "text": " +4/-1 · 2 changes",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "└ Ran wc, cat",
+          "runs": [
+            {
+              "col": 0,
+              "width": 6,
+              "text": "└ Ran ",
+              "fg": 245
+            },
+            {
+              "col": 6,
+              "width": 2,
+              "text": "wc",
+              "fg": 252
+            },
+            {
+              "col": 8,
+              "width": 2,
+              "text": ", ",
+              "fg": 245
+            },
+            {
+              "col": 10,
+              "width": 3,
+              "text": "cat",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  CODING_TURN_DONE",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 52,
+              "text": "  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ inspect note.txt then run a failing command",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 43,
+              "text": "inspect note.txt then run a failing command",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Read note.txt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 5,
+              "text": "Read ",
+              "fg": 245
+            },
+            {
+              "col": 7,
+              "width": 8,
+              "text": "note.txt",
+              "fg": 245,
+              "link": "file://<WORKSPACE>/note.txt"
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  Reading done.",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Ran a command ✗",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 15,
+              "text": "Ran a command ✗",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "├ Exited 3 printf · out-lineerr-line",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "├ Exited 3 ",
+              "fg": 245
+            },
+            {
+              "col": 11,
+              "width": 6,
+              "text": "printf",
+              "fg": 252
+            },
+            {
+              "col": 17,
+              "width": 19,
+              "text": " · out-lineerr-line",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 57,
+              "text": "└ Couldn't read missing.txt · Path not found: missing.txt",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  SECOND TURN DONE",
+          "runs": [
+            {
+              "col": 9,
+              "width": 4,
+              "text": "TURN",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑11 ↓15)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 14,
+              "text": "  0s (↑11 ↓15)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · CH? · auto80% · in23 · ↓35 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 54,
+              "text": " · gpt-5 · ?/256k · CH? · auto80% · in23 · ↓35 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {
+    "note.txt": {
+      "sha256": "d619277e67912dfccfe1910eb510d915f3c8a1ede049aa8e1515d9e23103e734",
+      "content": "hello\nfx world\nsecond line\n"
+    }
+  },
+  "sessions": [
+    {
+      "id": "iZb4O91zWavJ",
+      "records": 77,
+      "kinds": {
+        "session_created": 1,
+        "set": 13,
+        "input_accepted": 2,
+        "turn_started": 2,
+        "item": 54,
+        "input_delivered": 2,
+        "turn_committed": 2,
+        "closed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/t13-restored-tool-history-1-ANFJMM/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/t13-restored-tool-history-1-ANFJMM/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/t13-restored-tool-history-1-ANFJMM/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/t13-restored-tool-history-1-ANFJMM/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/t13-restored-tool-history-1-ANFJMM",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "iZb4O91zWavJ",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/T13-restored-tool-history/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "t13-restored-tool-history-1-ANFJMM",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "schema": "xfx2.fx-parity/v1",
   "description": "FX 0.0.21 reference capture for XFX-2: tapes recorded with FX_RECORD/FX_RECORD_INPUT, checkpoints replayed with `fx replay <tape> --cells`. See docs/xfx2-fx-capture.md.",
-  "captured_at": "2027-01-01T19:20:34.065Z",
+  "captured_at": "2027-01-02T09:09:26.613Z",
   "fx": {
     "path": "/opt/fx/fx",
     "sha256": "72332137fdf1999db84151af3ddbabefb4311344b048030e12a56565185b8bbb",
@@ -61,7 +61,7 @@
     },
     {
       "what": "elapsed durations",
-      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · `), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
+      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · ` as restored turns show it, or preceded by a file recap `N file(s) changed +A -D · [ran N command(s) · ]` which stays and keeps its width), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
     },
     {
       "what": "approval shell path",
@@ -70,6 +70,14 @@
     {
       "what": "resume picker age",
       "rule": "In a resume picker row the age token `now`/`5m`/`2h`/`1d` is normalized to `now`; the run width is recomputed."
+    },
+    {
+      "what": "full transcript clocks and dates",
+      "rule": "In line text and run text, a clock time HH:MM:SS becomes 00:00:00 and a full transcript prompt date line Mon D HH:MM:SS becomes Jan 1 00:00:00, the same wall-clock class as the /sessions stamp."
+    },
+    {
+      "what": "full transcript durations",
+      "rule": "In a full transcript Turn row (Turn · <clock> · <duration>) and model call row (<clock> · <model> · <duration> · in N · out M), the duration becomes 0s / 0.0 s so the elapsed turn and call times compare equal."
     },
     {
       "what": "styled run columns",
@@ -2730,6 +2738,1108 @@
         "frame_counts": [
           17,
           17
+        ]
+      }
+    },
+    {
+      "id": "G10-picker-applies-model",
+      "row": "G",
+      "title": "/model Enter picks the second catalog model, announces it and updates the statusline",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {
+        "FX_MODEL": "openai/gpt-5"
+      },
+      "setup": "see dev/parity/cases.ts",
+      "tape": "cases/G10-picker-applies-model/tape.fxtape",
+      "tape_sha256": "2b94d91be5d997a642265e8ef65579e831871da1ec4d2d12c03335f5dc262e2b",
+      "tape_bytes": 4661,
+      "frames": 19,
+      "checkpoints": [
+        {
+          "name": "picker",
+          "frame": 14,
+          "sha256": "b31379a06b75d0518fef97dadde2a65e7983c36bd72550f730392c53aa4f1335"
+        },
+        {
+          "name": "picker-second-model",
+          "frame": 16,
+          "sha256": "9469a7f5f3718015de74adb421d6bdd781b8b43666b5125a11f0499f1df80f3f"
+        },
+        {
+          "name": "picked",
+          "frame": 19,
+          "sha256": "413fe8e4a4be5f9a662f47c0f152bfae2457c26288f431cb51317d816e13ccaa"
+        }
+      ],
+      "expected": "cases/G10-picker-applies-model/expected.json",
+      "expected_sha256": "b87f67282beebadeb66d2f145aa43e9018c9b838385384037c81dc96fb766399",
+      "final_sha256": "413fe8e4a4be5f9a662f47c0f152bfae2457c26288f431cb51317d816e13ccaa",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          19,
+          19
+        ]
+      }
+    },
+    {
+      "id": "G11-settings-toggle-persists",
+      "row": "G",
+      "title": "/settings Right toggles the statusline rows, saves them and the statusline changes",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G11-settings-toggle-persists/tape.fxtape",
+      "tape_sha256": "146b6470d249cd79e5c5e3f73f310fd81848b30540b8351a5245f6c29c4f24ef",
+      "tape_bytes": 17244,
+      "frames": 41,
+      "checkpoints": [
+        {
+          "name": "turn",
+          "frame": 19,
+          "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+        },
+        {
+          "name": "session-on",
+          "frame": 29,
+          "sha256": "58881f760460c617783984cc231ec9b6f4235f4492f118cf03505426e9c3e17b"
+        },
+        {
+          "name": "closed-session-on",
+          "frame": 31,
+          "sha256": "d9cbfcbe741eb78b15df14172ffb1f3e034778de645aa579c82a2a1827c0eb4d"
+        },
+        {
+          "name": "context-off",
+          "frame": 39,
+          "sha256": "156609fb65a15823ba8413f267d74f6439fbf1ada6e0330c3df8edee52e04964"
+        },
+        {
+          "name": "closed-context-off",
+          "frame": 41,
+          "sha256": "e4f439dda64604848cce6e388697817870115662ffde8291dd68c324fa8faa06"
+        }
+      ],
+      "expected": "cases/G11-settings-toggle-persists/expected.json",
+      "expected_sha256": "5ee4df27addcb82e465696d8b8a998e0e03b5d6a7b368d6ec8c0222641b6bd87",
+      "final_sha256": "e4f439dda64604848cce6e388697817870115662ffde8291dd68c324fa8faa06",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 21,
+          "kinds": {
+            "session_created": 1,
+            "set": 7,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 9,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          41,
+          41
+        ]
+      }
+    },
+    {
+      "id": "G12-theme-from-file",
+      "row": "G",
+      "title": "/theme lists a profile theme file as yours, applies its colours and explains a broken file",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": "see dev/parity/cases.ts",
+      "tape": "cases/G12-theme-from-file/tape.fxtape",
+      "tape_sha256": "04af46167ab6f7ceee5deeb6cb8ea386715c2f7046cbf283bf309f437eb96518",
+      "tape_bytes": 8643,
+      "frames": 31,
+      "checkpoints": [
+        {
+          "name": "theme-list",
+          "frame": 14,
+          "sha256": "7874c9b7b7c6184624f9c7ec99a142eb326dc0b64802ae2f5c6d933a80f2741c"
+        },
+        {
+          "name": "theme-mine",
+          "frame": 25,
+          "sha256": "25239b8509a38940e9dfbe4796e0ec67710bbaa29fdd75161aa5b47dbaff95f8"
+        },
+        {
+          "name": "broken-file",
+          "frame": 31,
+          "sha256": "0d7aef8aab8f687b87cf3b5c11e36605330cb24b255ab3a185a88075298230c9"
+        }
+      ],
+      "expected": "cases/G12-theme-from-file/expected.json",
+      "expected_sha256": "b36cae939ca0ed8c7d3ec1712840d6e9b118ed3a73534c9e6f713e811c8bc68e",
+      "final_sha256": "0d7aef8aab8f687b87cf3b5c11e36605330cb24b255ab3a185a88075298230c9",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          31,
+          31
+        ]
+      }
+    },
+    {
+      "id": "T12-fork-enter",
+      "row": "T",
+      "title": "/fork Enter before the second prompt forks the session and shows the fork notice",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T12-fork-enter/tape.fxtape",
+      "tape_sha256": "81f8f1aade30d3d80ead32fe5e77f064dade1d6596606aec8e54aaae5aca363e",
+      "tape_bytes": 10893,
+      "frames": 53,
+      "checkpoints": [
+        {
+          "name": "two-turns",
+          "frame": 29,
+          "sha256": "b17064673b77c5a19f0c6a9951f476b2939f8163cce15cb803deab0c5522ed93"
+        },
+        {
+          "name": "fork-menu",
+          "frame": 35,
+          "sha256": "c9e2a69adbf1eb24e33cf9827638404723924f137cedc4a092fdb912b1fd6811"
+        },
+        {
+          "name": "fork-menu-before-second",
+          "frame": 37,
+          "sha256": "2d6e93c0fc60cff8883a014393bde30e243612965f6d57b8fb843703b09ec04e"
+        },
+        {
+          "name": "forked",
+          "frame": 42,
+          "sha256": "9cd0aa2b2c1c5d18aed63033f2610b8e7af56787152af9cc6bebb92ee4f2082d"
+        },
+        {
+          "name": "resume-lists-original",
+          "frame": 51,
+          "sha256": "01def931f00ec68b3c335da4c7b98c897b4efd37fb03552bcc2fa5606ba9146e"
+        },
+        {
+          "name": "closed",
+          "frame": 53,
+          "sha256": "b6491f7a3462de5885bbc934011518ea47808e8302692927d7f6e4c0d53ea57b"
+        }
+      ],
+      "expected": "cases/T12-fork-enter/expected.json",
+      "expected_sha256": "78be3c3d1b93c3ba7d90ac9b5e7c20636513f5ac28ae5de0e373e3b7c3b872cf",
+      "final_sha256": "b6491f7a3462de5885bbc934011518ea47808e8302692927d7f6e4c0d53ea57b",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 20,
+          "kinds": {
+            "session_created": 1,
+            "set": 6,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 9,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        },
+        {
+          "id": "<SESSION_ID>",
+          "records": 33,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 15,
+            "input_delivered": 2,
+            "turn_committed": 2,
+            "closed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          53,
+          53
+        ]
+      }
+    },
+    {
+      "id": "T16-fork-pinning",
+      "row": "T",
+      "title": "/fork pins a fork before an earlier prompt; /resume and /status show the fork, and a fork of the fork keeps one (fork) mark",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T16-fork-pinning/tape.fxtape",
+      "tape_sha256": "dc6a01572fe050cd9434d4adf4cdf252b1ce1916a6b0fe8479517ef5747cc67f",
+      "tape_bytes": 25058,
+      "frames": 94,
+      "checkpoints": [
+        {
+          "name": "three-turns",
+          "frame": 39,
+          "sha256": "daed1dab2cf25a493236c2637d6a60b627e9c3d9b73829060879155fdaa4f6a7"
+        },
+        {
+          "name": "fork-menu-before-second",
+          "frame": 49,
+          "sha256": "b18b23b7d4c06dda0b6d1f1d5c847c0396ce660441a0e57c37afdfaa8d56bdf0"
+        },
+        {
+          "name": "forked-before-second",
+          "frame": 54,
+          "sha256": "9cd0aa2b2c1c5d18aed63033f2610b8e7af56787152af9cc6bebb92ee4f2082d"
+        },
+        {
+          "name": "resume-lists-original",
+          "frame": 63,
+          "sha256": "82f770338dffe5b541979270cd874f4f92a9dc75b824bc7aeda294fe5fb31634"
+        },
+        {
+          "name": "fork-of-fork-menu",
+          "frame": 79,
+          "sha256": "c29cac21207150a86928293597ff326e36eca4fe4a457d3f4c213c2d55a29c9e"
+        },
+        {
+          "name": "fork-of-fork",
+          "frame": 84,
+          "sha256": "b6491f7a3462de5885bbc934011518ea47808e8302692927d7f6e4c0d53ea57b"
+        },
+        {
+          "name": "resume-lists-original-and-fork",
+          "frame": 92,
+          "sha256": "d59085ce7b4f54fdd02f79997a76231f72ce32880385b3f50d374c5a9f9a2656"
+        },
+        {
+          "name": "closed",
+          "frame": 94,
+          "sha256": "b6491f7a3462de5885bbc934011518ea47808e8302692927d7f6e4c0d53ea57b"
+        }
+      ],
+      "expected": "cases/T16-fork-pinning/expected.json",
+      "expected_sha256": "262cc4c3350c37a41eb4db6e01821e0583c09c983558d551f6a12b4220dbaf79",
+      "final_sha256": "b6491f7a3462de5885bbc934011518ea47808e8302692927d7f6e4c0d53ea57b",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 21,
+          "kinds": {
+            "session_created": 1,
+            "set": 7,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 9,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        },
+        {
+          "id": "<SESSION_ID>",
+          "records": 44,
+          "kinds": {
+            "session_created": 1,
+            "set": 9,
+            "input_accepted": 3,
+            "turn_started": 3,
+            "item": 21,
+            "input_delivered": 3,
+            "turn_committed": 3,
+            "closed": 1
+          }
+        },
+        {
+          "id": "<SESSION_ID>",
+          "records": 21,
+          "kinds": {
+            "session_created": 1,
+            "set": 6,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 9,
+            "input_delivered": 1,
+            "turn_committed": 1,
+            "closed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          94,
+          94
+        ]
+      }
+    },
+    {
+      "id": "T14-transcript-pageup-pagedown",
+      "row": "T",
+      "title": "PageUp/PageDown leave the inline transcript where it is and page the settings picker",
+      "cols": 80,
+      "rows": 24,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T14-transcript-pageup-pagedown/tape.fxtape",
+      "tape_sha256": "53734c53cd8b59a3b5c2935d306f5bf19366e7de6c1b0e831279b36ed4d4b333",
+      "tape_bytes": 12711,
+      "frames": 65,
+      "checkpoints": [
+        {
+          "name": "turns",
+          "frame": 49,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pageup",
+          "frame": 50,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pageup-again",
+          "frame": 51,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pagedown",
+          "frame": 52,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "settings-open",
+          "frame": 58,
+          "sha256": "8c83ce6eeaa33eefd0518c830a7482908062e27a049037c5d958647538b60ab2"
+        },
+        {
+          "name": "settings-page-down",
+          "frame": 60,
+          "sha256": "1218ac70588e90dc29aff031205c1d411d7289a9d7c1ed2761f474502447bf66"
+        },
+        {
+          "name": "settings-page-up",
+          "frame": 62,
+          "sha256": "8c83ce6eeaa33eefd0518c830a7482908062e27a049037c5d958647538b60ab2"
+        },
+        {
+          "name": "closed",
+          "frame": 65,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        }
+      ],
+      "expected": "cases/T14-transcript-pageup-pagedown/expected.json",
+      "expected_sha256": "af2d5ef06d3d810f58f7283adc80244854ae77bfc543f410ebacee355e8bd5f0",
+      "final_sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 54,
+          "kinds": {
+            "session_created": 1,
+            "set": 10,
+            "input_accepted": 4,
+            "turn_started": 4,
+            "item": 27,
+            "input_delivered": 4,
+            "turn_committed": 4
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          65,
+          64
+        ]
+      }
+    },
+    {
+      "id": "T15-full-transcript",
+      "row": "T",
+      "title": "Ctrl+O opens the full transcript pager, PageUp/PageDown scroll it and Esc closes",
+      "cols": 80,
+      "rows": 24,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T15-full-transcript/tape.fxtape",
+      "tape_sha256": "590601a76f6b7183be69dfef5e7484ba94f5acc7735a8ce968c3ffe3b7457efb",
+      "tape_bytes": 15474,
+      "frames": 86,
+      "checkpoints": [
+        {
+          "name": "turns",
+          "frame": 68,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        },
+        {
+          "name": "full-tail",
+          "frame": 71,
+          "sha256": "63dc107e7f594d1f769e95424b8b0ced9f5cd5026d07b17ab5ef969cd67b23eb"
+        },
+        {
+          "name": "full-pageup",
+          "frame": 73,
+          "sha256": "52623148a7ff161508fdae94837ddb85c513c87baf8368af3f21f74c6a4724ca"
+        },
+        {
+          "name": "full-up",
+          "frame": 75,
+          "sha256": "0f4d42c750798ee5eccc0cd389cd188afe25a222225d3bdde66289263fd7a06a"
+        },
+        {
+          "name": "full-pagedown",
+          "frame": 77,
+          "sha256": "a4c357ae12cf212c2f54d4741dc4cd90960e6d9112a1be4cece66a1e7e05fcb0"
+        },
+        {
+          "name": "closed",
+          "frame": 80,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        },
+        {
+          "name": "full-reopened",
+          "frame": 83,
+          "sha256": "63dc107e7f594d1f769e95424b8b0ced9f5cd5026d07b17ab5ef969cd67b23eb"
+        },
+        {
+          "name": "closed-ctrl-o",
+          "frame": 86,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        }
+      ],
+      "expected": "cases/T15-full-transcript/expected.json",
+      "expected_sha256": "5773ef256f99dc64032814b96fc28e12d7d2e9bdd45d7dfdb38be605fc34611f",
+      "final_sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 76,
+          "kinds": {
+            "session_created": 1,
+            "set": 12,
+            "input_accepted": 6,
+            "turn_started": 6,
+            "item": 39,
+            "input_delivered": 6,
+            "turn_committed": 6
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          86,
+          87
+        ]
+      }
+    },
+    {
+      "id": "G17-settings-prompt-history-off",
+      "row": "G",
+      "title": "/settings Prompt history off stops recording accepted prompts, so Up recalls the earlier command",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G17-settings-prompt-history-off/tape.fxtape",
+      "tape_sha256": "a888bdd67a601a3d16c880dfa7ebabff745ca5082f866943cd1deb5aa3075e13",
+      "tape_bytes": 23931,
+      "frames": 118,
+      "checkpoints": [
+        {
+          "name": "turn",
+          "frame": 20,
+          "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+        },
+        {
+          "name": "prompt-history-off",
+          "frame": 54,
+          "sha256": "13fffb1d6522b7634913ea88dc66821269bf106ac9585cb611afb9009f8e2aaf"
+        },
+        {
+          "name": "closed",
+          "frame": 56,
+          "sha256": "ec7b338c57c597baa7945734bb4a8f1bd02b4df08f681259813db9d1815db210"
+        },
+        {
+          "name": "hidden-turn",
+          "frame": 66,
+          "sha256": "758d97cb8d9f668c6a05e7446113f9918d788be224335a964aead3f79ccc73fd"
+        },
+        {
+          "name": "up-recalls-settings",
+          "frame": 68,
+          "sha256": "1612b47bfc64e180223c33eec273084b9a61ee14e3e86aab76e9956092df6abe"
+        },
+        {
+          "name": "prompt-history-on",
+          "frame": 104,
+          "sha256": "f4744a473fdb5a75692a2e42e1894fc80dff3e7b0058c45f59e32960def56905"
+        },
+        {
+          "name": "up-recalls-shown",
+          "frame": 118,
+          "sha256": "a2f85e536519a5527ab70222e946e4c57f40d88e642e0e3ae9d3c7b97ede247f"
+        }
+      ],
+      "expected": "cases/G17-settings-prompt-history-off/expected.json",
+      "expected_sha256": "cfa2df63de15930da823e1b2735d50fc600b580f5ab76d329c56184089386063",
+      "final_sha256": "a2f85e536519a5527ab70222e946e4c57f40d88e642e0e3ae9d3c7b97ede247f",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 43,
+          "kinds": {
+            "session_created": 1,
+            "set": 9,
+            "input_accepted": 3,
+            "turn_started": 3,
+            "item": 21,
+            "input_delivered": 3,
+            "turn_committed": 3
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          118,
+          117
+        ]
+      }
+    },
+    {
+      "id": "G18-settings-message-background",
+      "row": "G",
+      "title": "/settings Message background on fills the sent prompt rows with the message fill",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G18-settings-message-background/tape.fxtape",
+      "tape_sha256": "52424636fb9d93032cf93e8f7677e2958ba097fcaa0ad407235fd5ca65dab36e",
+      "tape_bytes": 11770,
+      "frames": 50,
+      "checkpoints": [
+        {
+          "name": "turn",
+          "frame": 19,
+          "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+        },
+        {
+          "name": "message-row-selected",
+          "frame": 35,
+          "sha256": "2f1e5fa7b8087015ed3f4d2dfde527f371d8eecfb79d488a68ca3b0430b9c771"
+        },
+        {
+          "name": "message-background-on",
+          "frame": 38,
+          "sha256": "d41e3a5ca54cb443a477869f877b94cc6bcb12639f3c7fb7869cdee1a9d3c901"
+        },
+        {
+          "name": "closed",
+          "frame": 40,
+          "sha256": "290f4bf453953c13cc120ec6e2f4ada9ec10f3a24b6a483ffafce8097261841d"
+        },
+        {
+          "name": "second-turn-filled",
+          "frame": 50,
+          "sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269"
+        }
+      ],
+      "expected": "cases/G18-settings-message-background/expected.json",
+      "expected_sha256": "f2cd93919da25fea7e8cf317e8b6285e796b130e56ba666180edacb88e076ecb",
+      "final_sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 32,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 15,
+            "input_delivered": 2,
+            "turn_committed": 2
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          50,
+          50
+        ]
+      }
+    },
+    {
+      "id": "G19-settings-sound-level",
+      "row": "G",
+      "title": "/settings Sound level cycles off, on and max, saves the sound switches and notes the level",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G19-settings-sound-level/tape.fxtape",
+      "tape_sha256": "835b7e1f8d9085e922be06fe476f3ca3edd715b61cce562b579525c4782eeb8c",
+      "tape_bytes": 7271,
+      "frames": 46,
+      "checkpoints": [
+        {
+          "name": "sound-row-selected",
+          "frame": 38,
+          "sha256": "8f7fae78c8a5f9e925b3ca4187732f75e47d53ce0d4613229dc69c87e0be7ab0"
+        },
+        {
+          "name": "sound-on",
+          "frame": 40,
+          "sha256": "c8cf062e56710ca536c107f2d91b260e3d9b7572b603fc7319f80acf11130775"
+        },
+        {
+          "name": "sound-max",
+          "frame": 42,
+          "sha256": "09f2a9cc623b537f0f7fe1bc48338fbac53045539555582d88bfdc9e1cd37524"
+        },
+        {
+          "name": "sound-off",
+          "frame": 44,
+          "sha256": "1862c9f7df0084a99517e4d4a06455266a71eb46e46104735407ffa862358445"
+        },
+        {
+          "name": "closed",
+          "frame": 46,
+          "sha256": "678f38021d892500cda42aafae4fb46ab61212044a5af84c6da8533cdc7b74c4"
+        }
+      ],
+      "expected": "cases/G19-settings-sound-level/expected.json",
+      "expected_sha256": "974cf3af8de647518e809b199d93f1de61c5550ce4305ca018ced8460061eaee",
+      "final_sha256": "678f38021d892500cda42aafae4fb46ab61212044a5af84c6da8533cdc7b74c4",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          46,
+          46
+        ]
+      }
+    },
+    {
+      "id": "G20-settings-rex-session-names",
+      "row": "G",
+      "title": "/settings Rex session names toggles off and saves rex_session_rename with its notice",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G20-settings-rex-session-names/tape.fxtape",
+      "tape_sha256": "3f92b55ee867d3fdcd236d8c2d401ea3c1a6aafb50533472d70ef91c439fef98",
+      "tape_bytes": 9220,
+      "frames": 46,
+      "checkpoints": [
+        {
+          "name": "rex-row-selected",
+          "frame": 42,
+          "sha256": "2d8dbf3e34c1c731f4372cedcde4d7f7e6533adf4c2f9fba29d00ba52b46f81a"
+        },
+        {
+          "name": "rex-off",
+          "frame": 44,
+          "sha256": "655cf56af5454bca4c87caab9b96ee874757caacd54e6b3c6e941e2ca85bd721"
+        },
+        {
+          "name": "closed",
+          "frame": 46,
+          "sha256": "b13a61f238a652702d0fff10ce3ddc1713adf01a4a5a549fb13cbeaf1260afc1"
+        }
+      ],
+      "expected": "cases/G20-settings-rex-session-names/expected.json",
+      "expected_sha256": "1a901d26e12f1bc7ab5fe0d7c9018d7bf127bb19f431f3111f2f71445c1bd7aa",
+      "final_sha256": "b13a61f238a652702d0fff10ce3ddc1713adf01a4a5a549fb13cbeaf1260afc1",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          46,
+          46
+        ]
+      }
+    },
+    {
+      "id": "T13-restored-tool-history",
+      "row": "T",
+      "title": "-c restores a session's tool groups, failed calls and markdown replies",
+      "cols": 100,
+      "rows": 40,
+      "args": [
+        "-c"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": "see dev/parity/cases.ts",
+      "tape": "cases/T13-restored-tool-history/tape.fxtape",
+      "tape_sha256": "fbff0da8943e8842b8d33d56f5f9bad9306cf84de1d4133144bdbc29ae3059e1",
+      "tape_bytes": 2503,
+      "frames": 9,
+      "checkpoints": [
+        {
+          "name": "restored",
+          "frame": 9,
+          "sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199"
+        }
+      ],
+      "expected": "cases/T13-restored-tool-history/expected.json",
+      "expected_sha256": "b970b830e74add51032fad939c96c6fbb7c5da88d7c2215b9a29f7406faf36e5",
+      "final_sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {
+        "note.txt": "d619277e67912dfccfe1910eb510d915f3c8a1ede049aa8e1515d9e23103e734"
+      },
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 77,
+          "kinds": {
+            "session_created": 1,
+            "set": 13,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 54,
+            "input_delivered": 2,
+            "turn_committed": 2,
+            "closed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          9,
+          9
+        ]
+      }
+    },
+    {
+      "id": "S10-question-freeform",
+      "row": "S",
+      "title": "ask_user_question Other selects the freeform answer slot and typed text is the answer",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--full-access"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S10-question-freeform/tape.fxtape",
+      "tape_sha256": "a58c28efa5b400be036913a8f616c912fb60fb869dd001489fa45f1f88f55ca8",
+      "tape_bytes": 4656,
+      "frames": 28,
+      "checkpoints": [
+        {
+          "name": "question",
+          "frame": 18,
+          "sha256": "1014946dda520d6748e1dc5b9cd35856cb1f2a856e589f5a350298d185eea06a"
+        },
+        {
+          "name": "other",
+          "frame": 20,
+          "sha256": "177db684289c62022c909ee8207f9a2d0ca5a65d044abaf4b078a2147559cdb9"
+        },
+        {
+          "name": "typed",
+          "frame": 22,
+          "sha256": "6ddc58f98444b187fc9884e5ea072d6cd4b0381fe58a1240ad4215db447e525b"
+        },
+        {
+          "name": "final",
+          "frame": 28,
+          "sha256": "9d6e668920feb1ffee3f1c07af61e56685c9f8fa7d0acbd0a05d50257f8aea69"
+        }
+      ],
+      "expected": "cases/S10-question-freeform/expected.json",
+      "expected_sha256": "6ee2d631da0f507f9537b637afecba3db197af223aa0fbaef5178f58037c2f2a",
+      "final_sha256": "9d6e668920feb1ffee3f1c07af61e56685c9f8fa7d0acbd0a05d50257f8aea69",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 28,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 15,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          28,
+          28
+        ]
+      }
+    },
+    {
+      "id": "S11-question-batch",
+      "row": "S",
+      "title": "a two-question ask_user_question batch answers each in turn and returns both answers",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--full-access"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S11-question-batch/tape.fxtape",
+      "tape_sha256": "57d350de19cd8ca916b5190199cd6cd6ae66298e0ea4e9c4167d2046d94ef617",
+      "tape_bytes": 5177,
+      "frames": 31,
+      "checkpoints": [
+        {
+          "name": "first",
+          "frame": 18,
+          "sha256": "8f2bba45b766a67e6b66acb1536da84957cc91c1291653336b604a19953f9c97"
+        },
+        {
+          "name": "second",
+          "frame": 21,
+          "sha256": "43fb34e98efde610a37f8ed8791cfc5ee89e17741e1897ac748a6585e54bc44f"
+        },
+        {
+          "name": "second-typed",
+          "frame": 25,
+          "sha256": "71db842759d9f714f17ebd633ea7113fcf9dc30e8a35fed8363c3c83a01cb476"
+        },
+        {
+          "name": "final",
+          "frame": 31,
+          "sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3"
+        }
+      ],
+      "expected": "cases/S11-question-batch/expected.json",
+      "expected_sha256": "5456d2e32b15cafb6a21d534e2afc2056ba9d16a7319e47acf45d931bb0a0619",
+      "final_sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 28,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 15,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          31,
+          31
+        ]
+      }
+    },
+    {
+      "id": "S12-approval-file-review",
+      "row": "S",
+      "title": "in ask mode write_file and edit_file open the full-screen file review: file preview, diff preview, choice 1 applies each",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--ask"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S12-approval-file-review/tape.fxtape",
+      "tape_sha256": "d370ea327c61d82d6a43a09f2b5eb28802cc7bbd248bb82246ba2fd1c25c7c06",
+      "tape_bytes": 8566,
+      "frames": 34,
+      "checkpoints": [
+        {
+          "name": "write-review",
+          "frame": 20,
+          "sha256": "50536a0cf7c084657511fc50e8718ed2e4be4eafe627c51ef0ef60b18194c7dd"
+        },
+        {
+          "name": "edit-review",
+          "frame": 27,
+          "sha256": "b0158ee49d044fc32c4df6ee34a147ac104b743a7c1e4ae4ed675f32225b2f28"
+        },
+        {
+          "name": "final",
+          "frame": 34,
+          "sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0"
+        }
+      ],
+      "expected": "cases/S12-approval-file-review/expected.json",
+      "expected_sha256": "c2ae8b076b8db0f9c8d98ab59bf30dc4e9fd94944bbbadc94e7d2b6343236a81",
+      "final_sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {
+        "existing.txt": "b0d5fcac7492427d0767380786c6d7843c342299a8a447ac2ccc8deaa78ca153",
+        "new.txt": "4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92"
+      },
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 37,
+          "kinds": {
+            "session_created": 1,
+            "set": 9,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 23,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          34,
+          34
         ]
       }
     }

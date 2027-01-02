@@ -1,0 +1,914 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "G12-theme-from-file",
+  "row": "G",
+  "title": "/theme lists a profile theme file as yours, applies its colours and explains a broken file",
+  "tape_sha256": "04af46167ab6f7ceee5deeb6cb8ea386715c2f7046cbf283bf309f437eb96518",
+  "checkpoints": [
+    {
+      "name": "theme-list",
+      "frame": 14,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 9,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ /theme",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "         off        the terminal's own colors",
+            "runs": [
+              {
+                "col": 9,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 20,
+                "width": 25,
+                "text": "the terminal's own colors",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "         fx         fx's own colors, the default · current",
+            "runs": [
+              {
+                "col": 9,
+                "width": 2,
+                "text": "fx",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 38,
+                "text": "fx's own colors, the default · current",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "         geist      grays and teal, only colors from the Geist palette",
+            "runs": [
+              {
+                "col": 9,
+                "width": 5,
+                "text": "geist",
+                "fg": 245
+              },
+              {
+                "col": 20,
+                "width": 50,
+                "text": "grays and teal, only colors from the Geist palette",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "         breadbin   light blue and lavender, like an 8-bit home computer",
+            "runs": [
+              {
+                "col": 9,
+                "width": 8,
+                "text": "breadbin",
+                "fg": 245
+              },
+              {
+                "col": 20,
+                "width": 52,
+                "text": "light blue and lavender, like an 8-bit home computer",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "         dotmatrix  olive greens, like a handheld game screen",
+            "runs": [
+              {
+                "col": 9,
+                "width": 9,
+                "text": "dotmatrix",
+                "fg": 245
+              },
+              {
+                "col": 20,
+                "width": 41,
+                "text": "olive greens, like a handheld game screen",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "         ↓ 3 more",
+            "runs": [
+              {
+                "col": 9,
+                "width": 8,
+                "text": "↓ 3 more",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "7874c9b7b7c6184624f9c7ec99a142eb326dc0b64802ae2f5c6d933a80f2741c"
+    },
+    {
+      "name": "theme-mine",
+      "frame": 25,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": "#ff00ff"
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%                                                          theme: mine",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": "#00ff00"
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 89,
+                "width": 11,
+                "text": "theme: mine",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "25239b8509a38940e9dfbe4796e0ec67710bbaa29fdd75161aa5b47dbaff95f8"
+    },
+    {
+      "name": "broken-file",
+      "frame": 31,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 5,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "✗ $FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine · fix the file, or pick another",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "✗ ",
+                "fg": 252,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 95,
+                "text": "$FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine · fix the file, or pick another",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "  with /theme",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "with /theme",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": "#ff00ff"
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ?/256k · auto80%                                                          theme: mine",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": "#00ff00"
+              },
+              {
+                "col": 4,
+                "width": 27,
+                "text": " · gpt-5 · ?/256k · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 89,
+                "width": 11,
+                "text": "theme: mine",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "0d7aef8aab8f687b87cf3b5c11e36605330cb24b255ab3a185a88075298230c9"
+    }
+  ],
+  "final": {
+    "frame_count": 31,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 5,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "✗ $FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine · fix the file, or pick another",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "✗ ",
+              "fg": 252,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 95,
+              "text": "$FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine · fix the file, or pick another",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "  with /theme",
+          "runs": [
+            {
+              "col": 2,
+              "width": 11,
+              "text": "with /theme",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": "#ff00ff"
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ?/256k · auto80%                                                          theme: mine",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": "#00ff00"
+            },
+            {
+              "col": 4,
+              "width": 27,
+              "text": " · gpt-5 · ?/256k · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 89,
+              "width": 11,
+              "text": "theme: mine",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "0d7aef8aab8f687b87cf3b5c11e36605330cb24b255ab3a185a88075298230c9"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [],
+  "substitutions": [
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/g12-theme-from-file-1-r0tWYk/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/g12-theme-from-file-1-r0tWYk/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/g12-theme-from-file-1-r0tWYk/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/g12-theme-from-file-1-r0tWYk/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/g12-theme-from-file-1-r0tWYk",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/G12-theme-from-file/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "g12-theme-from-file-1-r0tWYk",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

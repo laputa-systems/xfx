@@ -1,0 +1,1195 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S11-question-batch",
+  "row": "S",
+  "title": "a two-question ask_user_question batch answers each in turn and returns both answers",
+  "tape_sha256": "c958a3a79505e88777842fde3c8a1a0d15fca845ba13e269545b857d65175bd5",
+  "checkpoints": [
+    {
+      "name": "first",
+      "frame": 18,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 12,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ ask me twice",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "ask me twice",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  First pick?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 13,
+                "text": "  First pick?",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "    1) Alpha",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    1) Alpha",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    2) Beta",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "    2) Beta",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    3) Other",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    3) Other",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "1–3 choose now    ↑↓ options    tab questions    enter answer    esc cancel          Question 1 of 2",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "1–3 choose now    ↑↓ options    tab questions    enter answer    esc cancel          Question 1 of 2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "8f2bba45b766a67e6b66acb1536da84957cc91c1291653336b604a19953f9c97"
+    },
+    {
+      "name": "second",
+      "frame": 21,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 12,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ ask me twice",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "ask me twice",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  Second pick?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 14,
+                "text": "  Second pick?",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "    1) Gamma",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    1) Gamma",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    2) Delta",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    2) Delta",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    3) Other",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    3) Other",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "1–3 choose now    ↑↓ options    tab questions    enter answer    esc cancel          Question 2 of 2",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "1–3 choose now    ↑↓ options    tab questions    enter answer    esc cancel          Question 2 of 2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "43fb34e98efde610a37f8ed8791cfc5ee89e17741e1897ac748a6585e54bc44f"
+    },
+    {
+      "name": "second-typed",
+      "frame": 25,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 12,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ ask me twice",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "ask me twice",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  Second pick?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 14,
+                "text": "  Second pick?",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "    1) Gamma",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    1) Gamma",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    2) Delta",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "    2) Delta",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    3) typed second",
+            "runs": [
+              {
+                "col": 0,
+                "width": 19,
+                "text": "    3) typed second",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 19,
+                "width": 1,
+                "text": " ",
+                "inverse": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ cursor · shift+↑↓ options · tab questions · enter answer · esc cancel             Question 2 of 2",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "↑↓ cursor · shift+↑↓ options · tab questions · enter answer · esc cancel             Question 2 of 2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "71db842759d9f714f17ebd633ea7113fcf9dc30e8a35fed8363c3c83a01cb476"
+    },
+    {
+      "name": "final",
+      "frame": 31,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 13,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ ask me twice",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "ask me twice",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  1) First pick?",
+            "runs": []
+          },
+          {
+            "text": "     Alpha",
+            "runs": [
+              {
+                "col": 0,
+                "width": 10,
+                "text": "     Alpha",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  2) Second pick?",
+            "runs": []
+          },
+          {
+            "text": "     typed second",
+            "runs": [
+              {
+                "col": 0,
+                "width": 17,
+                "text": "     typed second",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  QUESTION_BATCH_DONE",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓10)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 13,
+                "text": "  0s (↑4 ↓10)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "full access",
+                "fg": 252
+              },
+              {
+                "col": 11,
+                "width": 37,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 50,
+                "width": 50,
+                "text": "Full access enabled: fx permission checks disabled",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3"
+    }
+  ],
+  "final": {
+    "frame_count": 31,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 13,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ ask me twice",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 12,
+              "text": "ask me twice",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  1) First pick?",
+          "runs": []
+        },
+        {
+          "text": "     Alpha",
+          "runs": [
+            {
+              "col": 0,
+              "width": 10,
+              "text": "     Alpha",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "  2) Second pick?",
+          "runs": []
+        },
+        {
+          "text": "     typed second",
+          "runs": [
+            {
+              "col": 0,
+              "width": 17,
+              "text": "     typed second",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  QUESTION_BATCH_DONE",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓10)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 13,
+              "text": "  0s (↑4 ↓10)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "full access · gpt-5 · 0k/256k 0% · CH? · auto80%  Full access enabled: fx permission checks disabled",
+          "runs": [
+            {
+              "col": 0,
+              "width": 11,
+              "text": "full access",
+              "fg": 252
+            },
+            {
+              "col": 11,
+              "width": 37,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80%",
+              "fg": 245
+            },
+            {
+              "col": 50,
+              "width": 50,
+              "text": "Full access enabled: fx permission checks disabled",
+              "fg": 252
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "YpP3spkXQvfa",
+      "records": 28,
+      "kinds": {
+        "session_created": 1,
+        "set": 8,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 15,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/s11-question-batch-1-hKckMH/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/s11-question-batch-1-hKckMH/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/s11-question-batch-1-hKckMH/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/s11-question-batch-1-hKckMH/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/s11-question-batch-1-hKckMH",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "YpP3spkXQvfa",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/S11-question-batch/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s11-question-batch-1-hKckMH",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

@@ -1,0 +1,1234 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "S12-approval-file-review",
+  "row": "S",
+  "title": "in ask mode write_file and edit_file open the full-screen file review: file preview, diff preview, choice 1 applies each",
+  "tape_sha256": "d370ea327c61d82d6a43a09f2b5eb28802cc7bbd248bb82246ba2fd1c25c7c06",
+  "checkpoints": [
+    {
+      "name": "write-review",
+      "frame": 20,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 29,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": true,
+          "autowrap": true,
+          "bracketed_paste": true,
+          "mouse_tracking": true,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ make the files",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "make the files",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "      1 + hello",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "1",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": "+",
+                "fg": 252
+              },
+              {
+                "col": 10,
+                "width": 5,
+                "text": "hello",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "      2 + world",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "2",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": "+",
+                "fg": 252
+              },
+              {
+                "col": 10,
+                "width": 5,
+                "text": "world",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  Permission needed · Review change                                                 Write · +2  -0",
+            "runs": [
+              {
+                "col": 2,
+                "width": 33,
+                "text": "Permission needed · Review change",
+                "bold": true
+              },
+              {
+                "col": 84,
+                "width": 5,
+                "text": "Write",
+                "fg": 245
+              },
+              {
+                "col": 92,
+                "width": 2,
+                "text": "+2",
+                "fg": 252
+              },
+              {
+                "col": 96,
+                "width": 2,
+                "text": "-0",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  new.txt  ·  Apply this change?",
+            "runs": [
+              {
+                "col": 2,
+                "width": 7,
+                "text": "new.txt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ❯ 1  Apply once",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "❯ 1  Apply once",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    2  Apply + allow workspace file access for this session",
+            "runs": [
+              {
+                "col": 4,
+                "width": 1,
+                "text": "2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    3  Don't apply",
+            "runs": [
+              {
+                "col": 4,
+                "width": 1,
+                "text": "3",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+            "runs": [
+              {
+                "col": 2,
+                "width": 72,
+                "text": "1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "50536a0cf7c084657511fc50e8718ed2e4be4eafe627c51ef0ef60b18194c7dd"
+    },
+    {
+      "name": "edit-review",
+      "frame": 27,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 29,
+          "col": 0,
+          "visible": false
+        },
+        "modes": {
+          "alternate_screen": true,
+          "autowrap": true,
+          "bracketed_paste": true,
+          "mouse_tracking": true,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ make the files",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "make the files",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Wrote new.txt +2",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 6,
+                "text": "Wrote ",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 7,
+                "text": "new.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/new.txt"
+              },
+              {
+                "col": 15,
+                "width": 3,
+                "text": " +2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "      1   alpha",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "1",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": " ",
+                "fg": 245
+              },
+              {
+                "col": 10,
+                "width": 5,
+                "text": "alpha",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "      2 - beta",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "2",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": "-",
+                "fg": 252
+              },
+              {
+                "col": 10,
+                "width": 4,
+                "text": "beta",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "      2 + BETA",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "2",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": "+",
+                "fg": 252
+              },
+              {
+                "col": 10,
+                "width": 4,
+                "text": "BETA",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "      3 + gamma",
+            "runs": [
+              {
+                "col": 6,
+                "width": 1,
+                "text": "3",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 1,
+                "text": "+",
+                "fg": 252
+              },
+              {
+                "col": 10,
+                "width": 5,
+                "text": "gamma",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  Permission needed · Review change                                                  Edit · +2  -1",
+            "runs": [
+              {
+                "col": 2,
+                "width": 33,
+                "text": "Permission needed · Review change",
+                "bold": true
+              },
+              {
+                "col": 85,
+                "width": 4,
+                "text": "Edit",
+                "fg": 245
+              },
+              {
+                "col": 92,
+                "width": 2,
+                "text": "+2",
+                "fg": 252
+              },
+              {
+                "col": 96,
+                "width": 2,
+                "text": "-1",
+                "fg": 252
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  existing.txt  ·  Apply this change?",
+            "runs": [
+              {
+                "col": 2,
+                "width": 12,
+                "text": "existing.txt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ❯ 1  Apply once",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "❯ 1  Apply once",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "    2  Apply + allow workspace file access for this session",
+            "runs": [
+              {
+                "col": 4,
+                "width": 1,
+                "text": "2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "    3  Don't apply",
+            "runs": [
+              {
+                "col": 4,
+                "width": 1,
+                "text": "3",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "  1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+            "runs": [
+              {
+                "col": 2,
+                "width": 72,
+                "text": "1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "b0158ee49d044fc32c4df6ee34a147ac104b743a7c1e4ae4ed675f32225b2f28"
+    },
+    {
+      "name": "final",
+      "frame": 34,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 12,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ make the files",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "make the files",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "● Edited files",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "●",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "Edited files",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "├ Wrote new.txt +2",
+            "runs": [
+              {
+                "col": 0,
+                "width": 8,
+                "text": "├ Wrote ",
+                "fg": 245
+              },
+              {
+                "col": 8,
+                "width": 7,
+                "text": "new.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/new.txt"
+              },
+              {
+                "col": 15,
+                "width": 3,
+                "text": " +2",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "└ Edited existing.txt +2/-1",
+            "runs": [
+              {
+                "col": 0,
+                "width": 9,
+                "text": "└ Edited ",
+                "fg": 245
+              },
+              {
+                "col": 9,
+                "width": 12,
+                "text": "existing.txt",
+                "fg": 245,
+                "link": "file://<WORKSPACE>/existing.txt"
+              },
+              {
+                "col": 21,
+                "width": 6,
+                "text": " +2/-1",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FILE_REVIEW_DONE",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  2 files changed +4 -1 · 0s (↑4 ↓15)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 37,
+                "text": "  2 files changed +4 -1 · 0s (↑4 ↓15)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in11 · ↓15 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 61,
+                "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in11 · ↓15 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0"
+    }
+  ],
+  "final": {
+    "frame_count": 34,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 12,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ make the files",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 14,
+              "text": "make the files",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "● Edited files",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "●",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 12,
+              "text": "Edited files",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "├ Wrote new.txt +2",
+          "runs": [
+            {
+              "col": 0,
+              "width": 8,
+              "text": "├ Wrote ",
+              "fg": 245
+            },
+            {
+              "col": 8,
+              "width": 7,
+              "text": "new.txt",
+              "fg": 245,
+              "link": "file://<WORKSPACE>/new.txt"
+            },
+            {
+              "col": 15,
+              "width": 3,
+              "text": " +2",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "└ Edited existing.txt +2/-1",
+          "runs": [
+            {
+              "col": 0,
+              "width": 9,
+              "text": "└ Edited ",
+              "fg": 245
+            },
+            {
+              "col": 9,
+              "width": 12,
+              "text": "existing.txt",
+              "fg": 245,
+              "link": "file://<WORKSPACE>/existing.txt"
+            },
+            {
+              "col": 21,
+              "width": 6,
+              "text": " +2/-1",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  FILE_REVIEW_DONE",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  2 files changed +4 -1 · 0s (↑4 ↓15)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 37,
+              "text": "  2 files changed +4 -1 · 0s (↑4 ↓15)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in11 · ↓15 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 61,
+              "text": "ask · gpt-5 · 0k/256k 0% · CH? · auto80% · in11 · ↓15 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {
+    "existing.txt": {
+      "sha256": "b0d5fcac7492427d0767380786c6d7843c342299a8a447ac2ccc8deaa78ca153",
+      "content": "alpha\nBETA\ngamma\n"
+    },
+    "new.txt": {
+      "sha256": "4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92",
+      "content": "hello\nworld\n"
+    }
+  },
+  "sessions": [
+    {
+      "id": "GMkoCZIbu3Bm",
+      "records": 37,
+      "kinds": {
+        "session_created": 1,
+        "set": 9,
+        "input_accepted": 1,
+        "turn_started": 1,
+        "item": 23,
+        "input_delivered": 1,
+        "turn_committed": 1
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/s12-approval-file-review-1-lhdy3J/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/s12-approval-file-review-1-lhdy3J/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/s12-approval-file-review-1-lhdy3J/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/s12-approval-file-review-1-lhdy3J/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/s12-approval-file-review-1-lhdy3J",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "GMkoCZIbu3Bm",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/opt/xfx/tree/.work/tmp/fx-parity/runs/S12-approval-file-review/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "s12-approval-file-review-1-lhdy3J",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}
