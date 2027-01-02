@@ -830,6 +830,9 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
         waitOverrides: WAIT_OVERRIDES[def.id] ?? {},
         keyOverrides: KEY_OVERRIDES[def.id] ?? {},
         waitTimeoutMs: opts.waitMs,
+        // A loaded host can take longer than the default 15 s to paint the first frame;
+        // `--wait-ms` raises the launch readiness wait with the text waits.
+        readyTimeoutMs: Math.max(15_000, opts.waitMs),
         models: def.models,
       });
       const adapter = session as unknown as Parameters<CaseDef["run"]>[0]["s"];
