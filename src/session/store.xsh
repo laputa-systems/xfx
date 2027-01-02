@@ -158,8 +158,17 @@ proc decode_record(line: Str) -> Result[Map[Any], Error] {
   Ok(record)
 }
 
-proc identity_line(s: Store, seq: Int, stamp: Int) -> Result[Str, Error] {
-  let record: Map[Any] = {
+## Where a fork is pinned: the source session it was forked from and the source journal seq of
+## the fork point (FX's `forked_from` in a forked session's `session_created` line). A fork of
+## a fork names the fork; a forked child names the source child.
+export type ForkOrigin = {id: Str, seq: Int}
+
+## Where a fork ends: the source line it is pinned to, and that line's timestamp, the cut a
+## forked session copies its children at.
+export type Forked = {origin: ForkOrigin, cut_ts: Int}
+
+proc identity_line(s: Store, seq: Int, stamp: Int, forked_from: ForkOrigin? = null) -> Result[Str, Error] {
+  var record: Map[Any] = {
     v: 1,
     seq: seq,
     ts: stamp,
@@ -170,7 +179,12 @@ proc identity_line(s: Store, seq: Int, stamp: Int) -> Result[Str, Error] {
     provider: s.provider,
     model: s.model,
   }
-  json.encode(record, field_order: ["v", "seq", "ts", "kind", "id", "workspace", "role", "provider", "model"])
+  var order = ["v", "seq", "ts", "kind", "id", "workspace", "role", "provider", "model"]
+  if let origin = forked_from {
+    record["forked_from"] = {id: origin.id, seq: origin.seq}
+    order += ["forked_from"]
+  }
+  json.encode(record, field_order: order)
 }
 
 proc read_segment(root: FsRoot, rel: RelPath) -> Result[Str, Error] {
@@ -226,7 +240,9 @@ proc apply_record(previous: Snapshot, record: Map[Any], seq: Int) -> Result[Snap
   }
   var state = previous
   state.seq = seq
-  state.updated = stamp
+  # A fork's first line is stamped now and its copied lines keep their source times, so the
+  # newest stamp is its update time (FX's `updated_ms`).
+  if stamp > state.updated { state.updated = stamp }
   if entry is Compaction {
     state.phase = transition(state.phase, entry)?
     let summary = if let found = as_text(record.get("summary") ?? null) { found } else { fail "missing compaction summary" }
@@ -306,7 +322,7 @@ proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, 
         fail "mismatched session model" unless (as_text(record.get("model") ?? null) ?? "") == s.model
         state.seq = state.seq + 1
         if state.created < 0 { state.created = stamp }
-        state.updated = stamp
+        if stamp > state.updated { state.updated = stamp }
       } else {
         let next_seq = state.seq + 1
         state = apply_record(state, record, next_seq)?
@@ -942,13 +958,191 @@ export proc fork_prompts(home: Path, id: Str) -> Result[List[Str], Error] {
   Ok(out)
 }
 
+# Where a fork of `source` before turn `keep_turns` ends, with the records it copies:
+# `keep_turns` turns of the committed journal (an interrupted turn counts), the prompt text
+# kept whole. A pending turn at the source's end stays out of the fork, as does a compaction
+# record after the fork point.
+type ForkSelection = {point: Forked, picked: List[Map[Any]]}
+
+proc fork_selection(root: FsRoot, source: Store, keep_turns: Int) -> Result[ForkSelection, Error] {
+  let header = first_header(root, source.id)?
+  let created = as_int(header.get("ts") ?? null) ?? time.now()
+  let records = journal_records(root, source.id)?
+  var cutoff = -1
+  for index in range(records.len()) {
+    let record = records[index]
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    let settled = kind == "turn_committed" or kind == "turn_interrupted"
+    continue unless settled
+    let number = as_int(record.get("turn") ?? null) ?? 0
+    if number <= keep_turns { cutoff = index }
+  }
+  var picked: List[Map[Any]] = []
+  var origin_seq = 1
+  var cut_ts = created
+  for index in range(records.len()) {
+    continue when index > cutoff
+    let record = records[index]
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    continue when kind == "session_created"
+    picked += [record]
+    origin_seq = as_int(record.get("seq") ?? null) ?? origin_seq
+    cut_ts = as_int(record.get("ts") ?? null) ?? cut_ts
+  }
+  Ok(ForkSelection(point: Forked(origin: ForkOrigin(id: source.id, seq: origin_seq), cut_ts: cut_ts), picked: picked))
+}
+
+## Where a fork of `source` before turn `keep_turns` ends: its origin and the cut timestamp its
+## children are copied at. Read-only, so `/fork` can ask about the source's subagents before
+## committing the fork.
+export proc fork_point(home: Path, source: Store, keep_turns: Int) -> Result[Forked, Error] {
+  fail "invalid fork point" when keep_turns < 0
+  let root = fs.open_root(home)?
+  let found = fork_selection(root, source, keep_turns)?
+  Ok(found.point)
+}
+
+## The fork origin recorded in a session's first journal line, or null for a session that is
+## not a fork (FX's `forked_from`). Fails closed when the recorded origin is malformed.
+export proc fork_origin(home: Path, id: Str) -> Result[ForkOrigin?, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
+  let root = fs.open_root(home)?
+  let record = first_header(root, id)?
+  if "forked_from" in record {
+    let raw = record.get("forked_from") ?? null
+    let fields = if let found = as_fields(raw) { found } else { fail "invalid fork origin" }
+    let origin_id = as_text(fields.get("id") ?? null) ?? ""
+    let seq = as_int(fields.get("seq") ?? null) ?? 0
+    fail "invalid fork origin" if origin_id.is_empty() or seq < 1
+    return Ok(ForkOrigin(id: origin_id, seq: seq))
+  }
+  Ok(null)
+}
+
+# The fresh journal a forked copy is written into: records renumbered from seq 1, split into
+# sealed segments of at most MAX_LOG bytes like any session, and the source seq to new seq map
+# compaction `through_seq` fields are remapped through.
+type SegmentBuild = {seq: Int, mapped: Map[Int], segments: List[Str], current: Str, current_bytes: Int}
+
+# Append one source record to the copy under the next seq and the source's field order: the
+# copy's first line records `origin`, continuation headers carry none (only line 1 names the
+# fork point, as FX's fold reads it). A compaction record's `through_seq` is remapped to the
+# copied seq, and dropped when the summarized record came before the fork point.
+proc copy_record(target: Store, created: Int, origin: ForkOrigin, build: SegmentBuild, record: Map[Any]) -> Result[SegmentBuild, Error] {
+  let kind = as_text(record.get("kind") ?? null) ?? ""
+  fail "unknown session record" unless kind in ["turn_pending", "effect_pending", "turn_interrupted", "turn_compacted", "turn_committed"]
+  let old_seq = as_int(record.get("seq") ?? null) ?? -1
+  let stamp = as_int(record.get("ts") ?? null) ?? time.now()
+  var fields: Map[Any] = {v: 1, ts: stamp, kind: kind}
+  var order = ["v", "seq", "ts", "kind"]
+  if "turn" in record {
+    fields["turn"] = as_int(record.get("turn") ?? null) ?? 0
+    order += ["turn"]
+  }
+  if "messages" in record {
+    fields["messages"] = as_list(record.get("messages") ?? null) ?? []
+    order += ["messages"]
+  }
+  if "usage" in record {
+    fields["usage"] = as_list(record.get("usage") ?? null) ?? []
+    order += ["usage"]
+  }
+  if "reason" in record {
+    fields["reason"] = as_text(record.get("reason") ?? null) ?? "interrupted"
+    order += ["reason"]
+  }
+  if kind == "turn_compacted" {
+    fields["summarized"] = as_int(record.get("summarized") ?? null) ?? 0
+    fields["summary"] = as_text(record.get("summary") ?? null) ?? ""
+    fields["model"] = as_text(record.get("model") ?? null) ?? target.model
+    fields["provider"] = as_text(record.get("provider") ?? null) ?? target.provider
+    order += ["summarized"]
+    if let through = as_int(record.get("through_seq") ?? null) {
+      let key = f"{through}"
+      if key in build.mapped {
+        fields["through_seq"] = build.mapped[key]
+        order += ["through_seq"]
+      }
+    }
+    order += ["summary", "model", "provider"]
+  }
+  var next = build
+  if next.current.is_empty() {
+    next.seq += 1
+    next.current = identity_line(target, next.seq, created, origin)? + "\n"
+    next.current_bytes = next.current.byte_len()
+  }
+  fields["seq"] = next.seq + 1
+  var line = json.encode(fields, field_order: order)? + "\n"
+  if next.current_bytes + line.byte_len() > MAX_LOG {
+    next.segments += [next.current]
+    next.seq += 1
+    next.current = identity_line(target, next.seq, time.now())? + "\n"
+    next.current_bytes = next.current.byte_len()
+    fields["seq"] = next.seq + 1
+    line = json.encode(fields, field_order: order)? + "\n"
+  }
+  fail "session log exceeds limit" if next.current_bytes + line.byte_len() > MAX_LOG
+  next.seq += 1
+  if old_seq >= 0 { next.mapped[f"{old_seq}"] = next.seq }
+  next.current += line
+  next.current_bytes += line.byte_len()
+  Ok(next)
+}
+
+# Write `picked` source records into a fresh journal under `target`, starting with an identity
+# line that records `origin`. A turn still open at the cut ends `turn_interrupted` with
+# `reason: cancelled` when `interrupt_open` (a forked child's copy, FX's `openChildCopy`).
+proc write_fork_journal(root: FsRoot, target: Store, created: Int, origin: ForkOrigin, picked: List[Map[Any]], cut_ts: Int, interrupt_open: Bool) -> Result[Unit, Error] {
+  let directory = fp"sessions/v2/{target.id}".require(RelPath)?
+  root.mkdir(p"sessions/v2", mode: 0o700, parents: true)
+  root.mkdir(directory, mode: 0o700, parents: true)
+  var mapped: Map[Int] = {}
+  var build = SegmentBuild(seq: 0, mapped:, segments: [], current: "", current_bytes: 0)
+  var pending_open = false
+  var pending_turn = 0
+  var pending_messages: List[Any] = []
+  for record in picked {
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    build = copy_record(target, created, origin, build, record)?
+    if kind == "turn_pending" {
+      pending_open = true
+      pending_turn = as_int(record.get("turn") ?? null) ?? 0
+      pending_messages = as_list(record.get("messages") ?? null) ?? []
+    } else if kind == "turn_committed" or kind == "turn_interrupted" or kind == "turn_compacted" {
+      pending_open = false
+    }
+  }
+  if interrupt_open and pending_open {
+    let tail: Map[Any] = {v: 1, ts: cut_ts, kind: "turn_interrupted", turn: pending_turn, messages: pending_messages, reason: "cancelled"}
+    build = copy_record(target, created, origin, build, tail)?
+  }
+  if build.current.is_empty() {
+    build.seq += 1
+    build.current = identity_line(target, build.seq, created, origin)? + "\n"
+    build.current_bytes = build.current.byte_len()
+  }
+  if !build.segments.is_empty() {
+    let seg = segments_path(target.id)?
+    root.mkdir(seg, mode: 0o700, parents: true)
+    for number in range(build.segments.len()) {
+      root.write_atomic(segment_path(target.id, number + 1)?, build.segments[number], mode: 0o600, replace: "regular_or_absent")
+    }
+    root.fsync(seg)?
+  }
+  root.write_atomic(log_path(target.id)?, build.current, mode: 0o600, replace: "regular_or_absent")
+  Ok(())
+}
+
 ## Copy a stored session into a new session id up to a fork point (FX's `/fork`,
 ## `session_adapter.fork`): `keep_turns` turns of its committed journal, the prompt text
 ## kept whole, with the source's usage, model and provider and a title marked ` (fork)`.
 ## The new journal holds the source's records under fresh sequence numbers, split into
 ## sealed segments of at most MAX_LOG bytes like any other session, and leaves the source
-## untouched. A pending turn at the source's end stays out of the fork.
-export proc fork(home: Path, source: Store, keep_turns: Int, new_id: Str, title: Str, model: Str = "") -> Result[Unit, Error] {
+## untouched. The first line records the origin the fork is pinned to (source id and its
+## journal seq at the fork point); the returned `cut_ts` is that line's timestamp, the cut
+## its children are copied at.
+export proc fork(home: Path, source: Store, keep_turns: Int, new_id: Str, title: Str, model: Str = "") -> Result[Forked, Error] {
   fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(new_id)
   fail "invalid fork point" when keep_turns < 0
   fail "missing model" if model.is_empty()
@@ -957,97 +1151,10 @@ export proc fork(home: Path, source: Store, keep_turns: Int, new_id: Str, title:
   let target_path = log_path(new_id)?
   let exists = root.exists(target_path) ?? { |_| false }
   fail "session already exists" if exists
-  let header = first_header(root, source.id)?
-  let created = as_int(header.get("ts") ?? null) ?? time.now()
-  let records = journal_records(root, source.id)?
-  var cutoff = -1
-  for index in range(records.len()) {
-    let record = records[index]
-    let kind = as_text(record.get("kind") ?? null) ?? ""
-    continue when kind == "session_created" or kind == "turn_compacted"
-    let number = as_int(record.get("turn") ?? null) ?? 0
-    if number <= keep_turns { cutoff = index }
-  }
-  let directory = fp"sessions/v2/{new_id}".require(RelPath)?
-  root.mkdir(p"sessions/v2", mode: 0o700, parents: true)
-  root.mkdir(directory, mode: 0o700, parents: true)
-  var seq = 0
-  var mapped: Map[Int] = {}
-  var segments: List[Str] = []
-  var current = ""
-  var current_bytes = 0
-  var index = 0
-  while index <= cutoff {
-    let record = records[index]
-    index += 1
-    let kind = as_text(record.get("kind") ?? null) ?? ""
-    continue when kind == "session_created"
-    fail "unknown session record" unless kind in ["turn_pending", "effect_pending", "turn_interrupted", "turn_compacted", "turn_committed"]
-    let old_seq = as_int(record.get("seq") ?? null) ?? -1
-    let stamp = as_int(record.get("ts") ?? null) ?? time.now()
-    var fields: Map[Any] = {v: 1, ts: stamp, kind: kind}
-    var order = ["v", "seq", "ts", "kind"]
-    if "turn" in record {
-      fields["turn"] = as_int(record.get("turn") ?? null) ?? 0
-      order += ["turn"]
-    }
-    if "messages" in record {
-      fields["messages"] = as_list(record.get("messages") ?? null) ?? []
-      order += ["messages"]
-    }
-    if "usage" in record {
-      fields["usage"] = as_list(record.get("usage") ?? null) ?? []
-      order += ["usage"]
-    }
-    if "reason" in record {
-      fields["reason"] = as_text(record.get("reason") ?? null) ?? "interrupted"
-      order += ["reason"]
-    }
-    if kind == "turn_compacted" {
-      fields["summarized"] = as_int(record.get("summarized") ?? null) ?? 0
-      fields["summary"] = as_text(record.get("summary") ?? null) ?? ""
-      fields["model"] = as_text(record.get("model") ?? null) ?? source.model
-      fields["provider"] = as_text(record.get("provider") ?? null) ?? source.provider
-      order += ["summarized", "through_seq", "summary", "model", "provider"]
-      if let through = as_int(record.get("through_seq") ?? null) {
-        let key = f"{through}"
-        if key in mapped { fields["through_seq"] = mapped[key] }
-      }
-    }
-    if current.is_empty() {
-      seq += 1
-      current = identity_line(target, seq, created)? + "\n"
-      current_bytes = current.byte_len()
-    }
-    fields["seq"] = seq + 1
-    var line = json.encode(fields, field_order: order)? + "\n"
-    if current_bytes + line.byte_len() > MAX_LOG {
-      segments += [current]
-      seq += 1
-      current = identity_line(target, seq, time.now())? + "\n"
-      current_bytes = current.byte_len()
-      fields["seq"] = seq + 1
-      line = json.encode(fields, field_order: order)? + "\n"
-    }
-    fail "session log exceeds limit" if current_bytes + line.byte_len() > MAX_LOG
-    seq += 1
-    mapped[f"{old_seq}"] = seq
-    current += line
-    current_bytes += line.byte_len()
-  }
-  if current.is_empty() {
-    seq += 1
-    current = identity_line(target, seq, created)? + "\n"
-  }
-  if !segments.is_empty() {
-    let seg = segments_path(new_id)?
-    root.mkdir(seg, mode: 0o700, parents: true)
-    for number in range(segments.len()) {
-      root.write_atomic(segment_path(new_id, number + 1)?, segments[number], mode: 0o600, replace: "regular_or_absent")
-    }
-    root.fsync(seg)?
-  }
-  root.write_atomic(target_path, current, mode: 0o600, replace: "regular_or_absent")
+  let found = fork_selection(root, source, keep_turns)?
+  # The fork's own first line is stamped now, as FX's fork is: its newest time starts at the
+  # fork while its copied lines keep the source's times (`parse_state` keeps the newest stamp).
+  write_fork_journal(root, target, time.now(), found.point.origin, found.picked, found.point.cut_ts, false)?
   var prompt_in = 0
   var output_out = 0
   if let extra = title_record(home, source.id) {
@@ -1057,5 +1164,39 @@ export proc fork(home: Path, source: Store, keep_turns: Int, new_id: Str, title:
   let title_row: Map[Any] = {title: fork_title(title), prompt_tokens: prompt_in, output_tokens: output_out}
   let title_path = fp"sessions/v2/{new_id}/title.json".require(RelPath)?
   root.write_atomic(title_path, json.encode(title_row)?, mode: 0o600, replace: "regular_or_absent")
-  Ok(())
+  Ok(found.point)
+}
+
+## Copy the journal of child session `source_id` into a new child session `new_id` up to
+## `cut_ts` (FX's `openChildCopy`): the source child's records written at or before the fork
+## point's line timestamp, renumbered and split like any session, with the copy's first line
+## recording the source child and its line at the cut as `forked_from`. A turn still open at
+## the cut ends `cancelled`, as FX ends an open child turn interrupted. Null when the source
+## child has no session journal to copy.
+export proc fork_child_journal(home: Path, source_id: Str, new_id: Str, cut_ts: Int) -> Result[ForkOrigin?, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(source_id)
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(new_id)
+  let root = fs.open_root(home)?
+  return Ok(null) if journal_texts(home, source_id)?.is_empty()
+  let header = first_header(root, source_id)?
+  let workspace = as_text(header.get("workspace") ?? null) ?? ""
+  let provider = as_text(header.get("provider") ?? null) ?? ""
+  let model = as_text(header.get("model") ?? null) ?? ""
+  fail "missing workspace" if workspace.is_empty()
+  fail "missing provider" if provider.is_empty()
+  fail "missing model" if model.is_empty()
+  var picked: List[Map[Any]] = []
+  var origin_seq = 1
+  for record in journal_records(root, source_id)? {
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    continue when kind == "session_created"
+    let stamp = as_int(record.get("ts") ?? null) ?? 0
+    continue when stamp > cut_ts
+    picked += [record]
+    origin_seq = as_int(record.get("seq") ?? null) ?? origin_seq
+  }
+  let origin = ForkOrigin(id: source_id, seq: origin_seq)
+  let target = Store(home:, id: new_id, workspace:, provider:, model:)
+  write_fork_journal(root, target, time.now(), origin, picked, cut_ts, true)?
+  Ok(origin)
 }

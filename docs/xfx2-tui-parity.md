@@ -495,7 +495,7 @@ classification.
 - **/resume** (T06, F01, G09): `Sessions N  [Current workspace]  All
   workspaces`, rows `<title>    <workspace> · <age> · <N> turn`, `  No sessions
   found.` when empty; Tab switches scope, Enter resumes.
-- **/fork** (T08, T12): `Fork N  Select a prompt to fork before`, numbered
+- **/fork** (T08, T12, T16): `Fork N  Select a prompt to fork before`, numbered
   prompt rows, blank, `     Fork at this exact point` (selected by default).
   The prompts are the stored session's turns (`store.fork_prompts`, each
   turn's user message; the transcript's prompts before any turn exists). Enter
@@ -503,17 +503,73 @@ classification.
   journal records up to that point (sealed segments and active segment replayed
   under fresh sequence numbers, split like any session at `MAX_LOG`), the
   source's model, provider and workspace, and a `title.json` whose title is
-  marked ` (fork)`; the source journal is not touched. A row before prompt `i`
-  (`at = i - 1` selected, FX's `before_turn`) copies the turns before that
+  marked ` (fork)` once; the source journal is not touched. A row before prompt
+  `i` (`at = i - 1` selected, FX's `before_turn`) copies the turns before that
   prompt and puts the prompt text back in the composer; `Fork at this exact
-  point` copies every committed turn. A compaction record stays with the
-  source: the fork's history is the copied turns' own messages, so a fork of a
-  compacted session starts with the full conversation it forked. The screen
-  becomes FX's: the fork's restored transcript, then `» session forked: <title>
-  (fork)`, the raw block `Resume the original session with:` / `fx --resume
-  <source id>`, and the composer. `/fork` while a turn runs answers `/fork is available once the
-  current turn finishes`; `/resume`'s picker lists the other sessions without
-  the one on screen, as FX's does (`sessions.picker_page` skips `current`).
+  point` copies every committed turn. A fork point ends a turn: a pending turn
+  at the source's end stays out (FX's `.now` excludes a turn that still runs),
+  an interrupted turn counts, a compaction record before the fork point is
+  copied with its `through_seq` remapped to the fork's numbering, and one after
+  the point stays with the source (so a fork taken before a compaction starts
+  with the full conversation). The screen becomes FX's: the fork's restored
+  transcript, then `» session forked: <title> (fork)`, the raw block `Resume
+  the original session with:` / `fx --resume <source id>`, and the composer.
+  `/fork` while a turn runs answers `/fork is available once the current turn
+  finishes`; `/resume`'s picker lists the other sessions without the one on
+  screen, as FX's does (`sessions.picker_page` skips `current`).
+- **Fork pinning** (T16): the fork's first journal line records `forked_from:
+  {id, seq}` — the source session id and the source journal seq of the fork
+  point — as FX's `openNew(.{ .forked_from = ... })` does
+  (`src/core/session_manager/session.zig` `openForkWithChildren`/`openChildCopy`,
+  `schema.zig` `Created.forked_from`). `store.fork` returns `store.Forked`
+  (`origin` and the line's timestamp `cut_ts`), `store.fork_point` computes it
+  without writing (so `/fork` can ask about subagents first), and
+  `store.fork_origin` reads it back. A fork before the first prompt pins seq 1
+  (the source's first line); a fork of a fork names the fork it came from (FX's
+  `stateAt`/`forkSeq` follow the same chain) and its title keeps one ` (fork)`
+  mark (`forkTitle`). The fork's own first line is stamped now (FX's `created =
+  env.nowMs()`) while its copied lines keep the source's times, and the journal
+  reader takes the newest stamp as `updated`, so `/resume` lists the newest fork
+  before its source as FX's picker does (T16's `resume-lists-original-and-fork`).
+  FX shows the origin only in the fork notice (`session forked` +
+  `fx --resume <source id>`) and through the ` (fork)` title in `/resume`;
+  `/status` in a fork shows the fork's own session id, `saved` and its turn
+  count with no origin row (T16 opens and closes `/status` in the fork; its
+  panel is not checkpointed there because its Auth, Step limit and Build rows
+  carry F07's known differences, accepted only for F07).
+- **Forking with subagents**: FX's `/fork` Enter asks `Bring N subagent(s) into
+  the fork?` (`enter yes     n or esc no`) when the source had copyable children
+  at the fork point (`app_session_runtime.zig` `submitForkMenu`,
+  `forkChildren`/`forkCopy`, `subagent/child_state.zig` `copyableAtFork`); yes
+  copies each child with `openForkWithChildren`/`openChildCopy` into a new child
+  session whose lines run to the fork point's line time (an open turn ends
+  `turn_interrupted`, reason cancel), registered in the fork as a finished work
+  item that owes no report and with `forked_from` naming the source child; a
+  child closed for good or lost is not copied. XFX's children are sidecar
+  records (`sessions/v2/<child>/child.json` with `parent`), not parent-log
+  lines, so the equivalent is: `child.children_at(home, parent, cut_ts)` lists
+  the child records whose `parent` is the source and whose `created_at` is at or
+  before `cut_ts`; `child.fork_children` gives each a new child session id whose
+  journal `store.fork_child_journal` copies from the source child's records
+  written at or before `cut_ts` (open turn ends `turn_interrupted` with
+  `reason: cancelled`; a child with no journal is skipped like FX's lost child),
+  line 1 recording `forked_from {id, seq}` of the source child, and writes a
+  child record with `parent`/`owner` = the fork, the source's workspace, prompt,
+  model, effort, mode, attempts, result and scope metadata. Work still open at
+  the fork is `cancelled` with no question, steers, run, lease or worker, and
+  owes its new parent no report. The source's children and journals are
+  untouched; the fork's copies are its children in `children_at(fork, cut)` and
+  in the workspace's `subagent list`/`status`, and a fork of the fork copies its
+  copies. The menu draws FX's question in place of the prompt list
+  (`fork_menu_presentation.zig` `QuestionLayout`: `Fork`, blank, the chosen
+  prompt dim, blank, the bold question; hint `enter yes     n or esc no`); Enter
+  or `y` brings the copies, `n` or Esc forks without them, other keys are
+  dropped. XFX forks synchronously at Enter, so there is no window for the point
+  to move while asking. The `/model` continuation fork also copies the session's
+  subagents under the new model. A child copy that fails after the fork journal
+  is written leaves the fork without copies and shows FX's wording on a system
+  line (`Unable to bring the subagents into the fork: ...`); FX makes the copies
+  before publishing the fork and discards them on failure (all or none).
 
 ## Slash commands
 
@@ -615,10 +671,21 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   (`tokenColors`) theme files, the `light`/`dark` reserved values, `-light`-
   sibling files and mod theme folders are not implemented; a file whose type is
   `light` reports `not a dark theme`.
-- **Fork**: FX's subagent-copy question, the pinned fork point, instance opens
-  and retention are not implemented; a fork copies the committed records and
-  the title's token counts as they stand at Enter. A fork's continuation after
-  a model switch uses the fork copy as described under `/model`.
+- **Fork**: fork pinning (`forked_from` origin, fork-of-fork chain, newest-first
+  `/resume` order) and the subagent copy question are implemented (above);
+  FX's instance opens (`opensForksInInstances`: a fork while the source's turn
+  waits for sign-in opens in its own instance), capture retention copies and
+  preference snapshots at the fork point (XFX's journal carries model/provider
+  and workspace, no per-session permissions record to copy) are not. The fork
+  question's panel text is shaped from FX's source (`fork_menu_presentation.zig`
+  `QuestionLayout`) because no frozen case spawns a subagent (the parity gateway
+  scripts none); the PTY test drives it. XFX's `subagent list` is workspace-wide
+  (the source's children and the fork's copies both appear, distinguished by
+  `parent`), where FX's agent list is per session; XFX's `/agents` panel still
+  shows only the local `main` agent; XFX child sessions are ordinary v2
+  sessions and appear in `/resume` (FX marks children `role: child` and the
+  catalog lists only roots). A fork's continuation after a model switch uses
+  the fork copy as described under `/model`.
 - **Recording fidelity of the reference**: FX's recorder stops before its
   shutdown writes, so the frozen FX tape's final `autowrap` mode differs from
   FX's own live post-exit terminal state (T11).

@@ -1108,4 +1108,67 @@ export const cases: CaseDef[] = [
       await cp(s, "closed");
     },
   },
+  {
+    id: "T16-fork-pinning",
+    row: "T",
+    title: "/fork pins a fork before an earlier prompt; /resume and /status show the fork, and a fork of the fork keeps one (fork) mark",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      for (const [prompt, reply] of [
+        ["first prompt", "FIRST_REPLY"],
+        ["second prompt", "SECOND_REPLY"],
+        ["third prompt", "THIRD_REPLY"],
+      ] as const) {
+        s.gateway.queue(new Reply([{ text: reply }]));
+        await s.submit(prompt);
+        await waitText(s, reply);
+        await s.settle(400);
+      }
+      await cp(s, "three-turns");
+      await s.write("/fork");
+      await s.write("\r");
+      await waitText(s, "Select a prompt to fork before");
+      await s.write("\x1b[A");
+      await s.settle(200);
+      await s.write("\x1b[A");
+      await s.settle(200);
+      await cp(s, "fork-menu-before-second");
+      await s.write("\r");
+      await waitText(s, "session forked");
+      await cp(s, "forked-before-second");
+      await s.write("\x15");
+      await s.settle(200);
+      await s.write("/resume");
+      await s.write("\r");
+      await waitText(s, "Sessions 1");
+      await cp(s, "resume-lists-original");
+      await s.write("\x1b");
+      await s.settle(200);
+      // `/status` opens and closes in the fork: its panel is not checkpointed here because its
+      // Auth, Step limit and Build rows carry F07's known differences, accepted only for F07.
+      await s.write("/status");
+      await s.write("\r");
+      await waitText(s, "Status");
+      await s.settle(200);
+      await s.write("\x1b");
+      await s.settle(200);
+      await s.write("/fork");
+      await s.write("\r");
+      await waitText(s, "Select a prompt to fork before");
+      await cp(s, "fork-of-fork-menu");
+      await s.write("\r");
+      await waitText(s, "session forked");
+      await cp(s, "fork-of-fork");
+      await s.write("\x15");
+      await s.settle(200);
+      await s.write("/resume");
+      await s.write("\r");
+      await waitText(s, "Sessions 2");
+      await cp(s, "resume-lists-original-and-fork");
+      await s.write("\x1b");
+      await s.settle();
+      await cp(s, "closed");
+    },
+  },
 ];

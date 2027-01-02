@@ -731,7 +731,7 @@ test tui_store_fork_copies_committed_turns {
     assert store.fork_title("first prompt") == "first prompt (fork)"
     assert store.fork_title("first prompt (fork)") == "first prompt (fork)"
     let fork_one = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
-    store.fork(home, s, 1, fork_one, "first prompt", "local-model")?
+    let _ = store.fork(home, s, 1, fork_one, "first prompt", "local-model")?
     let summary = store.inspect(home, fork_one)?
     assert summary.turns == 1 and summary.title == "first prompt (fork)"
     assert summary.workspace == workspace_path and summary.provider == "omlx" and summary.model == "local-model"
@@ -755,7 +755,7 @@ test tui_store_fork_copies_committed_turns {
     assert store.totals(s)?.inputs == 7 and store.totals(s)?.outputs == 11
     # Forking the whole session copies the compaction's summary into the fork's history.
     let fork_all = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
-    store.fork(home, s, 2, fork_all, "first prompt", "local-model")?
+    let _ = store.fork(home, s, 2, fork_all, "first prompt", "local-model")?
     let all_store = store.Store(home:, id: fork_all, workspace: workspace_path, provider: "omlx", model: "local-model")
     # The fork copies the committed turns themselves; a compaction record stays behind, so
     # the fork's history is the full original conversation.
@@ -769,7 +769,7 @@ test tui_store_fork_copies_committed_turns {
     # Forking before the first prompt keeps an empty session; the source's journal is unchanged.
     let fork_none = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
     let before_source = (home / f"sessions/v2/{source_id}/log.jsonl").read_text()?
-    store.fork(home, s, 0, fork_none, "first prompt", "local-model")?
+    let _ = store.fork(home, s, 0, fork_none, "first prompt", "local-model")?
     let none = store.inspect(home, fork_none)?
     assert none.turns == 0 and none.life is store.Empty
     assert (home / f"sessions/v2/{source_id}/log.jsonl").read_text()? == before_source
@@ -818,4 +818,95 @@ test tui_overlay_slash_menu_categories_toggle {
   assert "General" in shown_text, shown_text
   assert !("General" in hidden_text), hidden_text
   assert "/help" in hidden_text and "show available slash commands" in hidden_text
+}
+
+test tui_store_fork_pins_the_origin_and_forks_the_fork {
+  let workspace_path = "/tmp/fork-pin-workspace"
+  let source_id = "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+  tempdir home {
+    let s = store.begin(home, workspace_path, source_id, "omlx", "local-model", false)?
+    store.pending(s, [{role: "user", content: "first prompt"}])
+    let one: List[Any] = [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}]
+    store.finish(s, one, [{prompt_tokens: 3, output_tokens: 5}])
+    store.pending(s, [{role: "user", content: "second prompt"}])
+    let two: List[Any] = [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}, {role: "user", content: "second prompt"}, {role: "assistant", content: "second reply"}]
+    store.finish(s, two, [{prompt_tokens: 4, output_tokens: 6}])
+    var commit_seq = 0
+    var last_seq = 0
+    for line in (home / f"sessions/v2/{source_id}/log.jsonl").read_text()?.trim().lines() {
+      let record = json.decode(line)?.require(Map[Any])?
+      let kind = record.get("kind")?.require(Str)?
+      if kind == "turn_committed" {
+        let number = record.get("seq")?.require(Int)?
+        if commit_seq == 0 { commit_seq = number }
+        last_seq = number
+      }
+    }
+    assert commit_seq > 0 and last_seq > commit_seq, "source journal has no committed turns"
+    # A session that is not a fork records no origin.
+    if let found = store.fork_origin(home, source_id)? { fail f"unexpected origin {found.id}@{found.seq}" }
+    # A fork before the second prompt is pinned to the first turn's committed line.
+    let fork_one = "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3"
+    let forked = store.fork(home, s, 1, fork_one, "first prompt", "local-model")?
+    assert forked.origin.id == source_id and forked.origin.seq == commit_seq, f"pin {forked.origin.id}@{forked.origin.seq} != {source_id}@{commit_seq}"
+    let pinned = store.fork_origin(home, fork_one)?
+    if let origin = pinned {
+      assert origin.id == source_id and origin.seq == commit_seq
+    } else {
+      fail "the fork recorded no origin"
+    }
+    let opening = json.decode((home / f"sessions/v2/{fork_one}/log.jsonl").read_text()?.lines()[0])?.require(Map[Any])?
+    let record = (opening.get("forked_from") ?? null).require(Map[Any])?
+    assert (record.get("id") ?? null).require(Str)? == source_id
+    assert (record.get("seq") ?? null).require(Int)? == commit_seq
+    # The fork's own first line is stamped now while its copied lines keep the source's
+    # times: its newest time starts at the fork, so /resume lists it before the source.
+    let fork_summary = store.inspect(home, fork_one)?
+    let source_summary = store.inspect(home, source_id)?
+    assert fork_summary.updated >= source_summary.updated, f"{fork_summary.updated} < {source_summary.updated}"
+    assert fork_summary.created >= source_summary.created
+    # A fork of the fork is pinned to the fork, and its title keeps one (fork) mark.
+    let fork_two = "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"
+    let fork_store = store.Store(home:, id: fork_one, workspace: workspace_path, provider: "omlx", model: "local-model")
+    let again = store.fork(home, fork_store, 1, fork_two, "first prompt (fork)", "local-model")?
+    assert again.origin.id == fork_one
+    if let origin = store.fork_origin(home, fork_two)? { assert origin.id == fork_one } else { fail "fork of a fork has no origin" }
+    assert store.inspect(home, fork_two)?.title == "first prompt (fork)"
+    # A fork before the first prompt is pinned to the source's first journal line.
+    let fork_none = "d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5"
+    let before = store.fork(home, s, 0, fork_none, "first prompt", "local-model")?
+    assert before.origin.id == source_id and before.origin.seq == 1
+    # A pending turn at the source's end stays out: the fork ends at the last committed line.
+    store.pending(s, [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}, {role: "user", content: "second prompt"}, {role: "assistant", content: "second reply"}, {role: "user", content: "pending prompt"}])
+    let fork_pending = "e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6"
+    let settled = store.fork(home, s, 2, fork_pending, "first prompt", "local-model")?
+    assert settled.origin.seq == last_seq, f"expected the second turn's committed line {last_seq}, got {settled.origin.seq}"
+    let pending_fork = store.inspect(home, fork_pending)?
+    assert pending_fork.turns == 2 and pending_fork.life is store.Settled
+    # A compaction before the fork point is copied with its through_seq remapped to the fork's
+    # numbering; one after the fork point stays with the source (the test above).
+    let compacted_id = "f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7"
+    let cs = store.begin(home, workspace_path, compacted_id, "omlx", "local-model", false)?
+    store.pending(cs, [{role: "user", content: "compact me"}])
+    store.finish(cs, [{role: "user", content: "compact me"}, {role: "assistant", content: "ok"}], [{prompt_tokens: 2, output_tokens: 1}])
+    store.compact(cs, store.CompactionRecord(summary: "short", summarized: 2, model: "local-model", provider: "omlx", usage: []))?
+    store.pending(cs, [{role: "user", content: "Conversation summary (compacted context):\nshort"}, {role: "user", content: "after"}])
+    store.finish(cs, [{role: "user", content: "Conversation summary (compacted context):\nshort"}, {role: "user", content: "after"}, {role: "assistant", content: "after reply"}], [{prompt_tokens: 3, output_tokens: 2}])
+    let cs_fork = "a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8"
+    let cs_forked = store.fork(home, cs, 2, cs_fork, "compact me", "local-model")?
+    assert cs_forked.origin.id == compacted_id
+    let cs_store = store.Store(home: home, id: cs_fork, workspace: workspace_path, provider: "omlx", model: "local-model")
+    assert store.history(cs_store)?.len() == 3
+    var copied_compact = 0
+    for line in (home / f"sessions/v2/{cs_fork}/log.jsonl").read_text()?.trim().lines() {
+      let record = json.decode(line)?.require(Map[Any])?
+      let kind = record.get("kind")?.require(Str)?
+      continue unless kind == "turn_compacted"
+      copied_compact += 1
+      let through = record.get("through_seq")?.require(Int)?
+      let number = record.get("seq")?.require(Int)?
+      assert through >= 1 and through < number, f"through_seq {through} not before {number}"
+    }
+    assert copied_compact == 1, f"expected the fork to copy the compaction record, got {copied_compact}"
+  }
 }

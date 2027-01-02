@@ -7,6 +7,7 @@ use json
 use mcp.children
 use permission.mode as pmode
 use permission.rules as permission
+use session.child
 use session.compact
 use session.store
 use skills.load as skills
@@ -317,6 +318,38 @@ proc forked_screen(entries: List[screen.Entry], inputs: Int, outputs: Int, title
   rows += [screen.SystemLine("session forked", title)]
   rows += [screen.RawLine(f"Resume the original session with:\nfx --resume {source_id}")]
   screen.restore(rows, screen.Usage(inputs:, outputs:, context: 0))
+}
+
+# What the TUI replaces when it switches to a fork: the fork's session id and title, its
+# screen with the fork notice, the composer (the fork point's prompt put back) and its turns.
+type ForkSwitch = {session: Str, title: Str, screen: screen.Screen, composer: input.Composer, turns: Int}
+
+# Fork the session on screen at the `/fork` row `at` (the committed turns kept): `store.fork`
+# writes the fork under a fresh id and records the origin it is pinned to, and `bring` copies
+# the source's subagents at the fork point into the fork (`child.fork_children`). A child copy
+# that fails leaves the fork without its copies and says so on the fork's screen.
+proc fork_session(cfg: identity.AcpConfig, workspace: Str, model: Str, source_id: Str, base_title: Str, at: Int, prompts: List[Str], composer: input.Composer, bring: Bool) -> Result[ForkSwitch, Error] {
+  let fresh = match random.secure_bytes(16) {
+    Ok(picked) => picked.hex()
+    Err(_) => ""
+  }
+  fail "unable to allocate a session id" if fresh.is_empty()
+  let source_store = store.Store(home: cfg.home, id: source_id, workspace:, provider: cfg.provider, model:)
+  let forked = store.fork(cfg.home, source_store, at, fresh, base_title, model)?
+  var warning = ""
+  if bring {
+    match child.fork_children(cfg.home, source_id, fresh, forked.cut_ts) {
+      Ok(_) => {}
+      Err(cause) => { warning = f"Unable to bring the subagents into the fork: {clip_text(cause.message, 120)}" }
+    }
+  }
+  let title = store.fork_title(base_title)
+  let fork_store = store.Store(home: cfg.home, id: fresh, workspace:, provider: cfg.provider, model:)
+  let totals = store.totals(fork_store) ?? { |_| store.Totals(inputs: 0, outputs: 0) }
+  var view = forked_screen(restored_entries(cfg.home, fresh, []), totals.inputs, totals.outputs, title, source_id)
+  if !warning.is_empty() { view = screen.apply(view, .ShowSystem("session", warning)) }
+  let next_composer = if at < prompts.len() { input.replace(composer, prompts[at]) } else { composer }
+  Ok(ForkSwitch(session: fresh, title:, screen: view, composer: next_composer, turns: committed_turns(cfg.home, fresh)))
 }
 
 # The /status Auth row: the auth kind the profile's route uses.
@@ -1049,6 +1082,42 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         dirty = true
         continue
       }
+      # FX's fork question holds the keys until answered: Enter or `y` brings the source's
+      # subagents into the fork, `n` or Esc forks without them, and other keys are dropped
+      # (Ctrl+C still reaches the composer's interrupt).
+      if ov.surface is overlay.Fork and ov.question > 0 and !(key is input.Interrupt) {
+        var answer: Bool? = null
+        match key {
+          input.Enter => { answer = true }
+          input.Escape => { answer = false }
+          input.Insert(value) => {
+            if value == "y" or value == "Y" { answer = true }
+            if value == "n" or value == "N" { answer = false }
+          }
+          else => {}
+        }
+        if let bring = answer {
+          let at = ov.selected
+          let prompts = panel_ctx.fork_prompts
+          let base_title = if session_title.is_empty() { "Untitled session" } else { session_title }
+          match fork_session(cfg, workspace, model, session_id, base_title, at, prompts, composer, bring) {
+            Ok(forked) => {
+              session_id = forked.session
+              session_ready = true
+              title_attempted = true
+              session_title = forked.title
+              state = forked.screen
+              view_scroll = 0
+              composer = forked.composer
+              panel_ctx = {...panel_ctx, session_id: forked.session, session_saved: true, turns: forked.turns, rules: []}
+            }
+            Err(cause) => { state = screen.apply(state, .ShowSystem("session", f"Unable to fork the session: {clip_text(cause.message, 120)}")) }
+          }
+        }
+        ov = overlay.State()
+        dirty = true
+        continue
+      }
       # An open overlay owns its keys: Esc closes it, Up/Down move its selection,
       # Tab changes its tab or scope, and a full picker keeps keys from the composer.
       if !(ov.surface is overlay.None) {
@@ -1133,9 +1202,16 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     match random.secure_bytes(16) {
                       Ok(fresh_bytes) => {
                         let fresh = fresh_bytes.hex()
-                        let source_store = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: previous)
+                        let source_id = session_id
+                        let source_store = store.Store(home: cfg.home, id: source_id, workspace:, provider: cfg.provider, model: previous)
                         match store.fork(cfg.home, source_store, turns, fresh, session_title, model) {
-                          Ok(_) => {
+                          Ok(forked) => {
+                            # The continued session keeps its subagents: they are copied into the
+                            # fork under the new model, as a `/fork` with the copies brings them.
+                            match child.fork_children(cfg.home, source_id, fresh, forked.cut_ts) {
+                              Ok(_) => {}
+                              Err(cause) => { state = screen.apply(state, .ShowSystem("model picker", f"could not copy the session's subagents: {clip_text(cause.message, 120)}")) }
+                            }
                             session_id = fresh
                             panel_ctx = {...panel_ctx, session_id: fresh, session_saved: true, turns: turns}
                           }
@@ -1195,33 +1271,41 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             } else if ov.surface is overlay.Fork {
               let prompts = panel_ctx.fork_prompts
               let at = ov.selected
-              ov = overlay.State()
               if active {
+                ov = overlay.State()
                 state = screen.apply(state, .ShowNote("/fork is available once the current turn finishes"))
               } else if session_ready and at <= prompts.len() {
-                match random.secure_bytes(16) {
-                  Ok(fresh_bytes) => {
-                    let fresh = fresh_bytes.hex()
-                    let source_id = session_id
-                    let base_title = if session_title.is_empty() { "Untitled session" } else { session_title }
-                    let source_store = store.Store(home: cfg.home, id: source_id, workspace:, provider: cfg.provider, model: model)
-                    match store.fork(cfg.home, source_store, at, fresh, base_title, model) {
-                      Ok(_) => {
-                        session_id = fresh
-                        session_ready = true
-                        title_attempted = true
-                        session_title = store.fork_title(base_title)
-                        let fork_store = store.Store(home: cfg.home, id: fresh, workspace:, provider: cfg.provider, model: model)
-                        let totals = store.totals(fork_store) ?? { |_| store.Totals(inputs: 0, outputs: 0) }
-                        state = forked_screen(restored_entries(cfg.home, fresh, []), totals.inputs, totals.outputs, session_title, source_id)
-                        view_scroll = 0
-                        if at < prompts.len() { composer = input.replace(composer, prompts[at]) }
-                        panel_ctx = {...panel_ctx, session_id: fresh, session_saved: true, turns: committed_turns(cfg.home, fresh), rules: []}
-                      }
-                      Err(cause) => { state = screen.apply(state, .ShowSystem("session", f"Unable to fork the session: {clip_text(cause.message, 120)}")) }
+                # A source with subagents the fork point includes asks FX's question first;
+                # without any the fork happens on the row.
+                var copyable = 0
+                let source_store = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: model)
+                match store.fork_point(cfg.home, source_store, at) {
+                  Ok(point) => {
+                    match child.children_at(cfg.home, session_id, point.cut_ts) {
+                      Ok(found) => { copyable = found.len() }
+                      Err(_) => {}
                     }
                   }
-                  Err(_) => { state = screen.apply(state, .ShowSystem("session", "Unable to fork the session.")) }
+                  Err(_) => {}
+                }
+                if copyable > 0 {
+                  ov = {...ov, question: copyable}
+                } else {
+                  ov = overlay.State()
+                  let base_title = if session_title.is_empty() { "Untitled session" } else { session_title }
+                  match fork_session(cfg, workspace, model, session_id, base_title, at, prompts, composer, false) {
+                    Ok(forked) => {
+                      session_id = forked.session
+                      session_ready = true
+                      title_attempted = true
+                      session_title = forked.title
+                      state = forked.screen
+                      view_scroll = 0
+                      composer = forked.composer
+                      panel_ctx = {...panel_ctx, session_id: forked.session, session_saved: true, turns: forked.turns, rules: []}
+                    }
+                    Err(cause) => { state = screen.apply(state, .ShowSystem("session", f"Unable to fork the session: {clip_text(cause.message, 120)}")) }
+                  }
                 }
               }
             } else if menu {

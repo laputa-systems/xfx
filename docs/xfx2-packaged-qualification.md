@@ -384,3 +384,17 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   `943ea5d0…` and `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the
   original 46 cases and lack the new four until they are re-recorded on
   Linux; a packaged qualification re-run is needed then.
+- **Manifest digest since the fork-detail lane (2027-01-03).** The macOS reference
+  `tests/fx-parity/manifest.json` gained `T16-fork-pinning` (8 checkpoints,
+  recorded from the same FX binary `dd461d7f…`; see
+  [xfx2-fx-capture.md](xfx2-fx-capture.md)), so its SHA-256 is now
+  `e5fd1449d874266b30260b9b6bbc01ed5fcf612200b920b54aeee2b69e94af5a`
+  (51 cases, 130 checkpoints) instead of `3a15d1c1…` (50 cases, 122
+  checkpoints); the case also opens and closes `/status` in the fork without a
+  checkpoint (its Auth, Step limit and Build rows are F07's known differences,
+  accepted only for F07). `dev/parity/accepted.json` (`770bb9d7…`) is unchanged
+  and still valid because T16 passes exactly on the five checkpointed screens.
+  The Linux manifests (`tests/fx-parity-linux-x86_64` `943ea5d0…` and
+  `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the original 46 cases
+  and lack T16 (and the pickers lane's four) until they are re-recorded on
+  Linux.

@@ -283,7 +283,6 @@ export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int, curren
   let bounded = if ordered.len() > LIST_LIMIT { ordered[0..LIST_LIMIT] } else { ordered }
   var workspace_col = 0
   var age_col = 0
-  var turns_col = 0
   var leaves: List[Str] = []
   var ages: List[Str] = []
   var turn_texts: List[Str] = []
@@ -296,7 +295,6 @@ export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int, curren
     turn_texts += [turns]
     if tui.cell_width(leaf) > workspace_col { workspace_col = tui.cell_width(leaf) }
     if tui.cell_width(age) > age_col { age_col = tui.cell_width(age) }
-    if tui.cell_width(turns) > turns_col { turns_col = tui.cell_width(turns) }
   }
   var items: List[overlay.SessionItem] = []
   var ids: List[Str] = []
@@ -308,7 +306,6 @@ export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int, curren
     let age_gap = age_col - tui.cell_width(ages[index])
     if age_gap > 0 { detail += " ".repeat(age_gap) ?? "" }
     detail += ages[index] + " · " + turn_texts[index]
-    detail += " ".repeat(turns_col - tui.cell_width(turn_texts[index])) ?? ""
     items += [overlay.SessionItem(title: bounded[index].title, detail:)]
     ids += [bounded[index].id]
   }

@@ -7,6 +7,7 @@ use fs
 use json
 use net
 use process
+use session.child
 use session.store as store
 use time
 use tui.input as input
@@ -364,5 +365,205 @@ test tui_pickers_write_settings_apply_theme_and_fork_over_a_pty {
     assert final_settings.statusline_session == true and final_settings.statusline_context == true
     assert final_settings.theme == "mine"
     assert "\"keep\"" in settings_of(fx_home)
+  }
+}
+
+# The loopback provider for the fork-with-subagents drive: answers any model request and
+# exits once the drive writes `stop`.
+proc serve_idle(listener: TcpListener, home: Path) {
+  loop {
+    break when (home / "stop").exists() ?? false
+    let accepted = listener.accept(timeout: 100ms)
+    if let Ok(peer) = accepted {
+      let body = read_request(peer)?
+      let request = json.decode(body)?.require(Request)?
+      if "Generate a short title" in body {
+        answer_sse(peer, title_sse(request.model))
+      } else {
+        answer_sse(peer, reply_sse(request.model, "unexpected reply", 1, 1))
+      }
+    }
+  }
+  Ok(())
+}
+
+proc drive_fork_children(master: Int, replica: Int, tty_name: Str, home: Path, fx_home: Path, runtime: Path, root: Path, modules: Str, source_id: Str) {
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
+  let saved = unix.tty_attrs(replica)?
+  assert saved.echo and !saved.raw
+  let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' COLORTERM='truecolor' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --auto --provider omlx --model local-model --effort low --resume {source_id} 2>{home}/child.err"
+  let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'"])
+  let _child = unix.spawn_with_tty(command, tty: tty_name)?
+  var text = ""
+  var tail = b""
+  var ready_tries = 0
+  while text.find("session resumed") == null and ready_tries < 400 {
+    ready_tries += 1
+    let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
+    if !ready.is_empty() {
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
+    }
+  }
+  assert text.find("session resumed") != null, f"no resumed frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  text = wait_frame(master, text, "first reply", 100)?
+
+  # /fork on a source with a subagent asks FX's question in place of the list.
+  send(master, "/fork\r")
+  text = wait_frame(master, text, "Select a prompt to fork before", 100)?
+  let menu = last_frame(text)
+  assert "1  first prompt" in menu and "Fork at this exact point" in menu, menu
+  send(master, "\r")
+  text = wait_frame(master, text, "Bring 1 subagent into the fork?", 100)?
+  text = wait_frame(master, text, "n or esc no", 100)?
+  let question = last_frame(text)
+  assert "Fork" in question and "first prompt" in question, question
+  assert "enter yes" in question and "n or esc no" in question, question
+  assert !("1  first prompt" in question), question
+
+  # Enter answers yes: the fork takes a copy of the subagent under itself.
+  send(master, "\r")
+  text = wait_frame(master, text, "session forked: first prompt (fork)", 100)?
+  let forked = last_frame(text)
+  assert "Resume the original session with:" in forked, forked
+  assert f"fx --resume {source_id[0..8]}" in forked, f"the fork notice did not name the source: {forked}"
+  let after_first = [entry.name for entry in fs.children(fx_home / "sessions/v2", ordered: true)? if entry.kind == "dir"]
+  var fork_id = ""
+  for name in after_first {
+    continue when name == source_id or name == "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5"
+    let known = child.load(fx_home, name)?
+    if known == null { fork_id = name }
+  }
+  assert !fork_id.is_empty(), f"no fork session among {json.encode(after_first)?}"
+  guard let origin = store.fork_origin(fx_home, fork_id)? else { fail "the fork recorded no origin" }
+  assert origin.id == source_id, origin.id
+  let fork_summary = store.inspect(fx_home, fork_id)?
+  assert fork_summary.turns == 1 and fork_summary.title == "first prompt (fork)", f"{fork_summary.turns} {fork_summary.title}"
+  # The fork's own subagent is a copy parented to the fork; the source's child is untouched.
+  guard let source_kid = child.load(fx_home, "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5")? else { fail "the source's child record is gone" }
+  assert source_kid.parent == source_id and source_kid.state == child.STATE_COMPLETED
+  var copied = ""
+  let entries = fs.children(fx_home / "sessions/v2", ordered: true)?
+  for entry in entries {
+    continue unless entry.kind == "dir"
+    let loaded = child.load(fx_home, entry.name)?
+    if let record = loaded {
+      if record.parent == fork_id {
+        copied = entry.name
+        assert record.state == child.STATE_COMPLETED and record.prompt == "child task", record.prompt
+        if let result = record.result { assert result.text == "child answer", result.text } else { fail "the copied child lost its result" }
+        guard let kid_origin = store.fork_origin(fx_home, entry.name)? else { fail "the copied child has no origin" }
+        assert kid_origin.id == "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5", kid_origin.id
+        assert store.inspect(fx_home, entry.name)?.turns == 1
+      }
+    }
+  }
+  assert !copied.is_empty(), "the fork did not copy the source's subagent"
+
+  # A fork of the fork asks again; `n` forks without bringing its subagent.
+  send(master, "/fork\r")
+  text = wait_frame(master, text, "Select a prompt to fork before", 100)?
+  send(master, "\r")
+  text = wait_frame(master, text, "Bring 1 subagent into the fork?", 100)?
+  send(master, "n")
+  # The second fork's notice names the first fork as its source; the first notice named the
+  # source session, so this line appears only on the new fork's screen.
+  text = wait_frame(master, text, f"fx --resume {fork_id[0..8]}", 100)?
+  let after_second = [entry.name for entry in fs.children(fx_home / "sessions/v2", ordered: true)? if entry.kind == "dir"]
+  var fork_two = ""
+  for name in after_second {
+    continue when name == source_id or name == "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5" or name == fork_id or name == copied
+    let known = child.load(fx_home, name)?
+    if known == null { fork_two = name }
+  }
+  assert !fork_two.is_empty(), f"no second fork among {json.encode(after_second)?}"
+  var parented = 0
+  for entry in entries {
+    continue unless entry.kind == "dir"
+    let loaded = child.load(fx_home, entry.name)?
+    if let record = loaded {
+      if record.parent == fork_two { parented += 1 }
+    }
+  }
+  assert parented == 0, f"`n` still copied {parented} subagent(s) into the fork"
+
+  # /resume shows the fork by its (fork) title, not the session on screen.
+  send(master, "\u{15}")
+  pause(150)
+  send(master, "/resume\r")
+  text = wait_frame(master, text, "Current workspace", 100)?
+  let picker = last_frame(text)
+  assert "first prompt (fork)" in picker, picker
+  send(master, "\u{1b}")
+  pause(200)
+
+  send(master, "\u{3}\u{3}")
+  var tries = 0
+  var status = ""
+  while tries < 500 {
+    tries += 1
+    if !(unix.poll_fd(master, ["readable"], timeout_ms: 10)?).is_empty() {
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
+    }
+    status = (home / "status.txt").read_text() ?? { |_| "" }
+    break when status == "tui=0\n"
+    time.sleep(10ms)
+  }
+  assert tries < 500, f"tui child did not exit; last frame: {last_frame(text)}; err={(home / "child.err").read_text() ?? "none"}"
+  Ok(())
+}
+
+test tui_pickers_fork_asks_for_and_copies_subagents_over_a_pty {
+  let root = fs.cwd()?.resolve()?
+  let xsh = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let fx_home = home / ".fx"
+    fx_home.mkdir()
+    (home / "work").mkdir()
+    (home / "work/xsht-config.ini").write(f"module_path = {root}/src\n  {root}/.work/tmp/xsh\n  {modules}\n")
+    let listener = net.listen("127.0.0.1", 0)?
+    let metadata = {context_window: 131072, max_output_tokens: 8192}
+    let provider = {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}, model_metadata: {"local-model": metadata}}
+    let settings = {provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}}
+    (fx_home / "settings.json").write(json.encode(settings)?)
+    let work_path = f"{home / "work"}"
+    let source_id = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+    let kid_id = "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5"
+    let source = store.begin(fx_home, work_path, source_id, "omlx", "local-model", false)?
+    let kid = store.begin(fx_home, work_path, kid_id, "omlx", "local-model", false)?
+    store.pending(kid, [{role: "user", content: "child task"}])
+    store.finish(kid, [{role: "user", content: "child task"}, {role: "assistant", content: "child answer"}], [{prompt_tokens: 2, output_tokens: 3}])
+    let stamp = time.now()
+    child.save(fx_home, kid_id, child.ChildRecord(parent: source_id, owner: source_id, workspace: work_path, prompt: "child task",
+      created_at: stamp, updated_at: stamp, model: "local-model", effort: "low", state: child.STATE_COMPLETED, mode: child.MODE_BACKGROUND,
+      attempts: 1, result: child.make_result("child answer", 1, 2, 3)))? 
+    store.pending(source, [{role: "user", content: "first prompt"}])
+    store.finish(source, [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}], [{prompt_tokens: 4, output_tokens: 5}])
+    let title: Map[Any] = {title: "first prompt", prompt_tokens: 2, output_tokens: 0}
+    (fx_home / f"sessions/v2/{source_id}/title.json").write(json.encode(title)?)
+    let pty = unix.open_pty()?
+    defer unix.close_fd(pty.master)
+    defer unix.close_fd(pty.replica)
+    let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
+      if job == "listen" {
+        serve_idle(listener, home)
+        "listen"
+      } else {
+        drive_fork_children(pty.master, pty.replica, pty.name, home, fx_home, xsh, root, modules, source_id)
+        (home / "stop").write("1")
+        "drive"
+      }
+    } |> collect()
+    assert "listen" in outcomes and "drive" in outcomes
   }
 }

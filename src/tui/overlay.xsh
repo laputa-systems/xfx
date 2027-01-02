@@ -41,13 +41,15 @@ export type Context = {
   slash_categories: Bool = true,
 }
 
-## What the open surface shows and which row it selects.
+## What the open surface shows and which row it selects; `question` is FX's fork question:
+## how many of the source's subagents the fork may bring, 0 when it is not asking.
 export type State = {
   surface: Surface = None,
   selected: Int = 0,
   category: Int = 0,
   window_start: Int = 0,
   query: Str = "",
+  question: Int = 0,
 }
 
 ## One composed panel: its rows between the dividers, its hint text (empty
@@ -545,8 +547,34 @@ pure resume_panel(state: State, ctx: Context, palette: commands.Palette, width: 
   Panel(rows:, hint: "↑↓ navigate     tab scope     enter resume     esc close", composer: true)
 }
 
-# The /fork menu: Fork N, the prompt rows and the exact-point row.
+# The fork question FX draws in place of the prompt list after a row is chosen while the
+# source had subagents at the fork point (`fork_menu_presentation.zig` `QuestionLayout`):
+# `Fork`, the chosen prompt and `Bring N subagent(s) into the fork?`, with the yes/no hint.
+pure fork_question_panel(state: State, ctx: Context, palette: commands.Palette, width: Int) -> Panel {
+  let prompts = ctx.fork_prompts
+  let selected = if state.selected < prompts.len() { state.selected } else { 0 }
+  let prompt = if prompts.is_empty() { "" } else { prompts[selected] }
+  let label = if prompt.trim().is_empty() { "(empty prompt)" } else { prompt }
+  let text_width = if width > 3 { width - 3 } else { 1 }
+  let count = state.question
+  let question = if count == 1 { "Bring 1 subagent into the fork?" } else { f"Bring {count} subagents into the fork?" }
+  var rows: List[List[style.Span]] = []
+  rows += [style.append(style.empty_row(), "Fork", palette.selected)]
+  rows += [style.empty_row()]
+  var preview = style.append(style.empty_row(), "  ", style.plain())
+  preview = style.append(preview, ellipsize(label, text_width), palette.dim)
+  rows += [preview]
+  rows += [style.empty_row()]
+  var asking = style.append(style.empty_row(), "  ", style.plain())
+  asking = style.append(asking, ellipsize(question, text_width), palette.selected)
+  rows += [asking]
+  Panel(rows:, hint: "enter yes     n or esc no", composer: true)
+}
+
+# The /fork menu: Fork N, the prompt rows and the exact-point row; `Fork`'s subagent question
+# once a row is chosen.
 pure fork_panel(state: State, ctx: Context, palette: commands.Palette, width: Int) -> Panel {
+  return fork_question_panel(state, ctx, palette, width) when state.question > 0
   let prompts = ctx.fork_prompts
   var rows: List[List[style.Span]] = []
   var title = style.append(style.empty_row(), f"Fork {prompts.len()}", palette.selected)

@@ -18,6 +18,7 @@ use permission.rules as permission
 use random
 use session.admission
 use session.child_process as runner
+use session.store
 use time
 use turn.step
 
@@ -802,6 +803,80 @@ export proc list_workspace(home: Path, workspace: Str, caller: Str) -> Result[Li
     }
   }
   Ok(rows)
+}
+
+## The children a fork of `parent_id` at the fork point `cut_ts` takes (FX's `forkChildren`):
+## every child record whose `parent` is `parent_id` and that existed at or before the fork
+## point's line timestamp, in id order.
+export proc children_at(home: Path, parent_id: Str, cut_ts: Int) -> Result[List[ChildEntry], Error] {
+  let base = home / "sessions/v2"
+  return Ok([]) unless base.is_dir() ?? false
+  let children = fs.children(base, ordered: true) ?? { |cause| return Err(cause) }
+  let rows: List[ChildEntry] = collect {
+    for item in children {
+      guard item.kind == "dir" else { continue }
+      continue unless valid_id(item.name) or rx"^[A-Za-z0-9_-]{1,128}$".matches(item.name)
+      guard let found = load(home, item.name)? else { continue }
+      continue unless found.parent == parent_id
+      continue when found.created_at > cut_ts
+      yield ChildEntry(item.name, found)
+    }
+  }
+  Ok(rows)
+}
+
+## Copy a fork's share of a source session's subagents into `fork_id` (FX's
+## `openForkWithChildren` copies each child the source had at the fork point): each child in
+## `children_at(home, source_id, cut_ts)` gets a new child session whose journal holds the
+## source child's records written at or before `cut_ts` — a turn still open there ends
+## `cancelled` — and a child record under `fork_id` with the source's workspace, prompt, model,
+## effort, mode, scope metadata and outcome. Work still open at the fork is `cancelled`, has
+## no pending question, steering or lease, and owes its new parent no report. The source's
+## children and their journals are untouched. A child with no session journal to copy is
+## skipped, as FX's `copyableAtFork` leaves out a child whose log was lost.
+export proc fork_children(home: Path, source_id: Str, fork_id: Str, cut_ts: Int) -> Result[List[ChildEntry], Error] {
+  fail "invalid fork session id" unless valid_id(fork_id) or rx"^[A-Za-z0-9_-]{1,128}$".matches(fork_id)
+  let children = children_at(home, source_id, cut_ts)?
+  let copies: List[ChildEntry] = collect {
+    for entry in children {
+      let record = entry.record
+      let copy_id = random.secure_bytes(16)?.hex()
+      fail "cannot allocate a child session" if copy_id.is_empty()
+      guard store.fork_child_journal(home, entry.id, copy_id, cut_ts)? != null else { continue }
+      let open = is_active(record.state)
+      let state: ChildState = if open { Cancelled } else { record.state }
+      let copied = ChildRecord(
+        v: 1,
+        parent: fork_id,
+        owner: fork_id,
+        workspace: record.workspace,
+        prompt: record.prompt,
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+        model: record.model,
+        effort: record.effort,
+        state:,
+        mode: record.mode,
+        attempts: record.attempts,
+        result: record.result,
+        error: if open { null } else { record.error },
+        worktree: record.worktree,
+        branch: record.branch,
+        base_revision: record.base_revision,
+        writable_paths: record.writable_paths,
+        attempt_limit: record.attempt_limit,
+        acceptance_proof: record.acceptance_proof,
+        stop_on: record.stop_on,
+        route: record.route,
+        route_status: record.route_status,
+        routes_tried: record.routes_tried,
+        fallback_detail: record.fallback_detail,
+      )
+      save(home, copy_id, copied)
+      yield ChildEntry(copy_id, copied)
+    }
+  }
+  Ok(copies)
 }
 
 ## The active child holding one worktree lease in this home, or null when the lease is free.

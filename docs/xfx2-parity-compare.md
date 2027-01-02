@@ -353,6 +353,31 @@ accepted-differences manifest `dev/parity/accepted.json` is unchanged and
 valid because the new cases pass exactly. Capture details for the four new
 cases are in [xfx2-fx-capture.md](xfx2-fx-capture.md).
 
+**Fork detail lane (2027-01-03).** The macOS manifest `tests/fx-parity/` now
+holds **51 cases / 130 checkpoints** (SHA-256
+`e5fd1449d874266b30260b9b6bbc01ed5fcf612200b920b54aeee2b69e94af5a`): the 50
+above plus `T16-fork-pinning` (8 checkpoints: three turns, the fork menu moved
+up to the second prompt, the fork before it with the notice, the raw `Resume
+the original session with:` / `fx --resume <source id>` block and the composer
+prompt, `/resume` listing the source, the fork-of-fork menu, the fork of the
+fork with one ` (fork)` mark, `/resume` listing the fork before its source, and
+closed). The case opens and closes `/status` in the fork without a checkpoint
+because its Auth, Step limit and Build rows are F07's known differences,
+accepted only for F07. `bun dev/parity/compare.ts --check --accepted
+dev/parity/accepted.json --wait-ms 30000 --only
+T16-fork-pinning,T08-fork-session,T12-fork-enter,T06-resume-picker,T09-new-session,G01-boot-idle-80x24`:
+**6 cases = 6 PASS, 0 DIFF/MISSING/TIMEOUT/ERROR; 22 checkpoints = 22 PASS**;
+both negative controls detected; the accepted manifest (`770bb9d7…`) is
+unchanged (0 applicable, 0 used, 6 host-skipped). `bun dev/parity/capture.ts
+--check`: **51 cases, 130 checkpoints, 0 failed**. The new case exposed one
+picker difference outside the fork itself: XFX's `/resume` rows padded the
+turn-count column with a trailing space on the selected row, so
+`src/tui/sessions.xsh` no longer pads the turns text (FX aligns the workspace
+and age columns only); `T16`'s `resume-lists-original-and-fork` now matches
+cell-for-cell. The Linux manifests (`tests/fx-parity-linux-x86_64/`,
+`tests/fx-parity-linux-aarch64/`) still hold the original 46 cases until they
+are re-recorded on Linux.
+
 The snapshot below is the 2027-01-01 inventory at main `cdbef77` (recorded
 before the screen/title/streaming lanes); it is kept as the record of the
 starting point, not the current result.

@@ -39,6 +39,31 @@ driver and the FX gateway list it at `/coding-agent/v1/models`. The Linux
 manifests are not re-recorded yet and still hold the original 46 cases; they
 are re-recorded on Linux later by the captain.
 
+**Fork detail case (2027-01-03, macOS only for now).** `capture.ts --record
+--attempts 2 --only T16-fork-pinning` merged `T16-fork-pinning` (8 checkpoints;
+`screens_identical=true`, stdout bytes differ by one frame as in other
+repaint-varying cases) into `tests/fx-parity/` from the same binary
+(`dd461d7f…`), so the macOS capture now holds 51 cases (SHA-256 `e5fd1449…`,
+130 checkpoints): `three-turns` (three prompt/reply turns, statusline
+`in11 · ↓15`), `fork-menu-before-second` (the menu moved up two rows to the
+second prompt), `forked-before-second` (one restored turn, `» session forked:
+first prompt (fork)`, the raw `Resume the original session with:` / `fx --resume
+<source id>` block, `second prompt` back in the composer, statusline `?/256k ·
+CH? · auto80% · in5 · ↓5 · cost?`), `resume-lists-original` (that screen plus
+`Sessions 1` with `first prompt  workspace · now · 3 turns`),
+`fork-of-fork-menu` (the fork's `Fork 1` menu), `fork-of-fork` (the same notice
+with the first fork as source and one ` (fork)` mark),
+`resume-lists-original-and-fork` (`Sessions 2`: `first prompt (fork)  workspace ·
+now · 1 turn` then `first prompt  workspace · now · 3 turns`), and `closed`.
+Between the two `/resume` checkpoints the case opens and closes `/status` in
+the fork without a checkpoint (FX's panel shows the fork's own session id,
+`saved` and `Turns 1`, no origin row; its Auth, Step limit and Build rows are
+the F07 differences accepted only for F07). The capture's fake gateway scripts
+no subagent turn, so FX's `Bring N subagent(s) into the fork?` question and
+child copies are read from the FX source, not frozen here. The manifest SHA-256
+is now `e5fd1449d874266b30260b9b6bbc01ed5fcf612200b920b54aeee2b69e94af5a` (was
+`3a15d1c1…`).
+
 - `tests/fx-parity/manifest.json` — reference metadata: FX binary path and
   SHA-256, version, build revision, source checkout revision, host and tmux
   versions, terminal environment (`TERM`, `COLORTERM`, `COLORFGBG`), theme,
