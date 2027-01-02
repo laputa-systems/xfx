@@ -7,12 +7,12 @@ is [xfx2-fx-inventory.md](xfx2-fx-inventory.md).
 ## What is frozen
 
 `tests/fx-parity/` is the macOS arm64 reference capture (FX 0.0.21 built at
-`aa4dc93ca90a`); it holds 47 cases since `T13-restored-tool-history` was
-recorded on 2027-01-02. `tests/fx-parity-linux-x86_64/` and
-`tests/fx-parity-linux-aarch64/` are the Linux captures of the original 46
-cases (T13 is macOS-only until the Linux sets are re-recorded on the Linux
-hosts), recorded with the Linux FX 0.0.21 binaries built from `aa1d57ed` (see
-"Linux" below); each directory is a self-contained reference set with its own
+`aa4dc93ca90a`); it holds 61 cases after the pickers, fork, nav/settings, restored-history and panels lanes merged: the original 46 plus `G10-picker-applies-model`, `G11-settings-toggle-persists`, `G12-theme-from-file`, `T12-fork-enter`, `T16-fork-pinning`, `T14-transcript-pageup-pagedown`, `T15-full-transcript`, `G17`–`G20`, `T13-restored-tool-history`, `S10-question-freeform`, `S11-question-batch` and `S12-approval-file-review`, all recorded with the same binary `dd461d7f…`; manifest SHA-256
+`dd5eeca3ddefd7b4dc0a9f77785ed01c6d4707eef75649444a2225561aa99dcd` (178 checkpoints; see [xfx2-parity-compare.md](xfx2-parity-compare.md)).
+`tests/fx-parity-linux-x86_64/` and `tests/fx-parity-linux-aarch64/` are the
+Linux captures of the original 46 cases, recorded with the Linux FX 0.0.21
+binaries built from `aa1d57ed` (see "Linux" below) and pending re-recording with
+the new cases; each directory is a self-contained reference set with its own
 `manifest.json` (`schema` stays `xfx2.fx-parity/v1`, `host` records
 `platform`/`arch`/`tmux`, `fx.sha256` names that set's Linux binary),
 cases/<id>/tape.fxtape and expected.json.
@@ -22,7 +22,7 @@ capture `tests/fx-parity/` gained four cases recorded from the same FX binary
 (`dd461d7f…`) with a partial `capture.ts --record --attempts 2 --only
 G10-picker-applies-model,G11-settings-toggle-persists,G12-theme-from-file,T12-fork-enter`
 (which merges into the manifest and keeps the 46 frozen cases unchanged), so
-it now holds 50 cases: `G10-picker-applies-model` (3 checkpoints: the picker
+the pickers part is 50 cases (with the panels lane's three S cases the manifest holds 53 cases / 133 checkpoints, SHA-256 `b69d49c1fb085a6460e580297ea440f73cf1e3e5d432ee6ccfcfbd135954279c`): `G10-picker-applies-model` (3 checkpoints: the picker
 with two catalog models, the selection moved, and the picked screen with
 `Switched to openai/gpt-5-mini (effort: default, speed: normal)` and the
 `model=process_override` notice under `FX_MODEL`), `G11-settings-toggle-persists`

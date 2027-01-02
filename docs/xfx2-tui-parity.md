@@ -338,14 +338,78 @@ turn waits; the cursor is hidden at the hint row.
   `fg=255`, `    2. Yes, and don't ask again for this exact command`, `    3. No`), rule and the
   hint `1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel` (`fg=245`).
   Keys `1`–`3` (and `y`/`n`, ↑↓/Enter/Esc) answer the existing permission request file; the
-  running tool row above turns `● Ran printf, echo ✓`. Non-shell tools show the same panel with
-  their target (`Would you like to allow <key>?`); FX's full-screen file diff review is not
-  captured and not implemented (see "What remains").
-- **Question** (`question_ui.zig`, S05): rule, the bold question title (`  Pick one?`), options
-  `    1) Alpha` with the description in a column (37 for width ≥ 72, 29 for ≥ 52), the selected
-  option bold `fg=255`, others `fg=245`, a freeform `Other` option appended automatically, rule
-  and hint `1–3 choose now    ↑↓ options    enter answer    esc cancel`. Choosing an option
-  answers the `ask_user_question` tool and adds the resolution `  1) Pick one?` / `     Alpha`.
+  running tool row above turns `● Ran printf, echo ✓`. Other non-file tools show the same panel
+  with their target (`Would you like to allow <key>?`).
+- **File-change review** (`approval_screen.zig` `paintFileApproval`, `approval_ui.zig`
+  `composeFileApproval*`, S12): a `write_file` or `edit_file` permission request in `ask` or
+  `auto` mode renders FX's full-screen review instead of the footer panel. The turn's permission
+  request carries the tool arguments as `raw_input` (`path`/`content` for write_file,
+  `path`/`old_string`/`new_string` for edit_file); the TUI reads the file's current content from
+  the workspace at approval time (`src/tui/app.xsh` `approval_of`, `file_at`, `file_after`) and
+  stores the before/after content, the action `Write` or `Edit` and the path on
+  `screen.Permission`. A pending running write/edit call is omitted from the transcript, as FX
+  shows no tool row until the change is approved (the earlier completed calls stay).
+  The document (`panels.file_review_rows`) is: the transcript rows, a blank row and a solid
+  `─` divider (`fg=240`), the diff rows, then the chrome — dotted `┄` divider (`fg=240`), the
+  bold header `  Permission needed · Review change` with the right-aligned action (`Write`/`Edit`
+  `fg=245`) and stats ` · +N  -M` (`fg=252`, shown only when the change has any addition or
+  deletion; the ` · ` and two-space separator are unstyled, two-column right margin), a blank
+  row, the question `  <bold path>  ·  Apply this change?` (the path shortened from the left
+  with `…` when it does not fit), a blank row, choices `  ❯ 1  Apply once` (selected bold
+  `fg=255`), `    2  Apply + allow workspace file access for this session` (ordinal `fg=245`,
+  label default), `    3  Don't apply`, a blank row, the solid divider and the hint
+  `  1–3 choose now    ↑↓ options    tab amend    enter confirm    esc cancel` (`fg=245`, two-space
+  inset). At 8–14 rows the spacers drop; under 8 rows only the choices show. The diff comes from
+  FX's LCS line diff (`diff.zig compute`): `  2 spaces + right-aligned number (at least 5 cells)
+  + space + sign + space + text`, number `fg=245`, a deletion `-` or addition `+` sign and text
+  `fg=252`, a context line dim `fg=245`, continuation rows indented 10 cells; equal runs keep
+  five context lines at each side of a change and elide the rest as `        ⋯ N unchanged lines ⋯`;
+  `No content changes` (nine-space prefix, dim) is the single row when both contents match;
+  trailing-newline-only changes add FX's `(trailing newline added)`/`(trailing newline removed)`
+  marker lines. Files too large for the LCS table fall back to FX's prefix/suffix diff
+  (`FallbackReview`). While the review is open the terminal switches to FX's alternate screen
+  with mouse tracking (`ESC[?1049h` then `ESC[?1000h ESC[?1006h`; `app_lifecycle.zig`
+  `enterAlternateScreen` / `setAlternateScreenMouseTracking`) and leaves it
+  (`ESC[?1000l ESC[?1006l ESC[?1049l`) before the next normal frame; the cursor is hidden on the
+  last row. Keys: `1`–`3` pick and answer at once (1 and 2 allow, 3 denies), ↑↓ move the choice,
+  Enter confirms it, Esc denies, Ctrl+C cancels the turn, Page Up/Down scroll the document when
+  it is taller than the terminal (the window shows the last `height` rows by default). FX's
+  `Review file` title, `Reveal once` choices and `equality_disclosure` intent are unreachable
+  in XFX because editable paths stay relative to the workspace, so a review always reads
+  `Review change` / `Apply`. Edit preview is the first unique `old_string` replacement applied to
+  the current content (a missing or ambiguous `old_string` leaves the content unchanged and
+  shows `No content changes`; FX refuses such an edit before asking).
+- **Question** (`question_ui.zig`, `question_prompt.zig`, `question_freeform_layout.zig`,
+  S05/S10/S11): the `ask_user_question` tool takes FX's batch schema (`questions: [{question,
+  options: [{label, description?}]}]`, 1–20 questions, 2–6 options each; unknown fields,
+  duplicate labels and malformed JSON refusal texts match FX, and a model-supplied `Other`
+  label is dropped because the panel appends the freeform slot last in every question). The
+  panel shows one page at a time: rule, the bold question title (`  Pick one?`), options
+  `    1) Alpha` with the description in its column (37 for width ≥ 72, 29 for ≥ 52), the
+  selected option bold `fg=255`, others `fg=245`; the last option is `Other`. Selecting `Other`
+  turns that row into the draft: prefix (`    3) `) and text bold `fg=255`, the cursor as an
+  inverse cell at the cursor position (an inverse space at the end), wrapped at the cell width
+  with a 7-cell continuation indent and a continuation row when the cursor ends a full row.
+  Typing inserts at the cursor (digits are text while `Other` is selected), Backspace/Delete,
+  ←/→, Home/End and the word/line kill keys edit the draft; Backspace never leaves the slot.
+  Up/Down wrap the selected option (moving off `Other` keeps its draft); ↑↓ over a multiline
+  draft move the cursor within it. Non-freeform `1`–`9` select immediately: a normal option is
+  stored as the answer and the panel advances to the next unanswered page, `Other` only selects
+  the freeform slot; Enter answers the current selection (a blank freeform draft is ignored).
+  Tab cycles the pages without answering, BackTab/Left (outside freeform) retreat to the
+  previous page, and a page revisited can be answered again. The hint row uses FX's widest
+  fitting variant: `1–N choose now    ↑↓ options    enter answer    esc cancel` for a single
+  predefined question, with `tab questions    ` inserted for a batch, the freeform variants
+  `type answer    ↑↓←→ cursor    shift+↑↓ options    …` and the compact
+  `↑↓ cursor · shift+↑↓ options · tab questions · enter answer · esc cancel`, and a batch
+  right-aligns `Question N of M` on the same `fg=245` row (gap padded in `fg=245`, flush to the
+  terminal width). When every page is answered the panel closes and the transcript gains one
+  block of resolution rows, `  1) First pick?` / `     Alpha` for each question in order with no
+  blank row between pairs; the answer row is dim `fg=245`. Esc cancels the turn (the tool returns
+  FX's `(user cancelled the question)`), Ctrl+C cancels and arms exit. The protocol is one
+  `question.json` for the whole batch (`{id, call_id, questions}`) and one `answer.json` written
+  when the last page is answered (`{id, answers: [Str]}` aligned with the questions); the tool
+  result is FX's compact JSON array `[{"question": ..., "answer": ...}]`.
 
 ## Auto safety review
 
@@ -399,6 +463,18 @@ Because the title request starts at prompt submission alongside the turn (see
 "Session titles" below), its two input tokens join the statusline while the
 turn still streams: T02's `esc-armed` and T04's `resized-140x36` show
 `in2 · ↓0 · cost?` exactly as FX does.
+
+Panels lane (3 cases, 11 checkpoints; see [xfx2-parity-compare.md](xfx2-parity-compare.md) for the capture table):
+
+| Case (checkpoints) | Result after |
+| --- | --- |
+| S10-question-freeform (4) | PASS (`question`, `other`, `typed`, `final`) |
+| S11-question-batch (4) | PASS (`first`, `second`, `second-typed`, `final`) |
+| S12-approval-file-review (3) | PASS (`write-review`, `edit-review`, `final`; alternate screen + mouse tracking modes included) |
+
+Lane run (`compare.ts --check --only S04…,S05…,S10…,S11…,S12… --no-splits`):
+5 PASS, 15/15 checkpoints, both negative controls detected; S04 and S05 stay
+PASS with the new panel code.
 
 Full 46-case run on the merged tree (`bun dev/parity/compare.ts --check`):
 **45 PASS, 1 DIFF (F07), 0 MISSING/TIMEOUT/ERROR; 105 checkpoints compared,
@@ -699,7 +775,23 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
 
 ## What remains
 
-- **Restored history leftovers**: restored turns now render through the FX tool-group projection (`T13`); an interrupted restored turn's unanswered tool call has no `● Tool completion was not reported: <name>` row (calls without a stored result are left out), and stored question resolutions are not replayed. FX's full-screen file-change approval review, freeform typing in the question `Other` option and multi-question question batches are not implemented. The Ctrl+O pager covers the inline transcript's prompt, reply, turn and notice rows (T15), but not FX's full-only startup notices (session assembly, skills, the FX_RECORD recording notice), full tool output and diff expansion, or model-call rows for restored turns (see "Transcript paging and the full transcript pager").
+- **Restored history leftovers**: restored turns now render through the FX tool-group projection (`T13`); an interrupted restored turn's unanswered tool call has no `● Tool completion was not reported: <name>` row (calls without a stored result are left out), and stored question resolutions are not replayed. The Ctrl+O pager covers the inline transcript's prompt, reply, turn and notice rows (T15), but not FX's full-only startup notices (session assembly, skills, the FX_RECORD recording notice), full tool output and diff expansion, or model-call rows for restored turns (see "Transcript paging and the full transcript pager").
+- **File review edge cases**: the `Review file` / equality-disclosure path (external
+  targets) is unreachable in XFX; approval choice 2 grants only the same one-time
+  allow as choice 1 (no session workspace-grant rule is stored, as with the shell
+  panel); Tab amendment of the choice labels is not implemented; the diff falls back
+  to FX's prefix/suffix form above 40,000 LCS cells or 8,000 lines; a file whose
+  content is identical to the new text still opens the review (`No content changes`)
+  where FX's `ask` mode answers "No changes to <path>; it already contains the
+  requested content" without asking; scrolling uses PageUp/PageDown where FX also
+  scrolls with the mouse wheel and arrow keys.
+- **Question panel edge cases**: the compact freeform hints mention `shift+↑↓
+  options`, but only Tab (forward, wrapping) and BackTab/Left (back) change pages;
+  question titles and descriptions are drawn as written (no terminal-safe escaping
+  of model control bytes); freeform drafts are edited in one logical line beyond
+  pasted newlines, the cursor moves by the current row's column (no preferred
+  column across rows), and FX's tall-panel option window with `↑ N more` /
+  `↓ N more` markers is not implemented.
 - **Statusline**: the `/statusline [context|session|workspace]` command itself
   is not implemented (the `/settings` rows change and save the same
   `status_line` keys); `/status` differs from FX's frozen F07 screen at the

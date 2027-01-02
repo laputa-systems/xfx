@@ -350,13 +350,44 @@ pure activity_rows(view: screen.Screen, width: Int, palette: commands.Palette) -
   [style.clipped(row, width)]
 }
 
+# Consecutive resolved question rows are one batch block, with no blank row between pairs.
+pure question_pair(first: screen.Entry, second: screen.Entry) -> Bool {
+  match first {
+    screen.Question(_, _) => {}
+    else => { return false }
+  }
+  match second {
+    screen.Question(_, _) => { true }
+    else => { false }
+  }
+}
+
+# The view whose transcript omits a pending write/edit call: FX shows no tool row while a file
+# change waits for review, only the earlier completed calls.
+pure without_pending_file_call(view: screen.Screen) -> screen.Screen {
+  if view.entries.is_empty() { return view }
+  let last = view.entries[view.entries.len() - 1]
+  match last {
+    screen.ToolGroup(calls) => {
+      if calls.is_empty() { return view }
+      let pending = calls[calls.len() - 1]
+      if pending.status != "running" or (pending.name != "write_file" and pending.name != "edit_file") { return view }
+      let kept = calls[0..calls.len() - 1]
+      let before = view.entries[0..view.entries.len() - 1]
+      if kept.is_empty() { return {...view, entries: before} }
+      return {...view, entries: [@before, screen.ToolGroup(kept)]}
+    }
+    else => { return view }
+  }
+}
+
 ## The transcript rows from the welcome header down: blocks separated by one blank row,
 ## with a trailing blank row after a non-prompt block. A resumed session has no header.
 export pure transcript(view: screen.Screen, width: Int, palette: commands.Palette, workspace: Str = "", collapse: Bool = false, message_background: Bool = false) -> List[List[style.Span]] {
   var rows: List[List[style.Span]] = []
   if view.welcome { rows = welcome_coloured(palette) }
   for index in range(view.entries.len()) {
-    if index > 0 { rows += [style.empty_row()] }
+    if index > 0 and !question_pair(view.entries[index - 1], view.entries[index]) { rows += [style.empty_row()] }
     rows += entry_rows(view.entries[index], width, palette, workspace, collapse, message_background)
   }
   let show_activity = view.permission == null and view.question == null and (view.waiting != null or view.activity != null)
@@ -767,6 +798,17 @@ pure footer_rows(panel: overlay.Panel?, view: screen.Screen, draft: Str, width: 
   [@composer, style.empty_row(), statusline(view, chrome, width, exit_hint, palette)]
 }
 
+# The rows without trailing blank rows (the file review adds its own separator rows).
+pure drop_trailing_blanks(rows: List[List[style.Span]]) -> List[List[style.Span]] {
+  var out = rows
+  loop {
+    break when out.is_empty()
+    break when !out[out.len() - 1].is_empty()
+    out = out[0..out.len() - 1]
+  }
+  out
+}
+
 ## Compose one frame: transcript at the top, then the footer — the approval or question panel
 ## while a turn waits on the person, else the open overlay, else the composer and statusline.
 ## When the screen overflows the footer stays and the transcript scrolls above it. The
@@ -783,6 +825,14 @@ export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, he
   var footer: List[List[style.Span]] = []
   var panel_open = false
   if let permission = view.permission {
+    if !permission.action.is_empty() {
+      # A write/edit approval is FX's full-screen file review: transcript, diff preview and
+      # chrome as one document on the whole terminal, cursor hidden on the last row.
+      let filtered = without_pending_file_call(view)
+      let top = drop_trailing_blanks(transcript(filtered, width, palette, chrome.workspace, chrome.collapse_tool_calls))
+      let document = panels.file_review_rows(permission, top, width, height, palette, view.review_scroll)
+      return Frame(rows: document, cursor_row: if height > 0 { height - 1 } else { 0 }, cursor_col: 0, cursor_visible: false)
+    }
     footer = panels.approval_rows(permission, width, palette)
     panel_open = true
   } else if let question = view.question {

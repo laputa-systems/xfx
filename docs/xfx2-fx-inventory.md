@@ -49,10 +49,10 @@ setting (recorded under Gaps).
 | 4 Keybindings | 26 | 13 | 13 |
 | 5 Composer: edit, paste, multiline, history, external editor | 13 | 10 | 3 |
 | 6 Streaming, Markdown, code, diffs, tool calls | 18 | 17 | 1 |
-| 7 Permission prompts, approvals, questions | 13 | 9 | 4 |
+| 7 Permission prompts, approvals, questions | 13 | 12 | 1 |
 | 8 Session lifecycle: steer, cancel, retry, sessions, resume, resize, quit | 17 | 15 | 2 |
 | 9 Themes | 10 | 8 | 2 |
-| Total | 176 | 115 | 61 |
+| Total | 176 | 118 | 58 |
 
 (Counts are rows in the tables below; a row is counted once even when several
 capture cases verify it.)
@@ -243,13 +243,13 @@ provider-setup paths and `/trace` is a product diagnostic. Aliases: `/exit` →
 | Approval outcomes on screen | Choosing 1 closes the panel, tool row turns `● Ran printf, echo ✓`, then reply rows and the turn summary appear (`  0s (↑3 ↓10)`), statusline returns to `ask · …` | `approval_ui.zig`, `tool_group_projection.zig` | `S04` | capture |
 | Auto mode classifier | Bare/auto mode asks the gateway a `permission_decision` safety review for tool actions; a `clear` decision runs the action with no prompt (`M07` captured: `● Ran printf ✓`, `AUTO_TOOL_DONE`, summary `0s (↑4 ↓10)`); a `caution` with evidence holds it for review; a retry shows `Waiting for safety review · retrying in 1s (try 2)` | `src/core/permissions/auto_classifier.zig:5732`, `permission_gate.zig`, `src/gateway/client.zig` (permission_decision tool) | `M07-auto-classifier-shell` | capture+source |
 | Full access | No approval prompt for shell/edit/write/MCP/subagent; statusline note `Full access enabled: fx permission checks disabled` | `permissions.zig:93`, `permission_gate.zig` | `M01`, `M02`, `S02`, `S06`, `T01`–`T04` | capture+source |
-| File change review (approval screen) | Write/edit approvals show a full-screen file review: title `Permission needed · Review change` or `Permission needed · Review file`, diff preview with `No content changes`, path shortened `…/external/private.txt`, choices `1. Apply once`, `2. Apply + allow workspace file access for this session`, `3. Don't apply` (or `Reveal once` for external paths); hints `file_approval_screen_hint` | `src/ui/approval_screen.zig:899-901`, `approval_ui.zig:27`, `:2302-2312`, `approval_screen.zig:858` | none (Gaps) | source |
+| File change review (approval screen) | Write/edit approvals show a full-screen file review: title `Permission needed · Review change` or `Permission needed · Review file`, diff preview with `No content changes`, path shortened `…/external/private.txt`, choices `1. Apply once`, `2. Apply + allow workspace file access for this session`, `3. Don't apply` (or `Reveal once` for external paths); hints `file_approval_screen_hint` | `src/ui/approval_screen.zig:899-901`, `approval_ui.zig:27`, `:2302-2312`, `approval_screen.zig:858` | `S12-approval-file-review` (Review change write + edit review; alt screen + mouse modes); `Review file`/`Reveal once` (external equality disclosure) not captured | capture+source |
 | MCP/subagent approval | MCP tool approvals name `mcp docs.search`; choices `1. Allow once`, `2. Allow this MCP tool for this session`, `3. Deny`; subagent asks appear as `Subagent <name> needs permission` | `approval_ui.zig:2048`, `:2210`, `:2292` | none (Gaps) | source |
 | Remember/revoke rules | Approval choice 2 remembers a rule for the saved session; `/permissions remember allow\|deny <tool-name> <arguments-json>` and `/permissions revoke <rule-id>` manage rules; `/permissions` panel lists Configured rules, Session grants, Saved rules | `session_commands.zig:41`, `output_contracts.zig:2981`, `session_permission_state.zig` | `G08`, `F05` | capture+source |
 | Question panel (`ask_user_question`) | Panel under the prompt: rule; `  Pick one?` (bold); options `    1) Alpha                         first` (selected bold `fg=255`, description `fg=245`), `    2) Beta`, `    3) Other` (freeform option appended automatically); rule; hint `1–3 choose now    ↑↓ options    enter answer    esc cancel` | `src/ui/footer/question_ui.zig:98`, `:542`, `input_presentation.zig:188`, `src/core/agent/question_prompt.zig:59` | `S05-question-tool` | capture+source |
 | Question resolution | After choosing 1: transcript shows resolution `  1) Pick one?` / `     Alpha` then reply and summary (`  0s (↑2 ↓10)`); cancelled questions show `▪ Cancelled` | `question_ui.zig:847-900`, `question_resolution.zig` | `S05` | capture+source |
-| Question hint variants / freeform | Freeform answers use a text editor in the panel; hint variants include `type answer    ↑↓←→ cursor    shift+↑↓ options    tab questions    enter answer    esc cancel` | `input_presentation.zig:188`, `question_freeform_layout.zig` | none (Gaps) | source |
-| Full-screen approval view | A narrow terminal promotes inline approval to the full-screen review with `wheel scroll` in the hint | `approval_ui.zig:27`, `approval_screen.zig` | none (Gaps) | source |
+| Question hint variants / freeform | Freeform answers use a text editor in the panel; hint variants include `type answer    ↑↓←→ cursor    shift+↑↓ options    tab questions    enter answer    esc cancel`; `Other` replaces its label with the draft and an inverse cursor, and the batch hint right-aligns `Question N of M` | `input_presentation.zig:188`, `question_freeform_layout.zig` | `S10-question-freeform`, `S11-question-batch` | capture+source |
+| Full-screen approval view | A narrow terminal promotes inline approval to the full-screen review with `wheel scroll` in the hint; file reviews always use the full-screen alternate screen with mouse tracking | `approval_ui.zig:27`, `approval_screen.zig`, `app_lifecycle.zig:57-58` | `S12-approval-file-review` (file review modes); narrow inline promotion not captured | capture+source |
 
 ## 8. Session lifecycle: steer, cancel, retry, sessions, resume, resize, quit
 
@@ -396,8 +396,8 @@ later differential comparison checks the rendered result, not the file bytes.
   (the no-levels statusline note `effort: openai/gpt-5 has no levels to choose
   from` was seen in a probe, not frozen), `/usage`, `/allowlist`, `/workspace`,
   `/hook`, `/mods`, `/image(s)`, `/paste`, `/login`, `/logout`, `/credits`,
-  `/trace`, `/sandbox`, `/shell`, expanded diff lines in the file-approval
-  screen, full-screen file approval, MCP/subagent approvals, the retry row at
+  `/trace`, `/sandbox`, `/shell`, the `Review file` / `Reveal once` external
+  equality-disclosure review and its expanded diff variants, MCP/subagent approvals, the retry row at
   a checkpoint (only the recovered final state is frozen; the countdown/try
   token is normalized in `expect.ts`), full transcript screen (`Ctrl+O`
   alternate screen with timestamps; a probe shows its timestamped

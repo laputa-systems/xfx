@@ -132,6 +132,35 @@ Linux the XFX driver uses the pinned XSH release runtime (static musl
 harness with the recorded paths; `compare.sh --reference
 tests/fx-parity-linux-x86_64` works there too.
 
+## Approval, freeform and batch question cases (S10–S12)
+
+Three cases were added to `dev/parity/cases.ts` (row `S`) and recorded against
+the same macOS FX 0.0.21 (`dd461d7f…`) with the same scripted gateway; the
+gateway needed no change (it already passes `ask_user_question` and the file
+tools through):
+
+| Case | Checkpoints | What FX 0.0.21 shows (captured) |
+| --- | --- | --- |
+| `S10-question-freeform` | `question`, `other`, `typed`, `final` (4) | `Other` selected shows the empty draft with an inverse cursor and the `type answer    ↑↓←→ cursor    shift+↑↓ options    enter answer    esc cancel` hint; typed text replaces the row; the final transcript resolution is `  1) Pick one?` / `     custom answer` |
+| `S11-question-batch` | `first`, `second`, `second-typed`, `final` (4) | a two-question batch shows one page at a time with `tab questions` and a right-aligned `Question 1 of 2` / `Question 2 of 2`; option `1` answers page 1 and advances; `Other` on page 2 uses the compact `↑↓ cursor · shift+↑↓ options · tab questions · enter answer · esc cancel` hint; both resolutions appear as one block, no blank row between pairs |
+| `S12-approval-file-review` | `write-review`, `edit-review`, `final` (3) | in `--ask` mode a `write_file` shows the full-screen `Permission needed · Review change` with `Write · +2  -0`, path `new.txt  ·  Apply this change?` and choices `Apply once` / `Apply + allow workspace file access for this session` / `Don't apply`; after choice 1 applies it, an `edit_file` review shows `Edit · +2  -1` and `      1   alpha` / `      2 - beta` / `      2 + BETA` / `      3 + gamma`; the review runs on FX's alternate screen with mouse tracking (modes `alternate_screen: true`, `autowrap: true`, `mouse_tracking: true`) and leaves them on the decision; the final screen has both files' effects |
+
+The capture records `S12`'s final recap as `2 files changed +4 -1 · 0s (↑4 ↓15)`
+after the capture normalization zeroes the file-recap duration too (FX's
+recap lead `N files changed +A -D · [ran N commands · ]Ns` joins the turn
+summary durations already zeroed; before that, FX's recorded `1s` and XFX's
+`0s` differed on one cell; the normalization is a separate `FILE_RECAP_LEAD`
+rule so the recap prefix stays and the width holds). On the lane,
+`compare.ts --check --only S04-approval-shell-ask,S05-question-tool,S10-question-freeform,S11-question-batch,S12-approval-file-review --no-splits`
+passes 5 cases and 15 checkpoints (S04 2, S05 2, S10 4, S11 4, S12 3), with
+both negative controls detected, and the full `capture.ts --check` replays all
+49 cases (S10–S12) before the pickers lane's four cases were merged with
+them: the macOS reference manifest now carries both lanes' cases (53 cases /
+133 checkpoints, SHA-256 `b69d49c1fb085a6460e580297ea440f73cf1e3e5d432ee6ccfcfbd135954279c`), and the pending Linux re-records are
+recorded in [xfx2-packaged-qualification.md](xfx2-packaged-qualification.md). The three
+cases are added at the end of `cases.ts` so other lanes appending cases merge
+cleanly; `areaOf` maps `S10`/`S11` to `questions` and `S12` to `approvals`.
+
 Verified on Linux: `capture.ts --check` twice per architecture (46 cases, 105
 checkpoints, 0 failed); `compare.ts --self-test` detects both negative
 controls with each Linux manifest and binary; representative compare on
@@ -239,12 +268,11 @@ text reply (or `waitFor`, for a reply that renders as Markdown). A seed passing
 The capture's normalizations (`dev/parity/expect.ts`, `manifest.json`
 `normalization`) apply to XFX's screens with XFX's own run values:
 disposable paths (`<WORKSPACE>`, `<FX_HOME>`, `<HOME>`, `<TMP>`, `<RUN>`,
-`<RUNS>/`, `<RUN_LEAF>`), elapsed durations (XFX's footer has none), the
-approval shell path and resume-picker age token, and styled-run width shifts.
-The turn-summary duration rule also zeroes the duration digits of a recap-led
-restored summary (`  1 file changed +4 -1 · ran 1 command · 1s (↑8 ↓20)` →
-`… · 0s (…)`): FX's restored summary shows the stored turn duration, which
-varies from run to run, while the recap text is compared as is.
+`<RUNS>/`, `<RUN_LEAF>`), elapsed durations (turn summary rows, including a recap-led
+restored summary `  1 file changed +4 -1 · ran 1 command · 1s (↑8 ↓20)` → `… · 0s (…)` and the
+file-change recap lead `N files changed +A -D · [ran N commands · ]Ns`; the recap text is
+compared as is), full-transcript clocks, prompt dates and durations, the approval shell
+path and resume-picker age token, and styled-run width shifts.
 
 XFX-specific additions (documented, narrow, and only for the same
 nondeterminism classes the capture already normalizes):
@@ -399,22 +427,27 @@ read ending inside a UTF-8 character lost the chunk) is fixed in
 
 ## Current inventory (2027-01-01, main `cdbef77`, FX manifest 46 cases / 105 checkpoints)
 
-**Later additions (pickers/theme/fork lane and restored-history lane,
-2027-01-02):** the macOS manifest `tests/fx-parity/` now holds **51 cases / 123
+**Later additions (pickers, fork, nav/settings, restored-history and panels lanes,
+2027-01-02/03):** the macOS manifest `tests/fx-parity/` now holds **61 cases / 178
 checkpoints** (SHA-256
-`b4d9e1c6372963efd00110301f5b2ed6feed0d6b7d6dfada046b785caa670deb`): the 46
-above plus `G10-picker-applies-model` (3 checkpoints), `G11-settings-toggle-persists`
-(5), `G12-theme-from-file` (3), `T12-fork-enter` (6) and
-`T13-restored-tool-history` (1). The pickers lane's full run of the then
-50-case set on the rebased tree gave 50 cases = 49 PASS + 1 ACCEPTED (F07)
-and 122 checkpoints = 121 PASS + 1 accepted with
-`--accepted dev/parity/accepted.json` (the accepted manifest is unchanged; 3
-applicable, 3 used, 0 unused). The restored-history lane's pre-merge run of
-the then 47-case set (three `--only` chunks) gave 46 PASS + 1 DIFF (F07) and
-106 checkpoints = 105 passed, and on the rebased 51-case set the merged
-subset T13, T05, F01, S02, S03, G10–G12, T12 (9 cases, 24 checkpoints) PASSes.
-The compare also lets `--wait-ms` raise the XFX launch readiness wait, for a
-loaded host. The Linux manifests
+`dd5eeca3ddefd7b4dc0a9f77785ed01c6d4707eef75649444a2225561aa99dcd`): the 46
+above plus `G10-picker-applies-model` (3), `G11-settings-toggle-persists` (5),
+`G12-theme-from-file` (3), `T12-fork-enter` (6), `T16-fork-pinning` (8),
+`T14-transcript-pageup-pagedown` (8), `T15-full-transcript` (8),
+`G17-settings-prompt-history-off` (7), `G18-settings-message-background` (5),
+`G19-settings-sound-level` (5), `G20-settings-rex-session-names` (3),
+`T13-restored-tool-history` (1), `S10-question-freeform` (4),
+`S11-question-batch` (4) and `S12-approval-file-review` (3) checkpoints. Each
+lane verified its subset on the merged tree: the pickers lane's full run of the
+then 50-case set gave 50 cases = 49 PASS + 1 ACCEPTED (F07) and 122 checkpoints =
+121 PASS + 1 accepted with `--accepted dev/parity/accepted.json` (unchanged; 3
+applicable, 3 used, 0 unused); the fork lane ran T16 plus five regressions (6
+PASS, 22 checkpoints); the nav/settings lane ran its six plus six regressions (12
+PASS, 51 checkpoints); the restored-history lane ran T13 plus eight regressions
+(9 PASS, 24 checkpoints); the panels lane ran S04, S05, S10–S12 (5 PASS, 15
+checkpoints). A full 61-case compare on the merged tree is re-run by the captain
+with the packaged qualification. The compare also lets `--wait-ms` raise the XFX
+launch readiness wait, for a loaded host. The Linux manifests
 (`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
 hold the original 46 cases until they are re-recorded on Linux; a
 `--reference` Linux compare of the new ids reports them missing there. The

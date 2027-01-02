@@ -17,6 +17,7 @@ use tui.editor
 use tui.fixtures as tui_fixtures
 use tui.input
 use tui.overlay
+use tui.panels
 use tui.screen
 use tui.sessions
 use tui.settings_file as settings_file
@@ -498,42 +499,154 @@ proc index_of_digit(value: Str) -> Int? {
   null
 }
 
-proc approval_of(fields: Map[Any]) -> screen.Permission {
-  var raw_command = ""
-  if let Ok(raw) = (fields.get("raw_input") ?? null).require(Map[Any]) {
-    raw_command = field_text(raw, "command")
+# The workspace file's content at approval time, "" when it does not exist yet.
+proc file_at(workspace: Str, path: Str) -> Str {
+  guard !workspace.is_empty() and !path.is_empty() else { return "" }
+  let target = fp"{workspace}/{path}"
+  if let Ok(text) = target.read_text() { return text }
+  ""
+}
+
+# The content an edit_file call would produce from the current file (first unique match of
+# old_string replaced by new_string, as tools/edit.xsh applies it); current content otherwise.
+proc file_after(tool_name: Str, old: Str, fields: Map[Any]) -> Str {
+  if tool_name == "write_file" { return field_text(fields, "content") }
+  let old_string = field_text(fields, "old_string")
+  let new_string = field_text(fields, "new_string")
+  if old_string.is_empty() { return old }
+  if let first = old.find(old_string) {
+    let after = first + old_string.byte_len()
+    if old.find(old_string, start: after) == null {
+      let prefix = old.byte_slice(0, first)
+      let suffix = old.byte_slice(after, old.byte_len() - after)
+      return prefix + new_string + suffix
+    }
   }
+  old
+}
+
+proc approval_of(fields: Map[Any], workspace: Str) -> screen.Permission {
+  var raw: Map[Any] = {}
+  if let Ok(found) = (fields.get("raw_input") ?? null).require(Map[Any]) { raw = found }
+  let raw_command = field_text(raw, "command")
   let direct = field_text(fields, "command")
   let command = if !raw_command.is_empty() { raw_command } else { direct }
   let shell = if (p"/bin/zsh".exists() ?? true) { "/bin/zsh" } else { "/bin/bash" }
+  let key = field_text(fields, "key")
+  let path = field_text(fields, "path")
+  let tool_name = field_text(fields, "tool_name")
+  # A write_file/edit_file request carries its file review: the action name, the file's content
+  # before the change and the content the change would produce.
+  var action = ""
+  var old_text = ""
+  var new_text = ""
+  if key == "edit" and (tool_name == "write_file" or tool_name == "edit_file") and !path.is_empty() {
+    action = if tool_name == "write_file" { "Write" } else { "Edit" }
+    old_text = file_at(workspace, path)
+    new_text = file_after(tool_name, old_text, raw)
+  }
   screen.Permission(
     id: field_text(fields, "id"),
-    key: field_text(fields, "key"),
-    path: field_text(fields, "path"),
+    key: key,
+    path: path,
     command:,
-    tool_name: field_text(fields, "tool_name"),
+    tool_name: tool_name,
     shell:,
     selected: 0,
+    action: action,
+    old_text: old_text,
+    new_text: new_text,
   )
 }
 
+# One question batch from `question.json`: each question's options gain FX's synthetic freeform
+# `Other` slot as the last option.
 proc question_of(fields: Map[Any]) -> screen.QuestionState {
-  var options: List[screen.QuestionOption] = []
-  if let Ok(items) = (fields.get("options") ?? null).require(List[Any]) {
+  var pages: List[screen.QuestionPage] = []
+  if let Ok(items) = (fields.get("questions") ?? null).require(List[Any]) {
     for item in items {
       if let Ok(entry) = item.require(Map[Any]) {
-        options += [screen.QuestionOption(label: field_text(entry, "label"), description: field_text(entry, "description"))]
+        var options: List[screen.QuestionOption] = []
+        if let Ok(raw_options) = (entry.get("options") ?? null).require(List[Any]) {
+          for raw_option in raw_options {
+            if let Ok(option) = raw_option.require(Map[Any]) {
+              options += [screen.QuestionOption(label: field_text(option, "label"), description: field_text(option, "description"))]
+            }
+          }
+        }
+        options += [screen.QuestionOption(label: "Other", description: "")]
+        pages += [screen.QuestionPage(title: field_text(entry, "title"), options: options, selected: 0, draft: "", cursor: 0, answer: null)]
       }
     }
   }
-  screen.QuestionState(id: field_text(fields, "id"), title: field_text(fields, "title"), options:, selected: 0, call_id: field_text(fields, "call_id"))
+  screen.QuestionState(id: field_text(fields, "id"), pages: pages, current: 0, call_id: field_text(fields, "call_id"))
 }
 
-proc answer_question(turn_dir: Path, id: Str, index: Int) {
-  let row: Map[Any] = {id: id, index: index, text: ""}
+proc answer_question(turn_dir: Path, id: Str, answers: List[Str]) {
+  let row: Map[Any] = {id: id, answers: answers}
   (turn_dir / "answer.json").write_atomic(json.encode(row)?)
   let _ = (turn_dir / "question.json").remove()
   Ok(())
+}
+
+# Edit the freeform draft with one composer key; null for keys that are not text edits.
+proc question_edit(page: screen.QuestionPage, key: input.Key) -> screen.QuestionPage? {
+  let composer = input.Composer(text: page.draft, cursor: page.cursor, history: [], position: -1, draft: "")
+  match key {
+    input.Insert(value) => {
+      let updated = input.insert(composer, value)
+      return {...page, draft: updated.text, cursor: updated.cursor}
+    }
+    input.Paste(value) => {
+      let updated = input.insert(composer, value)
+      return {...page, draft: updated.text, cursor: updated.cursor}
+    }
+    input.Backspace => { let updated = input.backspace(composer); return {...page, draft: updated.text, cursor: updated.cursor} }
+    input.Delete => { let updated = input.delete(composer); return {...page, draft: updated.text, cursor: updated.cursor} }
+    input.Left => { return {...page, draft: composer.text, cursor: input.left(composer).cursor} }
+    input.Right => { return {...page, draft: composer.text, cursor: input.right(composer).cursor} }
+    input.Home => { return {...page, draft: composer.text, cursor: input.home(composer).cursor} }
+    input.End => { return {...page, draft: composer.text, cursor: input.end(composer).cursor} }
+    input.ClearLine => { let updated = input.clear_line(composer); return {...page, draft: updated.text, cursor: updated.cursor} }
+    input.KillLine => { let updated = input.kill_line(composer); return {...page, draft: updated.text, cursor: updated.cursor} }
+    input.BackWord => { let updated = input.back_word(composer); return {...page, draft: updated.text, cursor: updated.cursor} }
+    else => {}
+  }
+  null
+}
+
+# Confirm one page's answer: advance to the next unanswered page, or close the batch, push the
+# resolution rows and write `answer.json` with every answer when the last page is answered.
+proc answer_question_now(state: screen.Screen, turn_dir: Path?, answer: Str) -> Result[screen.Screen, Error] {
+  guard let asked = state.question else { return Ok(state) }
+  var pages: List[screen.QuestionPage] = []
+  for index in range(asked.pages.len()) {
+    let page = asked.pages[index]
+    pages += [if index == asked.current { {...page, answer: answer} } else { page }]
+  }
+  var complete = true
+  var answers: List[Str] = []
+  for page in pages {
+    if page.answer == null { complete = false }
+    answers += [page.answer ?? ""]
+  }
+  let next = screen.apply(state, .QuestionAnswered(answer))
+  if complete {
+    if let dir = turn_dir { answer_question(dir, asked.id, answers)? }
+  }
+  Ok(next)
+}
+
+# Choose one option of the visible page: the freeform slot only selects it (for typing); any
+# other option records its label as the answer immediately (FX `selectOrdinal`).
+proc choose_question_option(state: screen.Screen, turn_dir: Path?, index: Int) -> Result[screen.Screen, Error] {
+  guard let asked = state.question else { return Ok(state) }
+  if asked.current < 0 or asked.current >= asked.pages.len() { return Ok(state) }
+  let page = asked.pages[asked.current]
+  if index < 0 or index >= page.options.len() { return Ok(state) }
+  let selected = screen.apply(state, .QuestionSelected(index))
+  if index == page.options.len() - 1 { return Ok(selected) }
+  answer_question_now(selected, turn_dir, page.options[index].label)
 }
 
 
@@ -675,12 +788,19 @@ proc resume_target(cfg: identity.AcpConfig, workspace: Str, target: Str) -> Resu
   }
 }
 
+# Whether a file-change review owns the terminal (FX's alternate screen full-screen approval).
+proc review_active(state: screen.Screen) -> Bool {
+  guard let permission = state.permission else { return false }
+  !permission.action.is_empty()
+}
+
 ## Run the interactive terminal session until exit, EOF or a captured signal.
 export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   let workspace = f"{fs.cwd()?.resolve()?}"
   var session_id = ""
   var mode = cfg.permission_mode
   var state = screen.empty()
+  var review_screen = false
   var session_ready = false
   var settings = settings_file.load(cfg.settings_home)
   var model = cfg.model
@@ -931,30 +1051,157 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
 
     for key in keys {
       if state.question != null {
-        let asked = state.question ?? screen.QuestionState(id: "", title: "", options: [], selected: 0)
+        let asked = state.question ?? screen.QuestionState(id: "", pages: [], current: 0)
+        if asked.pages.is_empty() or asked.current < 0 or asked.current >= asked.pages.len() {
+          state = screen.apply(state, .QuestionDismissed)
+          dirty = true
+          continue
+        }
+        let page = asked.pages[asked.current]
+        let freeform = screen.question_freeform(asked)
         match key {
           input.Insert(value) => {
-            if let index = index_of_digit(value) {
-              if index < asked.options.len() {
-                if let dir = active_dir { answer_question(dir, asked.id, index) ?? { |cause| return Err(cause) } }
-                state = screen.apply(state, .QuestionAnswered(index))
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            } else if let index = index_of_digit(value) {
+              state = choose_question_option(state, active_dir, index) ?? { |cause| return Err(cause) }
+              dirty = true
+            }
+          }
+          input.Paste(value) => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
                 dirty = true
               }
             }
           }
+          input.Backspace => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.Delete => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.Left => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            } else if asked.current > 0 {
+              state = screen.apply(state, .QuestionPaged(asked.current - 1))
+              dirty = true
+            }
+          }
+          input.Right => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.Home => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.End => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.ClearLine => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.KillLine => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            }
+          }
+          input.BackWord => {
+            if freeform {
+              if let updated = question_edit(page, key) {
+                state = screen.apply(state, .QuestionDraft(updated.draft, updated.cursor))
+                dirty = true
+              }
+            } else if asked.current > 0 {
+              state = screen.apply(state, .QuestionPaged(asked.current - 1))
+              dirty = true
+            }
+          }
           input.Up => {
+            if freeform and !page.draft.is_empty() {
+              if let index = panels.draft_cursor_vertical(page.draft, page.cursor, if size.cols > 7 { size.cols - 7 } else { 1 }, down: false) {
+                state = screen.apply(state, .QuestionDraft(page.draft, index))
+                dirty = true
+                continue
+              }
+            }
             state = screen.apply(state, .QuestionMoved(-1))
             dirty = true
           }
           input.Down => {
+            if freeform and !page.draft.is_empty() {
+              if let index = panels.draft_cursor_vertical(page.draft, page.cursor, if size.cols > 7 { size.cols - 7 } else { 1 }, down: true) {
+                state = screen.apply(state, .QuestionDraft(page.draft, index))
+                dirty = true
+                continue
+              }
+            }
             state = screen.apply(state, .QuestionMoved(1))
             dirty = true
           }
+          input.Tab => {
+            if asked.pages.len() > 1 {
+              state = screen.apply(state, .QuestionPaged((asked.current + 1) % asked.pages.len()))
+              dirty = true
+            }
+          }
+          input.BackTab => {
+            if asked.current > 0 {
+              state = screen.apply(state, .QuestionPaged(asked.current - 1))
+              dirty = true
+            }
+          }
           input.Enter => {
-            let index = asked.selected
-            if let dir = active_dir { answer_question(dir, asked.id, index) ?? { |cause| return Err(cause) } }
-            state = screen.apply(state, .QuestionAnswered(index))
-            dirty = true
+            if freeform {
+              if !page.draft.trim().is_empty() {
+                state = answer_question_now(state, active_dir, page.draft) ?? { |cause| return Err(cause) }
+                dirty = true
+              }
+            } else {
+              let answer = if page.selected >= 0 and page.selected < page.options.len() { page.options[page.selected].label } else { "" }
+              state = answer_question_now(state, active_dir, answer) ?? { |cause| return Err(cause) }
+              dirty = true
+            }
           }
           input.Escape => {
             request_cancel(control, active_dir, session_id)
@@ -994,11 +1241,29 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           continue
         }
         match key {
+          input.PageUp => {
+            let step = if size.rows > 1 { size.rows - 1 } else { 1 }
+            state = screen.apply(state, .ReviewScrolled(step))
+            dirty = true
+          }
+          input.PageDown => {
+            let step = if size.rows > 1 { size.rows - 1 } else { 1 }
+            state = screen.apply(state, .ReviewScrolled(0 - step))
+            dirty = true
+          }
           input.Up => {
             state = screen.apply(state, .ApprovalMoved(-1))
             dirty = true
           }
           input.Down => {
+            state = screen.apply(state, .ApprovalMoved(1))
+            dirty = true
+          }
+          input.Left => {
+            state = screen.apply(state, .ApprovalMoved(-1))
+            dirty = true
+          }
+          input.Right => {
             state = screen.apply(state, .ApprovalMoved(1))
             dirty = true
           }
@@ -1883,7 +2148,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               let id = field_text(fields, "id")
               if !id.is_empty() {
                 if wait_started == null { wait_started = time.monotonic() ?? 0 }
-                state = screen.apply(state, .ApprovalAsked(approval_of(fields)))
+                state = screen.apply(state, .ApprovalAsked(approval_of(fields, workspace)))
                 dirty = true
               }
             }
@@ -1911,6 +2176,19 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       }
     }
 
+    # FX opens the alternate screen with mouse tracking for the full-screen file review and
+    # leaves it before the next normal frame (app_lifecycle.zig enterAlternateScreen).
+    let review_now = review_active(state)
+    if review_now and !review_screen {
+      term.write(1, "\u{1b}[?1049h") ?? { |cause| return Err(cause) }
+      term.write(1, "\u{1b}[?1000h\u{1b}[?1006h") ?? { |cause| return Err(cause) }
+      review_screen = true
+      dirty = true
+    } else if !review_now and review_screen {
+      term.write(1, "\u{1b}[?1000l\u{1b}[?1006l\u{1b}[?1049l") ?? { |cause| return Err(cause) }
+      review_screen = false
+      dirty = true
+    }
     if dirty {
       let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
       view_scroll = painted.scroll_top

@@ -61,7 +61,7 @@
     },
     {
       "what": "elapsed durations",
-      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · `, as restored turns show it), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
+      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · ` as restored turns show it, or preceded by a file recap `N file(s) changed +A -D · [ran N command(s) · ]` which stays and keeps its width), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
     },
     {
       "what": "approval shell path",
@@ -3629,6 +3629,217 @@
         "frame_counts": [
           9,
           9
+        ]
+      }
+    },
+    {
+      "id": "S10-question-freeform",
+      "row": "S",
+      "title": "ask_user_question Other selects the freeform answer slot and typed text is the answer",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--full-access"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S10-question-freeform/tape.fxtape",
+      "tape_sha256": "ce57eea08de08b4a50b6cca70962345c4d811197268c5383b3a6fb9306e88833",
+      "tape_bytes": 4770,
+      "frames": 29,
+      "checkpoints": [
+        {
+          "name": "question",
+          "frame": 19,
+          "sha256": "1014946dda520d6748e1dc5b9cd35856cb1f2a856e589f5a350298d185eea06a"
+        },
+        {
+          "name": "other",
+          "frame": 21,
+          "sha256": "177db684289c62022c909ee8207f9a2d0ca5a65d044abaf4b078a2147559cdb9"
+        },
+        {
+          "name": "typed",
+          "frame": 23,
+          "sha256": "6ddc58f98444b187fc9884e5ea072d6cd4b0381fe58a1240ad4215db447e525b"
+        },
+        {
+          "name": "final",
+          "frame": 29,
+          "sha256": "9d6e668920feb1ffee3f1c07af61e56685c9f8fa7d0acbd0a05d50257f8aea69"
+        }
+      ],
+      "expected": "cases/S10-question-freeform/expected.json",
+      "expected_sha256": "057cab4fab334da292a0b0ecc46feb7e8d66fc76c365fd031cbd30d315cf354a",
+      "final_sha256": "9d6e668920feb1ffee3f1c07af61e56685c9f8fa7d0acbd0a05d50257f8aea69",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 28,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 15,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          29,
+          30
+        ]
+      }
+    },
+    {
+      "id": "S11-question-batch",
+      "row": "S",
+      "title": "a two-question ask_user_question batch answers each in turn and returns both answers",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--full-access"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S11-question-batch/tape.fxtape",
+      "tape_sha256": "6358d2dbdc82452bba0592f8692dee83e69eab3e1ed3383fb7fd965d1bfa85bf",
+      "tape_bytes": 5098,
+      "frames": 32,
+      "checkpoints": [
+        {
+          "name": "first",
+          "frame": 19,
+          "sha256": "8f2bba45b766a67e6b66acb1536da84957cc91c1291653336b604a19953f9c97"
+        },
+        {
+          "name": "second",
+          "frame": 22,
+          "sha256": "43fb34e98efde610a37f8ed8791cfc5ee89e17741e1897ac748a6585e54bc44f"
+        },
+        {
+          "name": "second-typed",
+          "frame": 26,
+          "sha256": "71db842759d9f714f17ebd633ea7113fcf9dc30e8a35fed8363c3c83a01cb476"
+        },
+        {
+          "name": "final",
+          "frame": 32,
+          "sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3"
+        }
+      ],
+      "expected": "cases/S11-question-batch/expected.json",
+      "expected_sha256": "1023b5bc924a8b4b04bc7de70f9c1783a32f3aa5c9e243bb69f34f8ea89a66b9",
+      "final_sha256": "1df55e0244df9d3d27af6bb636d2f20a5a98aa33b6712878076f93c5fce8a8c3",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 28,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 15,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          32,
+          31
+        ]
+      }
+    },
+    {
+      "id": "S12-approval-file-review",
+      "row": "S",
+      "title": "in ask mode write_file and edit_file open the full-screen file review: file preview, diff preview, choice 1 applies each",
+      "cols": 100,
+      "rows": 30,
+      "args": [
+        "--ask"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/S12-approval-file-review/tape.fxtape",
+      "tape_sha256": "6d29c145b7912a0b71bf0e303cc01c8ab234adbd0fd218710b1fd4693da83b18",
+      "tape_bytes": 9080,
+      "frames": 37,
+      "checkpoints": [
+        {
+          "name": "write-review",
+          "frame": 21,
+          "sha256": "50536a0cf7c084657511fc50e8718ed2e4be4eafe627c51ef0ef60b18194c7dd"
+        },
+        {
+          "name": "edit-review",
+          "frame": 29,
+          "sha256": "b0158ee49d044fc32c4df6ee34a147ac104b743a7c1e4ae4ed675f32225b2f28"
+        },
+        {
+          "name": "final",
+          "frame": 37,
+          "sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0"
+        }
+      ],
+      "expected": "cases/S12-approval-file-review/expected.json",
+      "expected_sha256": "81f183b13cd8b5a2d6a7eedb52ad8303f8d5418fa96934d509859dbd39a10625",
+      "final_sha256": "a72a9ab4a3f51875a0164d3d4834a7897ee0b536f7308c471b19bc68b4a65cb0",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {
+        "existing.txt": "b0d5fcac7492427d0767380786c6d7843c342299a8a447ac2ccc8deaa78ca153",
+        "new.txt": "4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92"
+      },
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 37,
+          "kinds": {
+            "session_created": 1,
+            "set": 9,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 23,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          37,
+          37
         ]
       }
     }

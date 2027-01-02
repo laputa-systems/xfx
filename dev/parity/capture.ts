@@ -381,7 +381,7 @@ const NORMALIZATION_DOC = [
   },
   {
     what: "elapsed durations",
-    rule: "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · `, as restored turns show it), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved.",
+    rule: "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · ` as restored turns show it, or preceded by a file recap `N file(s) changed +A -D · [ran N command(s) · ]` which stays and keeps its width), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved.",
   },
   {
     what: "approval shell path",

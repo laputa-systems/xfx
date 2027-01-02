@@ -196,17 +196,20 @@ Tested revision: branch `feat/xfx2-packaged-qual` at `5c00922` (on main
 | Accepted-differences negative control | detected: exit 1, 3 accepted still matched, mutation the only unaccepted diff | detected: exit 1, 5 accepted still matched, same mutation | detected: exit 1, 3 accepted still matched, same mutation |
 | `qualify` result | exit 0, `ok: true` | exit 0, `ok: true` | exit 0, `ok: true` |
 
-**Manifest digest since the restored-history lane (2027-01-02).** The macOS
-reference `tests/fx-parity/manifest.json` gained `T13-restored-tool-history` on
-top of the four pickers cases, so its SHA-256 is now
-`b4d9e1c6372963efd00110301f5b2ed6feed0d6b7d6dfada046b785caa670deb` (51 cases, 123
-checkpoints) instead of `3a15d1c1…` (50 cases, 122 checkpoints) or `40467968…`
-(46 cases, 105 checkpoints, the `5c00922` qualification's set).
-`dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid because
-T13 passes exactly and F07's accepted lines are untouched. The Linux manifests
-(`943ea5d0…` x86_64, `0e6aab0e…` aarch64) still hold the original 46 cases and
-lack the five newer cases until the captain re-records them on the Linux
-hosts; packaged qualification needs a re-run against the 51-case sets then.
+**Manifest digest after merging the pickers, fork, nav/settings, restored-history and
+panels lanes (2027-01-02).** The macOS reference `tests/fx-parity/manifest.json` now
+holds 61 cases / 178 checkpoints — the original 46 plus `G10`–`G12`, `T12`,
+`T16-fork-pinning`, `T14-transcript-pageup-pagedown`, `T15-full-transcript`,
+`G17`–`G20`, `T13-restored-tool-history`, `S10-question-freeform`,
+`S11-question-batch` and `S12-approval-file-review` — so its SHA-256 is
+`dd5eeca3ddefd7b4dc0a9f77785ed01c6d4707eef75649444a2225561aa99dcd` instead of
+`40467968…` (46 cases, 105 checkpoints, the `5c00922` qualification's set).
+`dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid (F07's accepted
+lines are untouched and the new cases pass exactly or with the normalizations recorded
+in the manifest). The Linux manifests (`943ea5d0…` x86_64, `0e6aab0e…` aarch64) still
+hold the original 46 cases and lack all fifteen newer cases until they are re-recorded
+on the Linux hosts; packaged qualification needs a re-run against the 61-case sets
+then, and the archives pinned to the earlier manifest are stale for qualification.
 
 Fresh-install checks (scrubbed `env -i HOME=<work>/home TMPDIR=<work>/tmp
 FX_HOME=<work>/fxhome PATH=/usr/bin:/bin`, workspace `<work>/workspace`, only
@@ -385,11 +388,13 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   macOS reference `tests/fx-parity/manifest.json` gained the four cases
   `G10-picker-applies-model`, `G11-settings-toggle-persists`,
   `G12-theme-from-file` and `T12-fork-enter` (recorded from the same FX binary
-  `dd461d7f…`; see [xfx2-fx-capture.md](xfx2-fx-capture.md)), so its SHA-256 is
-  now `3a15d1c1609357cad4e905657caa46913e6d001b39039ed32fee634716ebdfae`
-  (50 cases, 122 checkpoints) instead of `40467968…` (46 cases, 105
-  checkpoints); the compare on this host has 49 exact PASS cases and the one
-  `ACCEPTED` F07 case (122 checkpoints: 121 PASS + 1 accepted).
+  `dd461d7f…`; see [xfx2-fx-capture.md](xfx2-fx-capture.md)), and with the
+  panels lane's three cases the manifest SHA-256 is now
+  `b69d49c1fb085a6460e580297ea440f73cf1e3e5d432ee6ccfcfbd135954279c`
+  (53 cases, 133 checkpoints) instead of `40467968…` (46 cases, 105
+  checkpoints); the pickers lane's compare on this host had 49 exact PASS cases
+  and the one `ACCEPTED` F07 case (122 checkpoints: 121 PASS + 1 accepted) and
+  the panels subset passes on the merged tree.
   `dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid
   because the four new cases pass exactly and F07's accepted lines are
   untouched. The Linux manifests (`tests/fx-parity-linux-x86_64`

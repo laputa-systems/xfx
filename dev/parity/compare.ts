@@ -178,8 +178,8 @@ function areaOf(id: string): Area {
   if (id.startsWith("S01")) return "markdown";
   if (id.startsWith("S02")) return "tool calls";
   if (id.startsWith("S03")) return "tool errors";
-  if (id.startsWith("S04")) return "approvals";
-  if (id.startsWith("S05")) return "questions";
+  if (id.startsWith("S04") || id.startsWith("S12")) return "approvals";
+  if (id.startsWith("S05") || id.startsWith("S10") || id.startsWith("S11")) return "questions";
   if (id.startsWith("S06")) return "streaming";
   if (id.startsWith("S07")) return "provider error";
   if (id.startsWith("S08")) return "retry";

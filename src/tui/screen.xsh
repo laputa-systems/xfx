@@ -64,20 +64,46 @@ export enum Event {
   ApprovalMoved(Int),
   RejectedBody(Str),
   RetryRow(Str),
+  ReviewScrolled(Int),
   QuestionAsked(QuestionState),
   QuestionMoved(Int),
-  QuestionAnswered(Int),
+  QuestionSelected(Int),
+  QuestionDraft(Str, Int),
+  QuestionPaged(Int),
+  QuestionAnswered(Str),
   QuestionDismissed,
 }
 
-## One pending tool permission request, and the approval panel's selection.
-export type Permission = {id: Str, key: Str, path: Str, command: Str = "", tool_name: Str = "", shell: Str = "", selected: Int = 0}
+## One pending tool permission request, and the approval panel's selection. A write_file or
+## edit_file request carries its file review: `action` is `Write` or `Edit` and `old_text` /
+## `new_text` are the file's content before and after the change, read when the request arrived.
+export type Permission = {id: Str, key: Str, path: Str, command: Str = "", tool_name: Str = "", shell: Str = "", selected: Int = 0, action: Str = "", old_text: Str = "", new_text: Str = ""}
 
 ## One option of a pending question.
 export type QuestionOption = {label: Str, description: Str}
 
-## The question panel's state: one question, its options in order, the selected option.
-export type QuestionState = {id: Str, title: Str, options: List[QuestionOption], selected: Int, call_id: Str = ""}
+## One question of a pending batch: its title, its options (the freeform `Other` slot is last),
+## the selected option, the freeform draft with its cursor, and the confirmed answer.
+export type QuestionPage = {title: Str, options: List[QuestionOption], selected: Int = 0, draft: Str = "", cursor: Int = 0, answer: Str? = null}
+
+## The question panel's state: the batch's questions, the visible page, and the request's id.
+export type QuestionState = {id: Str, pages: List[QuestionPage], current: Int = 0, call_id: Str = ""}
+
+# The question state with one page replaced.
+pure replace_page(question: QuestionState, index: Int, page: QuestionPage) -> QuestionState {
+  var pages: List[QuestionPage] = []
+  for position in range(question.pages.len()) {
+    pages += [if position == index { page } else { question.pages[position] }]
+  }
+  QuestionState(id: question.id, pages: pages, current: question.current, call_id: question.call_id)
+}
+
+## Whether the visible page's selected option is the freeform `Other` slot (the last option).
+export pure question_freeform(question: QuestionState) -> Bool {
+  return false when question.current < 0 or question.current >= question.pages.len()
+  let page = question.pages[question.current]
+  page.options.len() > 0 and page.selected == page.options.len() - 1
+}
 
 ## Session token totals and the provider input tokens this run has used as context.
 ## `known` is true once the session has provider usage to report (a turn started or ran).
@@ -111,6 +137,7 @@ export type Screen = {
   steer_pending: Bool = false,
   stream_open: Bool = false,
   turn_calls: List[ToolCall] = [],
+  review_scroll: Int = 0,
 }
 
 const MAX_ENTRIES = 2000
@@ -321,10 +348,14 @@ export pure apply(screen: Screen, event: Event) -> Screen {
       {...screen, permission: Permission(id: id, key: key, path:)}
     }
     ApprovalAsked(permission) => {
-      {...screen, permission: permission}
+      {...screen, permission: permission, review_scroll: 0}
     }
     Resolved => {
-      {...screen, permission: null}
+      {...screen, permission: null, review_scroll: 0}
+    }
+    ReviewScrolled(delta) => {
+      let next = screen.review_scroll + delta
+      {...screen, review_scroll: if next < 0 { 0 } else { next }}
     }
     Scrolled(delta) => {
       let next = screen.scroll + delta
@@ -384,7 +415,7 @@ export pure apply(screen: Screen, event: Event) -> Screen {
       guard let current = screen.permission else { return screen }
       let next = current.selected + delta
       let selected = if next < 0 { 0 } else if next > 2 { 2 } else { next }
-      {...screen, permission: Permission(id: current.id, key: current.key, path: current.path, command: current.command, tool_name: current.tool_name, shell: current.shell, selected:)}
+      {...screen, permission: Permission(id: current.id, key: current.key, path: current.path, command: current.command, tool_name: current.tool_name, shell: current.shell, selected:, action: current.action, old_text: current.old_text, new_text: current.new_text)}
     }
     RejectedBody(body) => {
       {...screen, rejection: body, waiting: null}
@@ -397,15 +428,56 @@ export pure apply(screen: Screen, event: Event) -> Screen {
     }
     QuestionMoved(delta) => {
       guard let current = screen.question else { return screen }
-      let next = current.selected + delta
-      let limit = if current.options.len() > 0 { current.options.len() - 1 } else { 0 }
-      let selected = if next < 0 { 0 } else if next > limit { limit } else { next }
-      {...screen, question: QuestionState(id: current.id, title: current.title, options: current.options, selected: selected, call_id: current.call_id)}
+      guard current.current >= 0 and current.current < current.pages.len() else { return screen }
+      let page = current.pages[current.current]
+      let count = page.options.len()
+      if count <= 0 { return screen }
+      let next = page.selected + delta
+      let selected = if next < 0 { count - 1 } else if next >= count { 0 } else { next }
+      {...screen, question: replace_page(current, current.current, {...page, selected: selected})}
     }
-    QuestionAnswered(index) => {
+    QuestionSelected(index) => {
       guard let current = screen.question else { return screen }
-      let shown = if index >= 0 and index < current.options.len() { current.options[index].label } else { "" }
-      let entries = push(screen.entries, Question(f"1) {current.title}", shown))
+      guard current.current >= 0 and current.current < current.pages.len() else { return screen }
+      let page = current.pages[current.current]
+      let selected = if index < 0 { 0 } else if index >= page.options.len() { page.options.len() - 1 } else { index }
+      {...screen, question: replace_page(current, current.current, {...page, selected: selected})}
+    }
+    QuestionDraft(draft, cursor) => {
+      guard let current = screen.question else { return screen }
+      guard current.current >= 0 and current.current < current.pages.len() else { return screen }
+      let page = current.pages[current.current]
+      let clamped = if cursor < 0 { 0 } else if cursor > draft.count_chars() { draft.count_chars() } else { cursor }
+      {...screen, question: replace_page(current, current.current, {...page, draft: draft, cursor: clamped})}
+    }
+    QuestionPaged(index) => {
+      guard let current = screen.question else { return screen }
+      if current.pages.is_empty() { return screen }
+      let next = if index < 0 { 0 } else if index >= current.pages.len() { current.pages.len() - 1 } else { index }
+      {...screen, question: QuestionState(id: current.id, pages: current.pages, current: next, call_id: current.call_id)}
+    }
+    QuestionAnswered(answer) => {
+      guard let current = screen.question else { return screen }
+      guard current.current >= 0 and current.current < current.pages.len() else { return screen }
+      var pages: List[QuestionPage] = []
+      for index in range(current.pages.len()) {
+        let page = current.pages[index]
+        pages += [if index == current.current { {...page, answer: answer} } else { page }]
+      }
+      # Advance to the next unanswered page after this one, wrapping (FX advanceOnDecision).
+      var next = -1
+      for offset in range(1, pages.len()) {
+        let candidate = (current.current + offset) % pages.len()
+        if next < 0 and pages[candidate].answer == null { next = candidate }
+      }
+      if next >= 0 {
+        return {...screen, question: QuestionState(id: current.id, pages: pages, current: next, call_id: current.call_id)}
+      }
+      var entries = screen.entries
+      for index in range(pages.len()) {
+        let page = pages[index]
+        entries = push(entries, Question(f"{index + 1}) {page.title}", page.answer ?? ""))
+      }
       {...screen, entries: entries, question: null, steer_pending: false}
     }
     QuestionDismissed => {

@@ -311,6 +311,11 @@ pure tool_class(config: Config, name: Str) -> Str {
 }
 
 pure permission_fields(kind: Str, parsed: ParsedArgs) -> Map[Any] {
+  # An edit request carries the whole tool arguments so the TUI can render FX's file review
+  # (write_file's content, edit_file's old_string/new_string); read keeps the path alone.
+  if kind == "edit" and parsed.valid_json and parsed.is_object {
+    return parsed.map
+  }
   if kind == "read" or kind == "edit" {
     if let candidate = read_candidate(parsed.map) { return {path: candidate} }
     return {}

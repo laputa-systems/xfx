@@ -84,6 +84,7 @@ const TURN_SUMMARY_LEAD = /^( {2,})(?:Ran \d+ commands? · )?(\d+(?:\.\d+)?s)(?=
 /// A turn summary led by its recap (`  1 file changed +4 -1 · ran 1 command · 1s (↑8 ↓20)`):
 /// the recap stays and only the stored turn duration digits are zeroed.
 const TURN_SUMMARY_RECAP = /^( {2,}.*? · )(\d+(?:\.\d+)?s)(?= \(↑|$)/;
+const FILE_RECAP_LEAD = /^( {2,}\d+ files? changed \+\d+ -\d+(?: · ran \d+ commands?)? · )(\d+(?:\.\d+)?s)(?= |$)/;
 const ACTIVITY_DURATION = /^([• ] ?(?:Generating|Working|Thinking|Running|Compacting|Stopping compaction)[^(]*)\((\d+(?:\.\d+)?s)\)/;
 const RETRY_COUNT = /\bretrying in (\d+s)(?: \(try (\d+)\))?/;
 
@@ -92,6 +93,7 @@ const RETRY_COUNT = /\bretrying in (\d+s)(?: \(try (\d+)\))?/;
 /// countdown and try number. Text width is kept, so cell columns stay valid.
 export function normalizeDurations(text: string): string {
   let out = text;
+  out = out.replace(FILE_RECAP_LEAD, (_m, lead: string, duration: string) => `${lead}${zeroDuration(duration)}`);
   out = out.replace(TURN_SUMMARY_LEAD, (_m, lead: string, duration: string) => `${lead}${zeroDuration(duration)}`);
   out = out.replace(TURN_SUMMARY_RECAP, (_m, lead: string, duration: string) => `${lead}${zeroDuration(duration)}`);
   out = out.replace(ACTIVITY_DURATION, (_m, before: string, duration: string) => `${before}(${zeroDuration(duration)})`);

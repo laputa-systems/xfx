@@ -1443,4 +1443,106 @@ export const cases: CaseDef[] = [
       await cp(s, "restored");
     },
   },
+  {
+    id: "S10-question-freeform",
+    row: "S",
+    title: "ask_user_question Other selects the freeform answer slot and typed text is the answer",
+    cols: 100,
+    rows: 30,
+    args: ["--full-access"],
+    async run({ s }) {
+      s.gateway.queue(
+        new Reply([
+          {
+            tool: {
+              id: "qf1",
+              name: "ask_user_question",
+              input: {
+                questions: [
+                  { question: "Pick one?", options: [{ label: "Alpha", description: "first" }, { label: "Beta" }] },
+                ],
+              },
+            },
+          },
+        ]),
+      );
+      s.gateway.queue(new Reply([{ text: "QUESTION_FREE_DONE" }]));
+      await s.submit("ask me");
+      await waitText(s, "Pick one?");
+      await cp(s, "question");
+      await s.write("3");
+      await s.settle();
+      await cp(s, "other");
+      await s.write("custom answer");
+      await s.settle();
+      await cp(s, "typed");
+      await s.write("\r");
+      await waitText(s, "QUESTION_FREE_DONE");
+      await cp(s, "final");
+    },
+  },
+  {
+    id: "S11-question-batch",
+    row: "S",
+    title: "a two-question ask_user_question batch answers each in turn and returns both answers",
+    cols: 100,
+    rows: 30,
+    args: ["--full-access"],
+    async run({ s }) {
+      s.gateway.queue(
+        new Reply([
+          {
+            tool: {
+              id: "qb1",
+              name: "ask_user_question",
+              input: {
+                questions: [
+                  { question: "First pick?", options: [{ label: "Alpha" }, { label: "Beta" }] },
+                  { question: "Second pick?", options: [{ label: "Gamma" }, { label: "Delta" }] },
+                ],
+              },
+            },
+          },
+        ]),
+      );
+      s.gateway.queue(new Reply([{ text: "QUESTION_BATCH_DONE" }]));
+      await s.submit("ask me twice");
+      await waitText(s, "First pick?");
+      await cp(s, "first");
+      await s.write("1");
+      await waitText(s, "Second pick?");
+      await cp(s, "second");
+      await s.write("3");
+      await s.settle();
+      await s.write("typed second");
+      await s.settle();
+      await cp(s, "second-typed");
+      await s.write("\r");
+      await waitText(s, "QUESTION_BATCH_DONE");
+      await cp(s, "final");
+    },
+  },
+  {
+    id: "S12-approval-file-review",
+    row: "S",
+    title: "in ask mode write_file and edit_file open the full-screen file review: file preview, diff preview, choice 1 applies each",
+    cols: 100,
+    rows: 30,
+    args: ["--ask"],
+    async run({ s, writeFile }) {
+      writeFile("existing.txt", "alpha\nbeta\n");
+      s.gateway.queue(new Reply([writeFileCall("w1", "new.txt", "hello\nworld\n")]));
+      s.gateway.queue(new Reply([editFileCall("e1", "existing.txt", "beta", "BETA\ngamma")]));
+      s.gateway.queue(new Reply([{ text: "FILE_REVIEW_DONE" }]));
+      await s.submit("make the files");
+      await waitText(s, "Permission needed");
+      await cp(s, "write-review");
+      await s.write("1");
+      await waitText(s, "Review change");
+      await cp(s, "edit-review");
+      await s.write("1");
+      await waitText(s, "FILE_REVIEW_DONE");
+      await cp(s, "final");
+    },
+  },
 ];
