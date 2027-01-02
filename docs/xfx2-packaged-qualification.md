@@ -177,6 +177,29 @@ normalization gap documented above, not an XFX value. The three honest
 
 ## Results
 
+### Final merged state (2027-01-02, main `6d93c7b`) — 65-case qualification
+
+After the pickers, fork, nav/settings, restored-history, panels, model-controls and
+packaging lanes merged (and the Linux references re-recorded for the same cases) the
+three archives were rebuilt at main `6d93c7b` with `dev/artifact.xsh` and `qualify`
+passed on every target against the 65-case sets (111 files in each archive: the five
+earlier top-level entries, `xd/` with the pinned XD module at `6dea363`/`9079d89`
+and `integrations/xd/src/`; `xsht-config.ini` names `src`, `modules` and `xd`).
+
+| | macOS arm64 | Linux x86_64 | Linux aarch64 |
+| --- | --- | --- | --- |
+| Host | this macOS host | threadripper | ctrs `xfx-linux-capture-arm64` |
+| Archive bytes / SHA-256 | 8,244,804 / `5b3d5467493fda9760f8a6487d718aa31841573f620377f8e3851814e19ab3de` | 10,533,168 / `193a2a429d428c6b52d775e7bdaa24a6e62679ab22914584ad4ecec9c8af18df` | 8,966,612 / `9e250e397143ff4ca76f39c32ef44197d818c33a177a5c5ca623bcf2f21f4afd` |
+| Reference manifest SHA-256 | `b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21` | `3a0a5e22305c6350…` | `9ec25b5422cdbf21…` |
+| Cases | 65: **64 PASS, 1 ACCEPTED (F07), 0 DIFF, 0 MISSING, 0 TIMEOUT, 0 ERROR** | same | same |
+| Checkpoints | 199 compared: **198 PASS, 1 ACCEPTED, 0 DIFF** | same | same |
+| Accepted manifest | `770bb9d7…` (9 entries; macOS 3 applicable/3 used/6 host-skipped) | unchanged | unchanged |
+| Controls and splits | negate-cell and negate-permission DETECTED, splits C01/C02/M06 identical, accepted-differences negative control DETECTED | same | same |
+| Install check | 111 files, `bin/xsh` matches lock, 14/14 modules, `xd/` 7/7 matches lock, adapter matches repo, `src/` 85 files matches repo | same | same |
+
+The archive digests are the canonical built-at-main bytes; publication of a release
+tag for them is owner-gated.
+
 Tested revision: branch `feat/xfx2-packaged-qual` at `5c00922` (on main
 `84ba89d`, source tree `a66ebd4`). Each target ran `dev/parity/qualify.ts`
 (or `qualify.sh`) with its archive, reference set and FX binary as shown under
