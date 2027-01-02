@@ -7,12 +7,12 @@ is [xfx2-fx-inventory.md](xfx2-fx-inventory.md).
 ## What is frozen
 
 `tests/fx-parity/` is the macOS arm64 reference capture (FX 0.0.21 built at
-`aa4dc93ca90a`); it holds 61 cases after the pickers, fork, nav/settings, restored-history and panels lanes merged: the original 46 plus `G10-picker-applies-model`, `G11-settings-toggle-persists`, `G12-theme-from-file`, `T12-fork-enter`, `T16-fork-pinning`, `T14-transcript-pageup-pagedown`, `T15-full-transcript`, `G17`–`G20`, `T13-restored-tool-history`, `S10-question-freeform`, `S11-question-batch` and `S12-approval-file-review`, all recorded with the same binary `dd461d7f…`; manifest SHA-256
-`dd5eeca3ddefd7b4dc0a9f77785ed01c6d4707eef75649444a2225561aa99dcd` (178 checkpoints; see [xfx2-parity-compare.md](xfx2-parity-compare.md)).
+`aa4dc93ca90a`); it holds 65 cases after the pickers, fork, nav/settings, restored-history, panels and model-controls lanes merged: the original 46 plus `G10-picker-applies-model`, `G11-settings-toggle-persists`, `G12-theme-from-file`, `T12-fork-enter`, `T16-fork-pinning`, `T14-transcript-pageup-pagedown`, `T15-full-transcript`, `G17`–`G20`, `T13-restored-tool-history`, `S10-question-freeform`, `S11-question-batch`, `S12-approval-file-review` and `G13`–`G16`, all recorded with the same binary `dd461d7f…`; manifest SHA-256
+`b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21` (199 checkpoints; see [xfx2-parity-compare.md](xfx2-parity-compare.md)).
 `tests/fx-parity-linux-x86_64/` and `tests/fx-parity-linux-aarch64/` are the
-Linux captures of the original 46 cases, recorded with the Linux FX 0.0.21
-binaries built from `aa1d57ed` (see "Linux" below) and pending re-recording with
-the new cases; each directory is a self-contained reference set with its own
+Linux captures of the same 65 cases, recorded with the Linux FX 0.0.21
+binaries built from `aa1d57ed` (see "Linux" below; x86_64 manifest `3a0a5e22…`,
+aarch64 `9ec25b54…`, both 65 cases / 199 checkpoints); each directory is a self-contained reference set with its own
 `manifest.json` (`schema` stays `xfx2.fx-parity/v1`, `host` records
 `platform`/`arch`/`tmux`, `fx.sha256` names that set's Linux binary),
 cases/<id>/tape.fxtape and expected.json.
@@ -37,9 +37,7 @@ to the second prompt, the forked screen with `» session forked: first prompt
 (fork)` and the raw `Resume the original session with:` / `fx --resume
 <source id>` block, `/resume` listing only the original, and closed). The
 case's fake gateway serves a model catalog (`models` on the case); the capture
-driver and the FX gateway list it at `/coding-agent/v1/models`. The Linux
-manifests are not re-recorded yet and still hold the original 46 cases; they
-are re-recorded on Linux later by the captain.
+driver and the FX gateway list it at `/coding-agent/v1/models`. The Linux reference sets hold the same 65 cases (re-recorded on the Linux hosts).
 
 **Fork detail case (2027-01-03, macOS only for now).** `capture.ts --record
 --attempts 2 --only T16-fork-pinning` merged `T16-fork-pinning` (8 checkpoints;
@@ -102,8 +100,7 @@ finish event echoes the tier a request asked for
 (`providerMetadata.gateway.serviceTier`), so FX does not show its
 unconfirmed-Ultrafast warning. The case scripts assert on `settings.json` and
 the recorded request bodies during both the FX recording and the XFX compare.
-The Linux manifests are not re-recorded yet and still hold the original 46
-cases; they are re-recorded on Linux later by the captain.
+The Linux reference sets hold the same 65 cases.
 
 - `tests/fx-parity/manifest.json` — reference metadata: FX binary path and
   SHA-256, version, build revision, source checkout revision, host and tmux
@@ -303,9 +300,7 @@ does not depend on `/proc`.
 
 **Linux results.** On both hosts `capture.ts --check` passes twice (46 cases,
 105 checkpoints, 0 failed) and `compare.ts --self-test` detects both negative
-controls. Those sets predate `T13-restored-tool-history` (macOS only, 47 cases /
-106 checkpoints); the Linux sets need re-recording by the captain for the same
-47 cases. Compared with the macOS capture field by field (checkpoints, final
+controls. The Linux sets were re-recorded for the full 65 cases (199 checkpoints; each passes `capture.ts --check`). Compared with the macOS capture field by field (checkpoints, final
 screens, terminal state, effects, session record counts/kinds), both Linux
 sets are identical for 45 of 46 cases. Only `F07-status-panel`'s `status`
 checkpoint differs:

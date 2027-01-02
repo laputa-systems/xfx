@@ -107,11 +107,10 @@ engine).
 
 ## Linux references
 
-The macOS arm64 capture in `tests/fx-parity/` stays the default (51 cases: the
-original 46, four pickers/theme/fork cases and `T13-restored-tool-history`). The
-original 46 cases are also frozen for both Linux architectures (the five newer
-cases are macOS-only until the captain re-records the Linux sets), recorded on
-Linux with
+The macOS arm64 capture in `tests/fx-parity/` stays the default (65 cases after
+all lanes merged). The same 65 cases are frozen for both Linux architectures
+(re-recorded natively on the Linux hosts: x86_64 `3a0a5e22…`, aarch64
+`9ec25b54…`, 65 cases / 199 checkpoints each), recorded on Linux with
 FX 0.0.21 cross-compiled from `aa1d57ed` (see
 [xfx2-fx-capture.md](xfx2-fx-capture.md) "Linux"):
 
@@ -156,8 +155,8 @@ passes 5 cases and 15 checkpoints (S04 2, S05 2, S10 4, S11 4, S12 3), with
 both negative controls detected, and the full `capture.ts --check` replays all
 49 cases (S10–S12) before the pickers lane's four cases were merged with
 them: the macOS reference manifest now carries both lanes' cases (53 cases /
-133 checkpoints, SHA-256 `b69d49c1fb085a6460e580297ea440f73cf1e3e5d432ee6ccfcfbd135954279c`), and the pending Linux re-records are
-recorded in [xfx2-packaged-qualification.md](xfx2-packaged-qualification.md). The three
+133 checkpoints, SHA-256 `b69d49c1fb085a6460e580297ea440f73cf1e3e5d432ee6ccfcfbd135954279c`); the Linux
+re-records are recorded in [xfx2-packaged-qualification.md](xfx2-packaged-qualification.md). The three
 cases are added at the end of `cases.ts` so other lanes appending cases merge
 cleanly; `areaOf` maps `S10`/`S11` to `questions` and `S12` to `approvals`.
 
@@ -472,11 +471,8 @@ unconfirmed-Ultrafast warning does not depend on host timing. No wait or key
 overrides were added. Capture details for the four new cases are in
 [xfx2-fx-capture.md](xfx2-fx-capture.md).
 
-The Linux manifests
-(`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
-hold the original 46 cases until they are re-recorded on Linux; a
-`--reference` Linux compare of the new ids reports them missing there. The
-manifest's SHA-256 changed with the new cases (recorded in
+The Linux reference sets were re-recorded for the same 65 cases (see "Linux
+references"). The manifest's SHA-256 changed with the new cases (recorded in
 [xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)). Capture
 details for the earlier four cases are in
 [xfx2-fx-capture.md](xfx2-fx-capture.md).
@@ -502,9 +498,7 @@ picker difference outside the fork itself: XFX's `/resume` rows padded the
 turn-count column with a trailing space on the selected row, so
 `src/tui/sessions.xsh` no longer pads the turns text (FX aligns the workspace
 and age columns only); `T16`'s `resume-lists-original-and-fork` now matches
-cell-for-cell. The Linux manifests (`tests/fx-parity-linux-x86_64/`,
-`tests/fx-parity-linux-aarch64/`) still hold the original 46 cases until they
-are re-recorded on Linux.
+cell-for-cell. The Linux reference sets were re-recorded for the same 65 cases.
 
 The snapshot below is the 2027-01-01 inventory at main `cdbef77` (recorded
 before the screen/title/streaming lanes); it is kept as the record of the

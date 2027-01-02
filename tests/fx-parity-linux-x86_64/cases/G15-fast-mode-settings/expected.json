@@ -1,0 +1,2801 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "G15-fast-mode-settings",
+  "row": "G",
+  "title": "/settings Fast mode and /ultrafast turn the speed on, the statusline marks it and the request carries it",
+  "tape_sha256": "b3e087bfe9620df54caadf7106e52d3978a5659ff1b3c62c421059b4b039bf9f",
+  "checkpoints": [
+    {
+      "name": "fast-row",
+      "frame": 30,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Settings 15  [All]  Interface  Agent  Notifications  Advanced",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Settings 15",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 9,
+                "text": "Interface",
+                "fg": 245
+              },
+              {
+                "col": 31,
+                "width": 5,
+                "text": "Agent",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 13,
+                "text": "Notifications",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 8,
+                "text": "Advanced",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Status line context      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line context",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Status line session      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line session",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Status line workspace    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Status line workspace",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Slash menu categories    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Slash menu categories",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Collapse tool calls      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Collapse tool calls",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Message background       off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 18,
+                "text": "Message background",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Model                    openai/gpt-5",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 12,
+                "text": "openai/gpt-5",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Reasoning effort         default  low  medium  high",
+            "runs": [
+              {
+                "col": 2,
+                "width": 16,
+                "text": "Reasoning effort",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 7,
+                "text": "default",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "low",
+                "fg": 245
+              },
+              {
+                "col": 41,
+                "width": 6,
+                "text": "medium",
+                "fg": 245
+              },
+              {
+                "col": 49,
+                "width": 4,
+                "text": "high",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Fast mode                off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "Fast mode",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Ultrafast mode           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Ultrafast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Permission mode          ask  auto  full access",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Permission mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "ask",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 4,
+                "text": "auto",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 38,
+                "width": 11,
+                "text": "full access",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session titles           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Session titles",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Sound level              off  on  max",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Sound level",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "max",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Prompt history           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Prompt history",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Rex session names        off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "Rex session names",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     ←→ change     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab category     ←→ change     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "accb0fbb6d97806a2e86d4912648aa2edeb49907a203566366f1800b1180810b"
+    },
+    {
+      "name": "fast-on",
+      "frame": 32,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Settings 15  [All]  Interface  Agent  Notifications  Advanced",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Settings 15",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 9,
+                "text": "Interface",
+                "fg": 245
+              },
+              {
+                "col": 31,
+                "width": 5,
+                "text": "Agent",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 13,
+                "text": "Notifications",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 8,
+                "text": "Advanced",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Status line context      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line context",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Status line session      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line session",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Status line workspace    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Status line workspace",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Slash menu categories    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Slash menu categories",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Collapse tool calls      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Collapse tool calls",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Message background       off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 18,
+                "text": "Message background",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Model                    openai/gpt-5",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 12,
+                "text": "openai/gpt-5",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Reasoning effort         default  low  medium  high",
+            "runs": [
+              {
+                "col": 2,
+                "width": 16,
+                "text": "Reasoning effort",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 7,
+                "text": "default",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "low",
+                "fg": 245
+              },
+              {
+                "col": 41,
+                "width": 6,
+                "text": "medium",
+                "fg": 245
+              },
+              {
+                "col": 49,
+                "width": 4,
+                "text": "high",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Fast mode                off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "Fast mode",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Ultrafast mode           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Ultrafast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Permission mode          ask  auto  full access",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Permission mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "ask",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 4,
+                "text": "auto",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 38,
+                "width": 11,
+                "text": "full access",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session titles           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Session titles",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Sound level              off  on  max",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Sound level",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "max",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Prompt history           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Prompt history",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Rex session names        off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "Rex session names",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     ←→ change     esc close                                    fast: on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab category     ←→ change     esc close",
+                "fg": 245
+              },
+              {
+                "col": 92,
+                "width": 8,
+                "text": "fast: on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "f7993c2d21a4c7baf23f025eabf4e99296a7f66ebf0128779d578e03060fadec"
+    },
+    {
+      "name": "ultrafast-on",
+      "frame": 36,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Settings 15  [All]  Interface  Agent  Notifications  Advanced",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Settings 15",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 9,
+                "text": "Interface",
+                "fg": 245
+              },
+              {
+                "col": 31,
+                "width": 5,
+                "text": "Agent",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 13,
+                "text": "Notifications",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 8,
+                "text": "Advanced",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Status line context      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line context",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Status line session      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line session",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Status line workspace    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Status line workspace",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Slash menu categories    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Slash menu categories",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Collapse tool calls      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Collapse tool calls",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Message background       off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 18,
+                "text": "Message background",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Model                    openai/gpt-5",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 12,
+                "text": "openai/gpt-5",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Reasoning effort         default  low  medium  high",
+            "runs": [
+              {
+                "col": 2,
+                "width": 16,
+                "text": "Reasoning effort",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 7,
+                "text": "default",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "low",
+                "fg": 245
+              },
+              {
+                "col": 41,
+                "width": 6,
+                "text": "medium",
+                "fg": 245
+              },
+              {
+                "col": 49,
+                "width": 4,
+                "text": "high",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Fast mode                off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "Fast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Ultrafast mode           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Ultrafast mode",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Permission mode          ask  auto  full access",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Permission mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "ask",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 4,
+                "text": "auto",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 38,
+                "width": 11,
+                "text": "full access",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session titles           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Session titles",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Sound level              off  on  max",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Sound level",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "max",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Prompt history           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Prompt history",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Rex session names        off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "Rex session names",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     ←→ change     esc close                     ultrafast: requested on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab category     ←→ change     esc close",
+                "fg": 245
+              },
+              {
+                "col": 77,
+                "width": 23,
+                "text": "ultrafast: requested on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "23001f70d0b527518ed174cbbd6381871ca7e875f92290d74a510f3d01563497"
+    },
+    {
+      "name": "ultrafast-on-closed",
+      "frame": 38,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 2,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ⚡︎ · ?/256k · auto80%                                         ultrafast: requested on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 11,
+                "text": " · gpt-5 · ",
+                "fg": 245
+              },
+              {
+                "col": 15,
+                "width": 2,
+                "text": "⚡︎",
+                "fg": "#ffcc00"
+              },
+              {
+                "col": 17,
+                "width": 19,
+                "text": " · ?/256k · auto80%",
+                "fg": 245
+              },
+              {
+                "col": 77,
+                "width": 23,
+                "text": "ultrafast: requested on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "930bee2d073de2e6ff625c9be77897cb9091dc4288f843de620ca2f64fcd3bef"
+    },
+    {
+      "name": "turn-ultrafast",
+      "frame": 49,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ with ultrafast",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "with ultrafast",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ULTRAFAST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?            ultrafast: requested on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 11,
+                "text": " · gpt-5 · ",
+                "fg": 245
+              },
+              {
+                "col": 15,
+                "width": 2,
+                "text": "⚡︎",
+                "fg": "#ffcc00"
+              },
+              {
+                "col": 17,
+                "width": 48,
+                "text": " · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              },
+              {
+                "col": 77,
+                "width": 23,
+                "text": "ultrafast: requested on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "bc20052c2d998921d609c073ba4681c4420b601c6616c4f60682310bd8b0e71e"
+    },
+    {
+      "name": "fast-on-again",
+      "frame": 55,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ with ultrafast",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "with ultrafast",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ULTRAFAST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?                           fast: on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 61,
+                "text": " · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              },
+              {
+                "col": 92,
+                "width": 8,
+                "text": "fast: on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "808783a447eae1e065692b00e8149bd8fe6132e354148d3abdc2782d171e0556"
+    },
+    {
+      "name": "turn-fast",
+      "frame": 65,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 14,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ with ultrafast",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 14,
+                "text": "with ultrafast",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  ULTRAFAST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ with fast",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 9,
+                "text": "with fast",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FAST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑2 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑2 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?                          fast: on",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 62,
+                "text": " · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              },
+              {
+                "col": 92,
+                "width": 8,
+                "text": "fast: on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "383bddb82c6af39d59f2b4cb8b2f14c8e449cec5f9aa05371e436e6db786c457"
+    }
+  ],
+  "final": {
+    "frame_count": 65,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 14,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "𝒇x v0.0.21 · Run /help for commands",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "𝒇x",
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 33,
+              "text": " v0.0.21 · Run /help for commands",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ with ultrafast",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 14,
+              "text": "with ultrafast",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  ULTRAFAST_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ with fast",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 2,
+              "width": 9,
+              "text": "with fast",
+              "bold": true
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  FAST_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑2 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑2 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?                          fast: on",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 62,
+              "text": " · gpt-5 · ⚡︎ · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+              "fg": 245
+            },
+            {
+              "col": 92,
+              "width": 8,
+              "text": "fast: on",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "383bddb82c6af39d59f2b4cb8b2f14c8e449cec5f9aa05371e436e6db786c457"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "nRVUy-5TARZH",
+      "records": 33,
+      "kinds": {
+        "session_created": 1,
+        "set": 8,
+        "input_accepted": 2,
+        "turn_started": 2,
+        "item": 16,
+        "input_delivered": 2,
+        "turn_committed": 2
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/g15-fast-mode-settings-1-Omnkhk/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/g15-fast-mode-settings-1-Omnkhk/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/g15-fast-mode-settings-1-Omnkhk/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/g15-fast-mode-settings-1-Omnkhk/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/g15-fast-mode-settings-1-Omnkhk",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "nRVUy-5TARZH",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/home/josh/repos/xfx/.work/tmp/linux-capture/tree/.work/tmp/fx-parity/runs/G15-fast-mode-settings/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "g15-fast-mode-settings-1-Omnkhk",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

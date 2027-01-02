@@ -1,7 +1,7 @@
 {
   "schema": "xfx2.fx-parity/v1",
   "description": "FX 0.0.21 reference capture for XFX-2: tapes recorded with FX_RECORD/FX_RECORD_INPUT, checkpoints replayed with `fx replay <tape> --cells`. See docs/xfx2-fx-capture.md.",
-  "captured_at": "2027-01-02T09:09:26.613Z",
+  "captured_at": "2027-01-02T09:16:10.327Z",
   "fx": {
     "path": "/opt/fx/fx",
     "sha256": "72332137fdf1999db84151af3ddbabefb4311344b048030e12a56565185b8bbb",
@@ -2738,6 +2738,279 @@
         "frame_counts": [
           17,
           17
+        ]
+      }
+    },
+    {
+      "id": "G13-model-picker-effort-persist",
+      "row": "G",
+      "title": "/model picks a model with reasoning levels, the effort column picks high, and the next turn sends it",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G13-model-picker-effort-persist/tape.fxtape",
+      "tape_sha256": "449f384b5d353b7f2adb353d338715f0316a2814afe57154fa9f10d09f9dd868",
+      "tape_bytes": 6567,
+      "frames": 37,
+      "checkpoints": [
+        {
+          "name": "picker",
+          "frame": 14,
+          "sha256": "b31379a06b75d0518fef97dadde2a65e7983c36bd72550f730392c53aa4f1335"
+        },
+        {
+          "name": "picker-second-model",
+          "frame": 16,
+          "sha256": "9469a7f5f3718015de74adb421d6bdd781b8b43666b5125a11f0499f1df80f3f"
+        },
+        {
+          "name": "effort-column",
+          "frame": 18,
+          "sha256": "13e8340bf97d24f1cb68259cca60881f2174f4c28f21c6c78d138dd439ccd93a"
+        },
+        {
+          "name": "effort-column-high",
+          "frame": 24,
+          "sha256": "08954c836795aec4484c0624c90b6e349497adac423c815f50c675cea154175b"
+        },
+        {
+          "name": "picked",
+          "frame": 27,
+          "sha256": "624857d46a292a9d138f90d15ffa1dab57321b1965c4bef0bb44448683c70bbd"
+        },
+        {
+          "name": "turn-after-pick",
+          "frame": 37,
+          "sha256": "7d7c6312aa1f662d0053711cdf6ae8b64efced57486c9388680c3b23d5d13692"
+        }
+      ],
+      "expected": "cases/G13-model-picker-effort-persist/expected.json",
+      "expected_sha256": "0961f13df63c7e4fb7ff091226bc7d7db5b2ea2b4195319196b65ef04907d7cd",
+      "final_sha256": "7d7c6312aa1f662d0053711cdf6ae8b64efced57486c9388680c3b23d5d13692",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 22,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 1,
+            "turn_started": 1,
+            "item": 9,
+            "input_delivered": 1,
+            "turn_committed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          37,
+          38
+        ]
+      }
+    },
+    {
+      "id": "G14-effort-command",
+      "row": "G",
+      "title": "/effort lists the model's levels, sets one, reports an unknown one and returns to default",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G14-effort-command/tape.fxtape",
+      "tape_sha256": "e6c8fd7a3a7dacd53301c2b9805003b613734df8eefef3dbbec3556986c77dc1",
+      "tape_bytes": 8383,
+      "frames": 34,
+      "checkpoints": [
+        {
+          "name": "effort-menu",
+          "frame": 14,
+          "sha256": "b9d3335a6516d0142250a7924e18e99086b32886e63734407c1ba9dac81d85fb"
+        },
+        {
+          "name": "effort-menu-high",
+          "frame": 20,
+          "sha256": "9777e43359385c2a0f1bb1599fdef192912e9066b9a316b183635d61c8824cf2"
+        },
+        {
+          "name": "effort-set",
+          "frame": 22,
+          "sha256": "5266e9b7c1aff3bcd085ff9fce57c4ce05d69fd44bef2736b121a0a84864b2ee"
+        },
+        {
+          "name": "effort-default",
+          "frame": 28,
+          "sha256": "91550f3a9cf07af2e2bdd82a929ee1780c148f5a1303c4f7aba2fc79153a576f"
+        },
+        {
+          "name": "effort-unknown",
+          "frame": 34,
+          "sha256": "e4de7f2a77b8ad4d15fb8a5d7dcca43dcc1aeef412352b3861b92b2af97b8ee9"
+        }
+      ],
+      "expected": "cases/G14-effort-command/expected.json",
+      "expected_sha256": "23ea9fb041124f49ea4c08e93a7fe9f6722f82aa7233819294e8a4791e5d850a",
+      "final_sha256": "e4de7f2a77b8ad4d15fb8a5d7dcca43dcc1aeef412352b3861b92b2af97b8ee9",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          34,
+          34
+        ]
+      }
+    },
+    {
+      "id": "G15-fast-mode-settings",
+      "row": "G",
+      "title": "/settings Fast mode and /ultrafast turn the speed on, the statusline marks it and the request carries it",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G15-fast-mode-settings/tape.fxtape",
+      "tape_sha256": "00e1e029309f889c1cea585fe95e078cf900b270d36f9aa90d531616b21a632e",
+      "tape_bytes": 9766,
+      "frames": 65,
+      "checkpoints": [
+        {
+          "name": "fast-row",
+          "frame": 30,
+          "sha256": "accb0fbb6d97806a2e86d4912648aa2edeb49907a203566366f1800b1180810b"
+        },
+        {
+          "name": "fast-on",
+          "frame": 32,
+          "sha256": "f7993c2d21a4c7baf23f025eabf4e99296a7f66ebf0128779d578e03060fadec"
+        },
+        {
+          "name": "ultrafast-on",
+          "frame": 36,
+          "sha256": "23001f70d0b527518ed174cbbd6381871ca7e875f92290d74a510f3d01563497"
+        },
+        {
+          "name": "ultrafast-on-closed",
+          "frame": 38,
+          "sha256": "930bee2d073de2e6ff625c9be77897cb9091dc4288f843de620ca2f64fcd3bef"
+        },
+        {
+          "name": "turn-ultrafast",
+          "frame": 49,
+          "sha256": "bc20052c2d998921d609c073ba4681c4420b601c6616c4f60682310bd8b0e71e"
+        },
+        {
+          "name": "fast-on-again",
+          "frame": 55,
+          "sha256": "808783a447eae1e065692b00e8149bd8fe6132e354148d3abdc2782d171e0556"
+        },
+        {
+          "name": "turn-fast",
+          "frame": 65,
+          "sha256": "383bddb82c6af39d59f2b4cb8b2f14c8e449cec5f9aa05371e436e6db786c457"
+        }
+      ],
+      "expected": "cases/G15-fast-mode-settings/expected.json",
+      "expected_sha256": "13a58230f3280f6ca64967d9bdd829b8fc968d5a313c1308396ea9ce393664c4",
+      "final_sha256": "383bddb82c6af39d59f2b4cb8b2f14c8e449cec5f9aa05371e436e6db786c457",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 33,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 16,
+            "input_delivered": 2,
+            "turn_committed": 2
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          65,
+          66
+        ]
+      }
+    },
+    {
+      "id": "G16-provider-catalog",
+      "row": "G",
+      "title": "/model lists the models the provider catalog serves and picks one only the server lists",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G16-provider-catalog/tape.fxtape",
+      "tape_sha256": "40ae6d5d653cc437c4fc64c13d2d67004ed7fb73706d3edb7f8972944249293a",
+      "tape_bytes": 4661,
+      "frames": 19,
+      "checkpoints": [
+        {
+          "name": "catalog-models",
+          "frame": 14,
+          "sha256": "b31379a06b75d0518fef97dadde2a65e7983c36bd72550f730392c53aa4f1335"
+        },
+        {
+          "name": "catalog-second-model",
+          "frame": 16,
+          "sha256": "9469a7f5f3718015de74adb421d6bdd781b8b43666b5125a11f0499f1df80f3f"
+        },
+        {
+          "name": "picked-discovered-model",
+          "frame": 19,
+          "sha256": "413fe8e4a4be5f9a662f47c0f152bfae2457c26288f431cb51317d816e13ccaa"
+        }
+      ],
+      "expected": "cases/G16-provider-catalog/expected.json",
+      "expected_sha256": "5994cd27784f3e0670e8f8b25a83a19f2e20ea826b6b6c5f60cc184712a1d3d7",
+      "final_sha256": "413fe8e4a4be5f9a662f47c0f152bfae2457c26288f431cb51317d816e13ccaa",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          19,
+          19
         ]
       }
     },
