@@ -463,7 +463,12 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   match `conformance/x3/xd-modules.lock`, the adapter must match the repository,
   and `xsht-config.ini` must name `src`, `modules` and `xd`. The results table
   above records the earlier five-entry archives at `84ba89d` (46-case macOS
-  manifest `40467968…`); a `qualify` run on a new-layout archive is recorded in
+  manifest `40467968…`). A `qualify` run on a new-layout darwin-arm64 archive
+  (`23260dd9…`, 110 files) at macOS manifest `3a15d1c1…` exited 0 `ok: true`:
+  install ok (including `xd/` 7/7 and the adapter 2/2), all fresh-install checks
+  ok, compare 50 cases = 49 PASS + 1 ACCEPTED (F07), 122 checkpoints = 121 PASS
+  + 1 accepted, both compare negative controls detected, splits C01/C02/M06
+  identical, accepted-differences negative control detected; see
   [roadmap.md](roadmap.md) (2027-01-02 packaged XD delegation entry). Archives
   built before this change do not satisfy the new install check and must be
   rebuilt; publication of a release tag stays owner-gated.
