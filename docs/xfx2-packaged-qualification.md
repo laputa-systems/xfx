@@ -196,13 +196,17 @@ Tested revision: branch `feat/xfx2-packaged-qual` at `5c00922` (on main
 | Accepted-differences negative control | detected: exit 1, 3 accepted still matched, mutation the only unaccepted diff | detected: exit 1, 5 accepted still matched, same mutation | detected: exit 1, 3 accepted still matched, same mutation |
 | `qualify` result | exit 0, `ok: true` | exit 0, `ok: true` | exit 0, `ok: true` |
 
-Current macOS reference manifest: `tests/fx-parity/manifest.json` now has 47
-cases (`T13-restored-tool-history` recorded 2027-01-02) and SHA-256
-`0e0193388570a5eeeeb7db1084703d0a661fc39703b2fe529bc0d442b27e6845`; the
-`40467968…` above is the 46-case manifest the `5c00922` qualification ran
-against. The Linux manifests stay the 46-case sets (`943ea5d0…` x86_64,
-`0e6aab0e…` aarch64) until the captain re-records them on the Linux hosts;
-packaged qualification needs a re-run against the 47-case sets once they exist.
+**Manifest digest since the restored-history lane (2027-01-02).** The macOS
+reference `tests/fx-parity/manifest.json` gained `T13-restored-tool-history` on
+top of the four pickers cases, so its SHA-256 is now
+`b4d9e1c6372963efd00110301f5b2ed6feed0d6b7d6dfada046b785caa670deb` (51 cases, 123
+checkpoints) instead of `3a15d1c1…` (50 cases, 122 checkpoints) or `40467968…`
+(46 cases, 105 checkpoints, the `5c00922` qualification's set).
+`dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid because
+T13 passes exactly and F07's accepted lines are untouched. The Linux manifests
+(`943ea5d0…` x86_64, `0e6aab0e…` aarch64) still hold the original 46 cases and
+lack the five newer cases until the captain re-records them on the Linux
+hosts; packaged qualification needs a re-run against the 51-case sets then.
 
 Fresh-install checks (scrubbed `env -i HOME=<work>/home TMPDIR=<work>/tmp
 FX_HOME=<work>/fxhome PATH=/usr/bin:/bin`, workspace `<work>/workspace`, only

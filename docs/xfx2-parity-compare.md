@@ -107,10 +107,11 @@ engine).
 
 ## Linux references
 
-The macOS arm64 capture in `tests/fx-parity/` stays the default (47 cases since
-`T13-restored-tool-history`). The original 46 cases are also frozen for both
-Linux architectures (T13 is macOS-only until the captain re-records the Linux
-sets), recorded on Linux with
+The macOS arm64 capture in `tests/fx-parity/` stays the default (51 cases: the
+original 46, four pickers/theme/fork cases and `T13-restored-tool-history`). The
+original 46 cases are also frozen for both Linux architectures (the five newer
+cases are macOS-only until the captain re-records the Linux sets), recorded on
+Linux with
 FX 0.0.21 cross-compiled from `aa1d57ed` (see
 [xfx2-fx-capture.md](xfx2-fx-capture.md) "Linux"):
 
@@ -398,16 +399,22 @@ read ending inside a UTF-8 character lost the chunk) is fixed in
 
 ## Current inventory (2027-01-01, main `cdbef77`, FX manifest 46 cases / 105 checkpoints)
 
-**Later additions (pickers/theme/fork lane, 2027-01-02):** the macOS manifest
-`tests/fx-parity/` now holds **50 cases / 122 checkpoints** (SHA-256
-`3a15d1c1609357cad4e905657caa46913e6d001b39039ed32fee634716ebdfae`): the 46
+**Later additions (pickers/theme/fork lane and restored-history lane,
+2027-01-02):** the macOS manifest `tests/fx-parity/` now holds **51 cases / 123
+checkpoints** (SHA-256
+`b4d9e1c6372963efd00110301f5b2ed6feed0d6b7d6dfada046b785caa670deb`): the 46
 above plus `G10-picker-applies-model` (3 checkpoints), `G11-settings-toggle-persists`
-(5), `G12-theme-from-file` (3) and `T12-fork-enter` (6); all four PASS exact
-in the compare and the 46 earlier cases are unchanged: the full run on the
-rebased tree gives 50 cases = 49 PASS + 1 ACCEPTED (F07) and 122 checkpoints =
-121 PASS + 1 accepted with `--accepted dev/parity/accepted.json` (the
-accepted manifest is unchanged; 3 applicable, 3 used, 0 unused). The compare
-also lets `--wait-ms` raise the XFX launch readiness wait, for a loaded host. The Linux manifests
+(5), `G12-theme-from-file` (3), `T12-fork-enter` (6) and
+`T13-restored-tool-history` (1). The pickers lane's full run of the then
+50-case set on the rebased tree gave 50 cases = 49 PASS + 1 ACCEPTED (F07)
+and 122 checkpoints = 121 PASS + 1 accepted with
+`--accepted dev/parity/accepted.json` (the accepted manifest is unchanged; 3
+applicable, 3 used, 0 unused). The restored-history lane's pre-merge run of
+the then 47-case set (three `--only` chunks) gave 46 PASS + 1 DIFF (F07) and
+106 checkpoints = 105 passed, and on the rebased 51-case set the merged
+subset T13, T05, F01, S02, S03, G10–G12, T12 (9 cases, 24 checkpoints) PASSes.
+The compare also lets `--wait-ms` raise the XFX launch readiness wait, for a
+loaded host. The Linux manifests
 (`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
 hold the original 46 cases until they are re-recorded on Linux; a
 `--reference` Linux compare of the new ids reports them missing there. The
