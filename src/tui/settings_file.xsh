@@ -117,6 +117,30 @@ export proc set_model(home: Path, provider: Str, model: Str) -> Result[Unit, Err
   update(home, [Change(path: ["models", provider], value: model), Change(path: ["provider"], value: provider)])
 }
 
+## Save FX's sound level as its three `sound` switches (`applySoundLevelNow`).
+export proc set_sound_level(home: Path, level: Str) -> Result[Unit, Error] {
+  let on = level != "off"
+  let max = level == "max"
+  update(home, [
+    Change(path: ["sound", "turn_end"], value: on),
+    Change(path: ["sound", "attention_required"], value: on),
+    Change(path: ["sound", "max"], value: max),
+  ])
+}
+
+## Cycle FX's sound level options `off`, `on`, `max`; an unknown level starts from `off`.
+export pure cycle_sound(current: Str, delta: Int) -> Str {
+  let options = ["off", "on", "max"]
+  var index = 0
+  for i in range(options.len()) {
+    if options[i] == current { index = i }
+  }
+  var next = index + delta
+  while next < 0 { next += options.len() }
+  while next >= options.len() { next -= options.len() }
+  options[next]
+}
+
 ## Save the permission mode; full access also records FX's `yolo_acknowledged`.
 export proc set_permission_mode(home: Path, mode: Str) -> Result[Unit, Error] {
   var changes: List[Change] = [Change(path: ["permission_mode"], value: mode)]

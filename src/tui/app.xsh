@@ -277,6 +277,7 @@ proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, palette: t
     statusline_context: settings.statusline_context, statusline_session: settings.statusline_session,
     statusline_workspace: settings.statusline_workspace, session_title:, git_branch: branch,
     theme_palette: palette, collapse_tool_calls: settings.collapse_tool_calls,
+    message_background: settings.message_background,
   )
 }
 
@@ -391,10 +392,46 @@ proc overlay_step(ov: overlay.State, delta: Int, ctx: overlay.Context) -> overla
   {...ov, selected: next}
 }
 
-proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool, ov: overlay.State, ctx: overlay.Context, scroll_top: Int) -> Int {
-  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint, overlay.Activation(state: ov, ctx:), scroll_top)
-  term.write(1, term.frame(frame))
-  frame.scroll_top
+# The Ctrl+O full transcript pager: open, rows from the top, and follow-tail while at the end.
+type Pager = {active: Bool, offset: Int, follow: Bool, max_offset: Int}
+
+# The readout of one painted frame: the inline scroll offset, the inline transcript's
+# row count and the pager viewport.
+type Painted = {scroll_top: Int, offset: Int, max_offset: Int, rows: Int}
+
+# One placeholder call per restored turn so finished-in-this-run calls stay aligned with
+# the transcript's replies; restored turns carry no call row yet.
+proc restored_calls(entries: List[screen.Entry]) -> List[view.CallInfo] {
+  var out: List[view.CallInfo] = []
+  for entry in entries {
+    match entry {
+      screen.Summary(_, _, _, _) => { out += [view.CallInfo(model: "", seconds: 0, inputs: 0, outputs: 0, known: false)] }
+      else => {}
+    }
+  }
+  out
+}
+
+# FX's page step for a screen height: `inputRowLimit(content_bottom)` = content_bottom / 2 + 1
+# with the three-row idle footer below the content.
+proc page_rows(height: Int) -> Int {
+  let content = if height > 3 { height - 3 } else { 0 }
+  content / 2 + 1
+}
+
+proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool, ov: overlay.State, ctx: overlay.Context, scroll_top: Int, rows_before: Int, pager: Pager, calls: List[view.CallInfo]) -> Painted {
+  if pager.active {
+    let now = time.now()
+    let stamp = view.Stamp(clock: time.format_ms(now, "%H:%M:%S") ?? "", date: time.format_ms(now, "%b %-d %H:%M:%S") ?? "")
+    let palette = view.chrome_palette(chrome)
+    let rows = view.full_transcript_rows(state, size.cols, palette, chrome, stamp, calls)
+    let page = view.compose_full_transcript(rows, size.cols, size.rows, palette, state.note, view.FullView(offset: pager.offset, follow: pager.follow))
+    let _ = term.write(1, term.frame(page.frame))
+    return Painted(scroll_top:, offset: page.offset, max_offset: page.max_offset, rows: rows_before)
+  }
+  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint, overlay.Activation(state: ov, ctx:), scroll_top, rows_before)
+  let _ = term.write(1, term.frame(frame))
+  Painted(scroll_top: frame.scroll_top, offset: 0, max_offset: 0, rows: frame.transcript_rows)
 }
 
 proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] {
@@ -793,8 +830,14 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var wait_total = 0
   var interrupt_at: Int? = null
   var view_scroll = 0
+  var paint_rows = 0
+  var pager = Pager(active: false, offset: 0, follow: true, max_offset: 0)
+  var turn_calls: List[view.CallInfo] = restored_calls(state.entries)
   let user_home = fp"{e"HOME"?}"
-  view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |cause| return Err(cause) }
+  let first_paint = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+  view_scroll = first_paint.scroll_top
+  paint_rows = first_paint.rows
+  pager = {...pager, offset: first_paint.offset, max_offset: first_paint.max_offset}
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -805,13 +848,19 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
-      view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |problem| return Err(problem) }
+      let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+      view_scroll = painted.scroll_top
+      paint_rows = painted.rows
+      pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
     state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |problem| return Err(problem) }
+    let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+    view_scroll = painted.scroll_top
+    paint_rows = painted.rows
+    pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}
   }
 
   let initial: List[Work] = [Poll(input.empty_pending())]
@@ -841,7 +890,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let active_time = now - turn_started - wait_total
         let seconds = if active_time > 0 { active_time / 1000000000 } else { 0 }
         let recap_text = story.recap(state.turn_calls)
-        state = screen.apply(state, .Settled(stop_of(outcome.stop), seconds, outcome.inputs, outcome.outputs, recap_text))
+        let stop = stop_of(outcome.stop)
+        state = screen.apply(state, .Settled(stop, seconds, outcome.inputs, outcome.outputs, recap_text))
+        if stop is screen.EndTurn {
+          turn_calls += [view.CallInfo(model:, seconds:, inputs: outcome.inputs, outputs: outcome.outputs)]
+          if settings.sound_level != "off" { let _ = term.write(1, "\u{7}") }
+        }
         panel_ctx = {...panel_ctx, turns: panel_ctx.turns + 1, session_saved: true}
         active = false
         active_dir = null
@@ -1022,10 +1076,63 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         continue
       }
+      # The Ctrl+O full transcript pager owns the keys while open: Esc, Ctrl+C and Ctrl+O
+      # close it; PageUp/PageDown scroll a page and Up/Down three rows (FX's wheel step),
+      # clamped at the ends and following the tail at the bottom.
+      if pager.active {
+        if state.question != null or state.permission != null {
+          let _ = term.write(1, "\u{1b}[?1049l")
+          pager = {...pager, active: false}
+          dirty = true
+        } else {
+          let step = if size.rows > 2 { size.rows - 2 } else { 1 }
+          match key {
+            input.Escape | input.Interrupt | input.FullTranscript => {
+              let _ = term.write(1, "\u{1b}[?1049l")
+              pager = {...pager, active: false}
+              dirty = true
+            }
+            input.PageUp => {
+              let next = pager.offset - step
+              pager = {...pager, offset: if next < 0 { 0 } else { next }, follow: false}
+              dirty = true
+            }
+            input.PageDown => {
+              var next = pager.offset + step
+              if next > pager.max_offset { next = pager.max_offset }
+              pager = {...pager, offset: next, follow: next >= pager.max_offset}
+              dirty = true
+            }
+            input.Up => {
+              let next = pager.offset - 3
+              pager = {...pager, offset: if next < 0 { 0 } else { next }, follow: false}
+              dirty = true
+            }
+            input.Down => {
+              var next = pager.offset + 3
+              if next > pager.max_offset { next = pager.max_offset }
+              pager = {...pager, offset: next, follow: next >= pager.max_offset}
+              dirty = true
+            }
+            else => {}
+          }
+          continue
+        }
+      }
+      if key is input.FullTranscript {
+        if state.question == null and state.permission == null {
+          let _ = term.write(1, "\u{1b}[?1049h")
+          pager = Pager(active: true, offset: 0, follow: true, max_offset: 0)
+          dirty = true
+        }
+        continue
+      }
       # The /settings rows change their value on Left/Right, as FX's `←→ change` hint
-      # says: the statusline items, slash menu categories, collapse tool calls, session
-      # titles and the permission mode apply and save; the Model row opens the /model
-      # picker. Rows whose effect XFX does not have are displayed but not changed.
+      # says: the statusline items, slash menu categories, collapse tool calls, message
+      # background, session titles, sound level, prompt history, Rex session names and
+      # the permission mode apply and save; the Model row opens the /model picker.
+      # Reasoning effort, Fast mode and Ultrafast mode are inert until their controls
+      # picker lands.
       if ov.surface is overlay.Settings and (key is input.Left or key is input.Right) {
         let delta = if key is input.Left { -1 } else { 1 }
         let rows = panel_ctx.settings
@@ -1061,6 +1168,31 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                 state = screen.apply(state, .ShowSystem(label, "saved to global settings (scope=global)"))
               }
               Err(cause) => { state = screen.apply(state, .ShowSystem(label, f"failed to save settings: {clip_text(cause.message, 120)}")) }
+            }
+          } else if row == 5 or row == 13 or row == 14 {
+            let label = if row == 5 { "message background" } else if row == 13 { "history" } else { "Rex session names" }
+            let current = if row == 5 { settings.message_background } else if row == 13 { settings.prompt_history } else { settings.rex_session_rename }
+            let next = !current
+            var path: List[Any] = ["message_background"]
+            if row == 13 { path = ["prompt_history", "enabled"] }
+            if row == 14 { path = ["rex_session_rename"] }
+            match settings_file.set_bool(cfg.settings_home, path, next) {
+              Ok(_) => {
+                if row == 5 { settings = {...settings, message_background: next} }
+                if row == 13 { settings = {...settings, prompt_history: next} }
+                if row == 14 { settings = {...settings, rex_session_rename: next} }
+                state = screen.apply(state, .ShowSystem(label, "saved to global settings (scope=global)"))
+              }
+              Err(cause) => { state = screen.apply(state, .ShowSystem(label, f"failed to save settings: {clip_text(cause.message, 120)}")) }
+            }
+          } else if row == 12 {
+            let next = settings_file.cycle_sound(settings.sound_level, delta)
+            match settings_file.set_sound_level(cfg.settings_home, next) {
+              Ok(_) => {
+                settings = {...settings, sound_level: next}
+                state = screen.apply(state, .ShowNote(f"sound: {next}"))
+              }
+              Err(cause) => { state = screen.apply(state, .ShowSystem("sound", f"failed to save settings: {clip_text(cause.message, 120)}")) }
             }
           } else if row == 6 {
             if delta > 0 {
@@ -1108,6 +1240,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               session_title = forked.title
               state = forked.screen
               view_scroll = 0
+              turn_calls = restored_calls(forked.screen.entries)
+              pager = {...pager, active: false, offset: 0, follow: true}
               composer = forked.composer
               panel_ctx = {...panel_ctx, session_id: forked.session, session_saved: true, turns: forked.turns, rules: []}
             }
@@ -1125,10 +1259,17 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         let picker = ov.surface is overlay.Help or ov.surface is overlay.Settings or ov.surface is overlay.Model or ov.surface is overlay.Agents or ov.surface is overlay.Skills or ov.surface is overlay.Mcp or ov.surface is overlay.Resume or ov.surface is overlay.Fork
         let info = ov.surface is overlay.Permissions or ov.surface is overlay.StatusInfo
         var consumed = true
+        let step = page_rows(size.rows)
         match key {
           input.Escape => { ov = overlay.State() }
           input.Up => { ov = overlay_step(ov, -1, panel_ctx) }
           input.Down => { ov = overlay_step(ov, 1, panel_ctx) }
+          input.PageUp => {
+            if picker or menu { ov = overlay_step(ov, 0 - step, panel_ctx) }
+          }
+          input.PageDown => {
+            if picker or menu { ov = overlay_step(ov, step, panel_ctx) }
+          }
           input.Tab => {
             if ov.surface is overlay.Help {
               let total = tui_commands.help_categories().len() + 1
@@ -1172,6 +1313,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
                     state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
                     view_scroll = 0
+                    turn_calls = restored_calls(resumed.entries)
+                    pager = {...pager, active: false, offset: 0, follow: true}
                   }
                   Err(reason) => {
                     state = screen.apply(state, .ShowNotice(reason))
@@ -1253,7 +1396,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                 }
                 ov = overlay.State()
-                composer = input.submit(composer)
+                composer = input.submit_with(composer, settings.prompt_history)
                 let outcome = resolve_theme(cfg, picked, theme, palette)
                 if !outcome.failure.is_empty() {
                   state = screen.apply(state, .ShowFailed(outcome.failure))
@@ -1301,6 +1444,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                       session_title = forked.title
                       state = forked.screen
                       view_scroll = 0
+                      turn_calls = restored_calls(forked.screen.entries)
+                      pager = {...pager, active: false, offset: 0, follow: true}
                       composer = forked.composer
                       panel_ctx = {...panel_ctx, session_id: forked.session, session_saved: true, turns: forked.turns, rules: []}
                     }
@@ -1340,7 +1485,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           let typed = composer.text.trim()
           let was_slash = ov.surface is overlay.Slash
           let slash_selected = ov.selected
-          composer = input.submit(composer)
+          composer = input.submit_with(composer, settings.prompt_history)
           ov = overlay.State()
           state = screen.clear_info(state)
           if !typed.is_empty() {
@@ -1426,6 +1571,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                           panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
                           state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
                           view_scroll = 0
+                          turn_calls = restored_calls(resumed.entries)
+                          pager = {...pager, active: false, offset: 0, follow: true}
                         }
                         Err(reason) => {
                           state = screen.apply(state, .ShowNotice(reason))
@@ -1448,6 +1595,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                           first_prompt = ""
                           state = screen.empty()
                           view_scroll = 0
+                          turn_calls = []
+                          pager = {...pager, active: false, offset: 0, follow: true}
                           panel_ctx = {...panel_ctx, session_id: fresh, session_saved: false, turns: 0, grants: 0, rules: []}
                         }
                         Err(cause) => {
@@ -1530,7 +1679,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                   tui_commands.QuitApp => { running = false; request_cancel(control, active_dir, session_id) }
                   tui_commands.VersionInfo => { state = screen.apply(state, .ShowSystem("version", identity.VERSION)) }
-                  tui_commands.ClearScreen => { state = screen.restore([], state.usage, true); view_scroll = 0 }
+                  tui_commands.ClearScreen => {
+                    state = screen.restore([], state.usage, true)
+                    view_scroll = 0
+                    turn_calls = []
+                    pager = {...pager, active: false, offset: 0, follow: true}
+                  }
                   tui_commands.ResetContext => { state = screen.apply(state, .ShowInfo("No context to compact.")) }
                   tui_commands.UnsupportedCommand(name) => { state = screen.apply(state, .ShowSystem("command", f"{name} is not available in xfx")) }
                   tui_commands.UnknownCommand => { state = screen.apply(state, .ShowSystem("command", "Unknown command. Try /help.")) }
@@ -1600,11 +1754,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
         input.PageUp => {
-          state = screen.apply(state, .Scrolled(size.rows))
+          composer = input.page_vertical(composer, view.input_width(size.cols), page_rows(size.rows), true)
+          exit_armed = false
           dirty = true
         }
         input.PageDown => {
-          state = screen.apply(state, .Scrolled(0 - size.rows))
+          composer = input.page_vertical(composer, view.input_width(size.cols), page_rows(size.rows), false)
+          exit_armed = false
           dirty = true
         }
         input.Escape => {
@@ -1652,7 +1808,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
           dirty = true
         }
       }
-      if !(key is input.Enter) {
+      if !(key is input.Enter) and !(key is input.Up) and !(key is input.Down) {
         let next = completion_state(composer.text, theme, panel_ctx.themes)
         if !(next.surface is overlay.None) or ov.surface is overlay.Slash or ov.surface is overlay.ThemeList {
           ov = next
@@ -1809,7 +1965,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |cause| return Err(cause) }
+      let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+      view_scroll = painted.scroll_top
+      paint_rows = painted.rows
+      pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}
     }
 
     # Exiting stops the loop even while an abandoned title request or turn worker is pending.
@@ -1822,5 +1981,6 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       }
     }
   }
+  if pager.active { let _ = term.write(1, "\u{1b}[?1049l") }
   Ok(stop_signal)
 }

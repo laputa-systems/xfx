@@ -105,6 +105,23 @@ export function normalizeSessionAge(text: string): string {
   return text.replace(/( · )(?:now|\d+[smhd])( · \d+ turns?$)/, "$1now$2");
 }
 
+/// Full transcript (Ctrl+O) rows print the local clock and elapsed call and turn
+/// durations: prompt date lines `Mon D HH:MM:SS` and clocks `HH:MM:SS` become
+/// `Jan 1 00:00:00` / `00:00:00`, and a `Turn · <clock> · <duration>` or
+/// `<clock> · <model> · <duration> · in N · out M` row's duration becomes `0s` /
+/// `0.0 s`, keeping the text width classes the runs recompute anyway.
+const MONTH_DAY_CLOCK = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?= \d\d:\d\d:\d\d\b)/g;
+const CLOCK = /\b\d\d:\d\d:\d\d\b/g;
+const CALL_DURATION = /( · )((?:\d+(?:\.\d+)? s)|(?:\d+m \d+s)|(?:\d+h \d+m))( · in \d)/g;
+const TURN_DURATION = /(Turn · \d\d:\d\d:\d\d · )\d+(?:\.\d+)?s/g;
+export function normalizeFullTranscript(text: string): string {
+  return text
+    .replace(MONTH_DAY_CLOCK, "Jan 1")
+    .replace(TURN_DURATION, "$10s")
+    .replace(CALL_DURATION, "$10.0 s$3")
+    .replace(CLOCK, "00:00:00");
+}
+
 /// The approval panel's shell line names the shell FX found on the host:
 /// `/bin/zsh` when present, else `/bin/bash` (command_runner.zig). Normalize
 /// the path inside `# runs in your shell (...)` to `<SHELL>` so captures from
@@ -121,12 +138,12 @@ export function normalizeCells(cells: Cells, subs: readonly Substitution[]): Cel
   const lines: CellsLine[] = [];
   for (const line of cells.lines) {
     const originalText = line.text;
-    const newText = normalizeShellLabel(normalizeSessionAge(normalizeDurations(applySubstitutions(originalText, subs))));
+    const newText = normalizeShellLabel(normalizeSessionAge(normalizeDurations(normalizeFullTranscript(applySubstitutions(originalText, subs)))));
     const runs: CellRun[] = [];
     let shift = 0;
     for (const run of line.runs) {
       const originalRunText = run.text;
-      const newRunText = normalizeShellLabel(normalizeSessionAge(normalizeDurations(applySubstitutions(originalRunText, subs))));
+      const newRunText = normalizeShellLabel(normalizeSessionAge(normalizeDurations(normalizeFullTranscript(applySubstitutions(originalRunText, subs)))));
       const newRun: CellRun = { ...run, text: newRunText };
       if (newRunText !== originalRunText) {
         const oldWidth = run.width;

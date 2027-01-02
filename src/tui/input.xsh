@@ -27,6 +27,7 @@ export enum Key {
   Editor,
   PageUp,
   PageDown,
+  FullTranscript,
 }
 
 ## Decoder result: complete keys and an incomplete trailing escape prefix.
@@ -50,7 +51,7 @@ pure digit(ch: Str) -> Bool {
 }
 
 pure ignored(ch: Str) -> Bool {
-  ch == "\u{0}" or ch == "\u{f}" or ch == "\u{11}" or ch == "\u{12}" or ch == "\u{13}" or ch == "\u{14}" or ch == "\u{16}" or ch == "\u{18}" or ch == "\u{19}" or ch == "\u{1a}" or ch == "\u{1c}" or ch == "\u{1d}" or ch == "\u{1e}" or ch == "\u{1f}"
+  ch == "\u{0}" or ch == "\u{11}" or ch == "\u{12}" or ch == "\u{13}" or ch == "\u{14}" or ch == "\u{16}" or ch == "\u{18}" or ch == "\u{19}" or ch == "\u{1a}" or ch == "\u{1c}" or ch == "\u{1d}" or ch == "\u{1e}" or ch == "\u{1f}"
 }
 
 # Carriage return submits; Ctrl+J (line feed) inserts a newline in the composer.
@@ -69,6 +70,7 @@ pure control(ch: Str) -> Key? {
   return KillLine when ch == "\u{b}"
   return Down when ch == "\u{e}"
   return Up when ch == "\u{10}"
+  return FullTranscript when ch == "\u{f}"
   return ClearLine when ch == "\u{15}"
   return BackWord when ch == "\u{17}"
   null
@@ -104,6 +106,7 @@ pure csi_u_key(seq: Str) -> Key? {
     27 => Escape
     127 => Backspace
     9 => if shift { BackTab } else { Tab }
+    111 => if mods == 5 or mods == 7 or mods == 13 or mods == 15 { FullTranscript } else { null }
     else => null
   }
 }
@@ -553,10 +556,30 @@ export pure move_vertical(composer: Composer, width: Int, up: Bool) -> Composer 
   with_text(composer, composer.text, index_at_col(composer.text, segs[target], here.col))
 }
 
+## PageUp or PageDown in a multiline draft: move the cursor `rows` visual rows up or down,
+## clamped to the first or last row, keeping its cell column. A one-row draft is unchanged.
+export pure page_vertical(composer: Composer, width: Int, rows: Int, up: Bool) -> Composer {
+  let segs = segments(composer.text, width)
+  if segs.len() <= 1 { return composer }
+  let here = cursor_at(composer.text, composer.cursor, width)
+  let step = if rows < 1 { 1 } else { rows }
+  var target = if up { here.row - step } else { here.row + step }
+  if target < 0 { target = 0 }
+  if target >= segs.len() { target = segs.len() - 1 }
+  return composer when target == here.row
+  with_text(composer, composer.text, index_at_col(composer.text, segs[target], here.col))
+}
+
 ## Record a nonempty draft in history and reset the editing state.
 export proc submit(composer: Composer) -> Composer {
+  submit_with(composer, true)
+}
+
+## Reset the editing state after a submission, adding the draft to composer history only
+## when history recording is on (`prompt_history.enabled`).
+export proc submit_with(composer: Composer, record: Bool) -> Composer {
   var history = composer.history
-  if !composer.text.trim().is_empty() and (history.is_empty() or history[-1] != composer.text) {
+  if record and !composer.text.trim().is_empty() and (history.is_empty() or history[-1] != composer.text) {
     history = [@history, composer.text]
   }
   Composer(text: "", cursor: 0, history:, position: -1, draft: "")
@@ -576,6 +599,6 @@ export pure apply(composer: Composer, key: Key) -> Composer {
     ClearLine => clear_line(composer)
     KillLine => kill_line(composer)
     BackWord => back_word(composer)
-    Enter | Up | Down | Tab | BackTab | Escape | Interrupt | Eof | Editor | PageUp | PageDown => composer
+    Enter | Up | Down | Tab | BackTab | Escape | Interrupt | Eof | Editor | PageUp | PageDown | FullTranscript => composer
   }
 }

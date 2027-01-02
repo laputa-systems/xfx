@@ -910,3 +910,113 @@ test tui_store_fork_pins_the_origin_and_forks_the_fork {
     assert copied_compact == 1, f"expected the fork to copy the compaction record, got {copied_compact}"
   }
 }
+
+test tui_input_pages_multiline_drafts_and_decodes_full_transcript {
+  assert input.decode("", "\u{f}").keys == [input.FullTranscript]
+  assert input.decode("", "\u{1b}[111;5u").keys == [input.FullTranscript]
+  var composer = input.empty()
+  for index in range(1, 9) {
+    composer = input.insert(composer, f"line{index}")
+    if index < 8 { composer = input.newline(composer) }
+  }
+  assert composer.cursor == composer.text.count_chars()
+  # At 80 columns an 8-row draft is 8 visual rows; PageUp lands on the first row at the same
+  # column and PageDown returns to the last (FX's scanInputCursorRows clamp).
+  let up = input.page_vertical(composer, 78, 11, true)
+  assert input.cursor_at(up.text, up.cursor, 78) == input.Cursor(row: 0, col: 5)
+  let down = input.page_vertical(up, 78, 11, false)
+  assert input.cursor_at(down.text, down.cursor, 78) == input.Cursor(row: 7, col: 5)
+  # A one-row draft is unchanged by PageUp/PageDown.
+  let single = input.insert(input.empty(), "one line")
+  assert input.page_vertical(single, 78, 11, true) == single
+  assert input.page_vertical(single, 78, 11, false) == single
+  # submit_with(false) clears the draft without adding it to composer history.
+  let kept = input.submit_with(single, false)
+  assert kept.text == "" and kept.history.is_empty() and kept.position == -1
+  let recorded = input.submit_with(single, true)
+  assert recorded.text == "" and recorded.history == ["one line"]
+}
+
+test tui_view_message_background_fills_prompt_rows {
+  let palette = commands.default_palette()
+  let plain = view.prompt_rows("first prompt", 100, palette, false)
+  assert style.row_text(plain[0]) == "┃ first prompt"
+  let filled = view.prompt_rows("first prompt", 100, palette, true)
+  assert style.row_text(filled[0]) == "┃ first prompt" + (" ".repeat(85) ?? "")
+  assert style.row_width(filled[0]) == 99
+  assert filled[0][0].text == "┃" and filled[0][0].style == style.colour(255)
+  assert filled[0][1].text == " " and filled[0][1].style.fg == 255 and filled[0][1].style.bg == 236
+  assert filled[0][2].text == "first prompt" and filled[0][2].style.bold and filled[0][2].style.fg == 255 and filled[0][2].style.bg == 236
+  assert filled[0][3].style.bg == 236 and filled[0][3].style.fg == null
+  let state = screen.Screen(entries: [screen.Prompt("first prompt")], usage: screen.Usage(inputs: 0, outputs: 0, context: 0), scroll: 0, busy: false, permission: null, note: "", pending: 0)
+  let off = view.compose(state, "", 0, 100, 24, chrome(pmode.Auto), false)
+  let on = view.compose(state, "", 0, 100, 24, {...chrome(pmode.Auto), message_background: true}, false)
+  assert style.row_text(off.rows[2]) == "┃ first prompt"
+  assert style.row_width(on.rows[2]) == 99 and on.rows[2][3].style.bg == 236
+  # The `off` palette (the terminal's own colours) draws no fill.
+  assert style.row_width(view.prompt_rows("first prompt", 100, commands.off_palette(), true)[0]) == 14
+}
+
+test tui_view_full_transcript_pager_rows_and_scrolling {
+  let palette = commands.default_palette()
+  let state = screen.Screen(entries: [
+    screen.Prompt("first prompt"),
+    screen.Reply("FIRST_REPLY"),
+    screen.Summary(0, 4, 5, ""),
+  ], usage: screen.Usage(inputs: 0, outputs: 0, context: 0), scroll: 0, busy: false, permission: null, note: "", pending: 0)
+  let stamp = view.Stamp(clock: "12:34:56", date: "Jan 1 12:34:56")
+  let calls = [view.CallInfo(model: "openai/gpt-5", seconds: 0, inputs: 3, outputs: 5)]
+  let rows = view.full_transcript_rows(state, 80, palette, chrome(pmode.Auto), stamp, calls)
+  let lines = [style.row_text(row) for row in rows]
+  assert lines == [
+    "𝒇x v0.0.21 · Run /help for commands",
+    "",
+    "┃ first prompt",
+    "  Jan 1 12:34:56",
+    "",
+    "  FIRST_REPLY",
+    "  12:34:56 · gpt-5 · 0.0 s · in 3 · out 5",
+    "",
+    "  Turn · 12:34:56 · 0s (↑4 ↓5)",
+  ]
+  # A short transcript fills the 22 content rows, then the gap row and the key footer;
+  # the cursor is hidden at the last row.
+  let page = view.compose_full_transcript(rows, 80, 24, palette, "", view.FullView())
+  assert page.offset == 0 and page.max_offset == 0
+  assert page.frame.rows.len() == 24
+  assert style.row_text(page.frame.rows[22]) == ""
+  assert style.row_text(page.frame.rows[23]) == "  esc close · pgup/pgdn scroll"
+  assert !page.frame.cursor_visible and page.frame.cursor_row == 23 and page.frame.cursor_col == 0
+  assert page.frame.rows[23][0].style == style.plain() and page.frame.rows[23][1].style == style.colour(245)
+  # A long projection opens at the tail, keeps an explicit offset off the tail, and a
+  # status note sits right-aligned on the key footer when four cells separate it.
+  var long: List[style.Row] = []
+  for index in range(60) { long += [style.span(f"row {index}", style.plain())] }
+  let tail = view.compose_full_transcript(long, 80, 10, palette, "", view.FullView())
+  assert tail.max_offset == 52 and tail.offset == 52
+  assert style.row_text(tail.frame.rows[0]) == "row 52"
+  let up = view.compose_full_transcript(long, 80, 10, palette, "", view.FullView(offset: 44, follow: false))
+  assert up.offset == 44 and style.row_text(up.frame.rows[0]) == "row 44"
+  let noted = view.compose_full_transcript(long, 80, 10, palette, "sound: on", view.FullView())
+  assert style.row_text(noted.frame.rows[9]).ends_with("sound: on") and "esc close · pgup/pgdn scroll" in style.row_text(noted.frame.rows[9])
+}
+
+test tui_settings_file_saves_sound_level {
+  assert settings_file.cycle_sound("off", 1) == "on"
+  assert settings_file.cycle_sound("on", 1) == "max"
+  assert settings_file.cycle_sound("max", 1) == "off"
+  assert settings_file.cycle_sound("off", -1) == "max"
+  assert settings_file.cycle_sound("custom", 1) == "on"
+  tempdir home {
+    (home / "settings.json").write("""{"provider":"gateway","sound":{"max":false},"keep":1}""")
+    settings_file.set_sound_level(home, "on")?
+    let text = (home / "settings.json").read_text()?
+    assert "\"turn_end\":true" in text and "\"attention_required\":true" in text and "\"max\":false" in text, text
+    assert "\"keep\":1" in text, text
+    assert settings_file.load(home).sound_level == "on"
+    settings_file.set_sound_level(home, "max")?
+    assert settings_file.load(home).sound_level == "max"
+    settings_file.set_sound_level(home, "off")?
+    assert settings_file.load(home).sound_level == "off"
+  }
+}

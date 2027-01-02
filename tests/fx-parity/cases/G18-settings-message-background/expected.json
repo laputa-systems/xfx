@@ -1,0 +1,2109 @@
+{
+  "schema": "xfx2.fx-parity-case/v1",
+  "id": "G18-settings-message-background",
+  "row": "G",
+  "title": "/settings Message background on fills the sent prompt rows with the message fill",
+  "tape_sha256": "a929ef509eed0f40793074e0f08ff6966e06e321bd0b18a0cb9a19dbdc422cb3",
+  "checkpoints": [
+    {
+      "name": "turn",
+      "frame": 19,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ first prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "first prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FIRST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 56,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+    },
+    {
+      "name": "message-row-selected",
+      "frame": 35,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 8,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "𝒇x v0.0.21 · Run /help for commands",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "𝒇x",
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 33,
+                "text": " v0.0.21 · Run /help for commands",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ first prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "first prompt",
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FIRST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Settings 15  [All]  Interface  Agent  Notifications  Advanced",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Settings 15",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 9,
+                "text": "Interface",
+                "fg": 245
+              },
+              {
+                "col": 31,
+                "width": 5,
+                "text": "Agent",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 13,
+                "text": "Notifications",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 8,
+                "text": "Advanced",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Status line context      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line context",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Status line session      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line session",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Status line workspace    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Status line workspace",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Slash menu categories    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Slash menu categories",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Collapse tool calls      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Collapse tool calls",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Message background       off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 18,
+                "text": "Message background",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Model                    openai/gpt-5",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 12,
+                "text": "openai/gpt-5",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Reasoning effort         default",
+            "runs": [
+              {
+                "col": 2,
+                "width": 16,
+                "text": "Reasoning effort",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 7,
+                "text": "default",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Fast mode                off",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "Fast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Ultrafast mode           off",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Ultrafast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Permission mode          ask  auto  full access",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Permission mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "ask",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 4,
+                "text": "auto",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 38,
+                "width": 11,
+                "text": "full access",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session titles           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Session titles",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Sound level              off  on  max",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Sound level",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "max",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Prompt history           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Prompt history",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Rex session names        off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "Rex session names",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     ←→ change     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab category     ←→ change     esc close",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "2f1e5fa7b8087015ed3f4d2dfde527f371d8eecfb79d488a68ca3b0430b9c771"
+    },
+    {
+      "name": "message-background-on",
+      "frame": 38,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 9,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ first prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 1,
+                "width": 1,
+                "text": " ",
+                "fg": 255,
+                "bg": 236
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "first prompt",
+                "fg": 255,
+                "bg": 236,
+                "bold": true
+              },
+              {
+                "col": 14,
+                "width": 85,
+                "text": "                                                                                     ",
+                "bg": 236
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FIRST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "» message background: saved to global settings (scope=global)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 19,
+                "text": "message background:",
+                "fg": 255
+              },
+              {
+                "col": 21,
+                "width": 40,
+                "text": " saved to global settings (scope=global)",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "Settings 15  [All]  Interface  Agent  Notifications  Advanced",
+            "runs": [
+              {
+                "col": 0,
+                "width": 11,
+                "text": "Settings 15",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 13,
+                "width": 5,
+                "text": "[All]",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 20,
+                "width": 9,
+                "text": "Interface",
+                "fg": 245
+              },
+              {
+                "col": 31,
+                "width": 5,
+                "text": "Agent",
+                "fg": 245
+              },
+              {
+                "col": 38,
+                "width": 13,
+                "text": "Notifications",
+                "fg": 245
+              },
+              {
+                "col": 53,
+                "width": 8,
+                "text": "Advanced",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  Status line context      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line context",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Status line session      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Status line session",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Status line workspace    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Status line workspace",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Slash menu categories    off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 21,
+                "text": "Slash menu categories",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Collapse tool calls      off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 19,
+                "text": "Collapse tool calls",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Message background       off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 18,
+                "text": "Message background",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Model                    openai/gpt-5",
+            "runs": [
+              {
+                "col": 2,
+                "width": 5,
+                "text": "Model",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 12,
+                "text": "openai/gpt-5",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Reasoning effort         default",
+            "runs": [
+              {
+                "col": 2,
+                "width": 16,
+                "text": "Reasoning effort",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 7,
+                "text": "default",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Fast mode                off",
+            "runs": [
+              {
+                "col": 2,
+                "width": 9,
+                "text": "Fast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Ultrafast mode           off",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Ultrafast mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Permission mode          ask  auto  full access",
+            "runs": [
+              {
+                "col": 2,
+                "width": 15,
+                "text": "Permission mode",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "ask",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 4,
+                "text": "auto",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 38,
+                "width": 11,
+                "text": "full access",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Session titles           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Session titles",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Sound level              off  on  max",
+            "runs": [
+              {
+                "col": 2,
+                "width": 11,
+                "text": "Sound level",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 245
+              },
+              {
+                "col": 36,
+                "width": 3,
+                "text": "max",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "  Prompt history           off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 14,
+                "text": "Prompt history",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "  Rex session names        off  on",
+            "runs": [
+              {
+                "col": 2,
+                "width": 17,
+                "text": "Rex session names",
+                "fg": 245
+              },
+              {
+                "col": 27,
+                "width": 3,
+                "text": "off",
+                "fg": 245
+              },
+              {
+                "col": 32,
+                "width": 2,
+                "text": "on",
+                "fg": 255,
+                "bold": true
+              }
+            ]
+          },
+          {
+            "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "runs": [
+              {
+                "col": 0,
+                "width": 100,
+                "text": "────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "fg": 240
+              }
+            ]
+          },
+          {
+            "text": "↑↓ navigate     tab category     ←→ change     esc close",
+            "runs": [
+              {
+                "col": 0,
+                "width": 56,
+                "text": "↑↓ navigate     tab category     ←→ change     esc close",
+                "fg": 245
+              }
+            ]
+          }
+        ]
+      },
+      "sha256": "d41e3a5ca54cb443a477869f877b94cc6bcb12639f3c7fb7869cdee1a9d3c901"
+    },
+    {
+      "name": "closed",
+      "frame": 40,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 9,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ first prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 1,
+                "width": 1,
+                "text": " ",
+                "fg": 255,
+                "bg": 236
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "first prompt",
+                "fg": 255,
+                "bg": 236,
+                "bold": true
+              },
+              {
+                "col": 14,
+                "width": 85,
+                "text": "                                                                                     ",
+                "bg": 236
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FIRST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "» message background: saved to global settings (scope=global)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 19,
+                "text": "message background:",
+                "fg": 255
+              },
+              {
+                "col": 21,
+                "width": 40,
+                "text": " saved to global settings (scope=global)",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 56,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in5 · ↓5 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "290f4bf453953c13cc120ec6e2f4ada9ec10f3a24b6a483ffafce8097261841d"
+    },
+    {
+      "name": "second-turn-filled",
+      "frame": 50,
+      "cells": {
+        "cols": 100,
+        "rows": 30,
+        "cursor": {
+          "row": 15,
+          "col": 2,
+          "visible": true
+        },
+        "modes": {
+          "alternate_screen": false,
+          "autowrap": false,
+          "bracketed_paste": true,
+          "mouse_tracking": false,
+          "focus_tracking": false,
+          "application_cursor_keys": false,
+          "keyboard_protocol": true,
+          "synchronized_updates": false
+        },
+        "lines": [
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ first prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 1,
+                "width": 1,
+                "text": " ",
+                "fg": 255,
+                "bg": 236
+              },
+              {
+                "col": 2,
+                "width": 12,
+                "text": "first prompt",
+                "fg": 255,
+                "bg": 236,
+                "bold": true
+              },
+              {
+                "col": 14,
+                "width": 85,
+                "text": "                                                                                     ",
+                "bg": 236
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  FIRST_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "» message background: saved to global settings (scope=global)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 2,
+                "text": "» ",
+                "fg": 255,
+                "bold": true
+              },
+              {
+                "col": 2,
+                "width": 19,
+                "text": "message background:",
+                "fg": 255
+              },
+              {
+                "col": 21,
+                "width": 40,
+                "text": " saved to global settings (scope=global)",
+                "fg": 250
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃ second prompt",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              },
+              {
+                "col": 1,
+                "width": 1,
+                "text": " ",
+                "fg": 255,
+                "bg": 236
+              },
+              {
+                "col": 2,
+                "width": 13,
+                "text": "second prompt",
+                "fg": 255,
+                "bg": 236,
+                "bold": true
+              },
+              {
+                "col": 15,
+                "width": 84,
+                "text": "                                                                                    ",
+                "bg": 236
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  SECOND_REPLY",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "  0s (↑4 ↓5)",
+            "runs": [
+              {
+                "col": 0,
+                "width": 12,
+                "text": "  0s (↑4 ↓5)",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "┃",
+            "runs": [
+              {
+                "col": 0,
+                "width": 1,
+                "text": "┃",
+                "fg": 255
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+            "runs": [
+              {
+                "col": 0,
+                "width": 4,
+                "text": "auto",
+                "fg": 252
+              },
+              {
+                "col": 4,
+                "width": 57,
+                "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+                "fg": 245
+              }
+            ]
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          },
+          {
+            "text": "",
+            "runs": []
+          }
+        ]
+      },
+      "sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269"
+    }
+  ],
+  "final": {
+    "frame_count": 50,
+    "cells": {
+      "cols": 100,
+      "rows": 30,
+      "cursor": {
+        "row": 15,
+        "col": 2,
+        "visible": true
+      },
+      "modes": {
+        "alternate_screen": false,
+        "autowrap": false,
+        "bracketed_paste": true,
+        "mouse_tracking": false,
+        "focus_tracking": false,
+        "application_cursor_keys": false,
+        "keyboard_protocol": true,
+        "synchronized_updates": false
+      },
+      "lines": [
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ first prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 1,
+              "width": 1,
+              "text": " ",
+              "fg": 255,
+              "bg": 236
+            },
+            {
+              "col": 2,
+              "width": 12,
+              "text": "first prompt",
+              "fg": 255,
+              "bg": 236,
+              "bold": true
+            },
+            {
+              "col": 14,
+              "width": 85,
+              "text": "                                                                                     ",
+              "bg": 236
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  FIRST_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "» message background: saved to global settings (scope=global)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 2,
+              "text": "» ",
+              "fg": 255,
+              "bold": true
+            },
+            {
+              "col": 2,
+              "width": 19,
+              "text": "message background:",
+              "fg": 255
+            },
+            {
+              "col": 21,
+              "width": 40,
+              "text": " saved to global settings (scope=global)",
+              "fg": 250
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃ second prompt",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            },
+            {
+              "col": 1,
+              "width": 1,
+              "text": " ",
+              "fg": 255,
+              "bg": 236
+            },
+            {
+              "col": 2,
+              "width": 13,
+              "text": "second prompt",
+              "fg": 255,
+              "bg": 236,
+              "bold": true
+            },
+            {
+              "col": 15,
+              "width": 84,
+              "text": "                                                                                    ",
+              "bg": 236
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  SECOND_REPLY",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "  0s (↑4 ↓5)",
+          "runs": [
+            {
+              "col": 0,
+              "width": 12,
+              "text": "  0s (↑4 ↓5)",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "┃",
+          "runs": [
+            {
+              "col": 0,
+              "width": 1,
+              "text": "┃",
+              "fg": 255
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "auto · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+          "runs": [
+            {
+              "col": 0,
+              "width": 4,
+              "text": "auto",
+              "fg": 252
+            },
+            {
+              "col": 4,
+              "width": 57,
+              "text": " · gpt-5 · 0k/256k 0% · CH? · auto80% · in8 · ↓10 · cost?",
+              "fg": 245
+            }
+          ]
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        },
+        {
+          "text": "",
+          "runs": []
+        }
+      ]
+    },
+    "sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269"
+  },
+  "terminal": {
+    "exit_status": null,
+    "restored_modes": null
+  },
+  "effects": {},
+  "sessions": [
+    {
+      "id": "oTGcHyhYok64",
+      "records": 32,
+      "kinds": {
+        "session_created": 1,
+        "set": 8,
+        "input_accepted": 2,
+        "turn_started": 2,
+        "item": 15,
+        "input_delivered": 2,
+        "turn_committed": 2
+      }
+    }
+  ],
+  "substitutions": [
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/g18-settings-message-background-1-bVPWd1/workspace",
+      "to": "<WORKSPACE>",
+      "what": "run workspace path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/g18-settings-message-background-1-bVPWd1/home/.fx",
+      "to": "<FX_HOME>",
+      "what": "run FX_HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/g18-settings-message-background-1-bVPWd1/home",
+      "to": "<HOME>",
+      "what": "run HOME path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/g18-settings-message-background-1-bVPWd1/tmp",
+      "to": "<TMP>",
+      "what": "run TMPDIR path"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/g18-settings-message-background-1-bVPWd1",
+      "to": "<RUN>",
+      "what": "run root path"
+    },
+    {
+      "from": ".tmp",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.jsonl",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "index.lock",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "oTGcHyhYok64",
+      "to": "<SESSION_ID>",
+      "what": "FX session id"
+    },
+    {
+      "from": "/Users/josh/repos/xfx/.work/tmp/fx-parity/runs/G18-settings-message-background/",
+      "to": "<RUNS>/",
+      "what": "run root parent path (wrapped path prefix)"
+    },
+    {
+      "from": "g18-settings-message-background-1-bVPWd1",
+      "to": "<RUN_LEAF>",
+      "what": "run root leaf (wrapped path remainder)"
+    }
+  ]
+}

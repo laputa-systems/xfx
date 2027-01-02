@@ -567,3 +567,226 @@ test tui_pickers_fork_asks_for_and_copies_subagents_over_a_pty {
     assert "listen" in outcomes and "drive" in outcomes
   }
 }
+
+# Wait until the last painted frame no longer shows `needle`, reading the PTY as it arrives.
+proc wait_frame_without(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
+  var text = collected
+  var left = attempts
+  var tail = b""
+  loop {
+    return Ok(text) when !(needle in last_frame(text))
+    assert left > 0, f"timed out waiting for a frame without {needle}; last frame: {last_frame(text)}"
+    left -= 1
+    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
+    continue when ready.is_empty()
+    if let Ok(part) = unix.read_fd(fd, 65536) {
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
+    }
+  }
+}
+
+# The loopback provider for the pager and settings-row drive: six scripted prompts, each
+# turn reporting 5 input and 2 output tokens, and the title request answered transparently.
+proc serve_nav(listener: TcpListener, home: Path) {
+  var served = 0
+  var running = true
+  while running {
+    let accepted = listener.accept(timeout: 30s)
+    if let Ok(peer) = accepted {
+      let body = read_request(peer)?
+      let request = json.decode(body)?.require(Request)?
+      if "Generate a short title" in body {
+        assert "Reply with only the title" in body
+        answer_sse(peer, title_sse(request.model))
+        continue
+      }
+      let previous = (home / "nav-requests.jsonl").read_text() ?? { |_| "" }
+      (home / "nav-requests.jsonl").write_atomic(previous + f"{request.model}\n")
+      let prompt = request.messages[-1].require(Message)?.content
+      var reply = "unexpected reply"
+      if prompt == "alpha" { reply = "ALPHA_REPLY" }
+      if prompt == "beta" { reply = "BETA_REPLY" }
+      if prompt == "gamma" { reply = "GAMMA_REPLY" }
+      if prompt == "delta" { reply = "DELTA_REPLY" }
+      if prompt == "hidden prompt" { reply = "HIDDEN_REPLY" }
+      if prompt == "shown prompt" { reply = "SHOWN_REPLY" }
+      answer_sse(peer, reply_sse(request.model, reply, 5, 2))
+      served += 1
+      if served == 6 { running = false }
+    } else {
+      running = false
+    }
+  }
+  assert served == 6, f"expected 6 model turns, served {served}"
+  Ok(())
+}
+
+proc drive_nav(master: Int, replica: Int, tty_name: Str, home: Path, fx_home: Path, runtime: Path, root: Path, modules: Str) {
+  let _ = unix.set_window_size(rows: 30, cols: 100, fd: replica)?
+  let saved = unix.tty_attrs(replica)?
+  assert saved.echo and !saved.raw
+  let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' COLORTERM='truecolor' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --auto --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'"])
+  let _child = unix.spawn_with_tty(command, tty: tty_name)?
+  var text = ""
+  var tail = b""
+  var ready_tries = 0
+  while text.find("Run /help for commands") == null and ready_tries < 400 {
+    ready_tries += 1
+    let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
+    if !ready.is_empty() {
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
+    }
+  }
+  assert text.find("Run /help for commands") != null, f"no welcome frame; err={(home / "child.err").read_text() ?? "none"}"
+  text = wait_frame(master, text, "auto · local-model · ?/131k · auto80%", 100)?
+
+  # --- four turns and the Ctrl+O full transcript pager --------------------------------
+  send(master, "alpha\r")
+  text = wait_frame(master, text, "ALPHA_REPLY", 300)?
+  text = wait_frame(master, text, "in7 · ↓2", 300)?
+  send(master, "beta\r")
+  text = wait_frame(master, text, "BETA_REPLY", 300)?
+  text = wait_frame(master, text, "in12 · ↓4", 300)?
+  send(master, "gamma\r")
+  text = wait_frame(master, text, "GAMMA_REPLY", 300)?
+  text = wait_frame(master, text, "in17 · ↓6", 300)?
+  send(master, "delta\r")
+  text = wait_frame(master, text, "DELTA_REPLY", 300)?
+  text = wait_frame(master, text, "in22 · ↓8", 300)?
+
+  # Inline PageUp leaves the transcript where it is and the composer keeps the keys.
+  send(master, "\u{1b}[5~")
+  pause(200)
+  text = wait_frame(master, text, "┃", 100)?
+  assert "auto · local-model" in last_frame(text), last_frame(text)
+
+  send(master, "\u{f}")
+  text = wait_frame(master, text, "esc close · pgup/pgdn scroll", 200)?
+  let pager = last_frame(text)
+  assert !("auto · local-model" in pager), pager
+  assert "Turn · " in pager, pager
+  assert "┃ delta" in pager, pager
+  # PageUp scrolls to the top of the projection, PageDown returns to the tail.
+  send(master, "\u{1b}[5~")
+  text = wait_frame(master, text, "Run /help for commands", 200)?
+  assert "esc close · pgup/pgdn scroll" in last_frame(text), last_frame(text)
+  send(master, "\u{1b}[6~")
+  text = wait_frame_without(master, text, "Run /help for commands", 200)?
+  assert "esc close · pgup/pgdn scroll" in last_frame(text), last_frame(text)
+  # Esc closes the pager and brings the composer and statusline back.
+  send(master, "\u{1b}")
+  text = wait_frame(master, text, "auto · local-model", 200)?
+
+  # --- /settings: the functional rows ------------------------------------------------
+  send(master, "/settings\r")
+  text = wait_frame(master, text, "Settings 15", 200)?
+  send(master, "\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B")
+  pause(250)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "message background: saved", 200)?
+  assert "\u{1b}[0;38;5;255;48;5;236m" in text, "message background fill did not paint"
+  assert !("auto · local-model" in last_frame(text)), last_frame(text)
+  send(master, "\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B")
+  pause(250)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "sound: on", 200)?
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "sound: max", 200)?
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "sound: off", 200)?
+  send(master, "\u{1b}[B")
+  pause(120)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "history: saved", 200)?
+  send(master, "\u{1b}[B")
+  pause(120)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "Rex session names: saved", 200)?
+  let after_settings = settings_of(fx_home)
+  assert "\"message_background\":true" in after_settings, after_settings
+  assert "\"turn_end\":false" in after_settings and "\"max\":false" in after_settings, after_settings
+  assert "\"enabled\":false" in after_settings, after_settings
+  assert "\"rex_session_rename\":false" in after_settings, after_settings
+  send(master, "\u{1b}")
+  pause(250)
+
+  # Prompt history off: the hidden prompt is not recorded, so Up recalls "/settings" instead.
+  send(master, "hidden prompt\r")
+  text = wait_frame(master, text, "HIDDEN_REPLY", 300)?
+  text = wait_frame(master, text, "in27 · ↓10", 300)?
+  send(master, "\u{1b}[A")
+  text = wait_frame(master, text, "┃ /settings", 200)?
+  send(master, "\u{15}")
+  pause(200)
+  # Turn Prompt history back on; a prompt submitted now is recorded and Up recalls it.
+  send(master, "/settings\r")
+  text = wait_frame(master, text, "Settings 15", 200)?
+  send(master, "\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B\u{1b}[B")
+  pause(300)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "history: saved", 200)?
+  send(master, "\u{1b}")
+  pause(250)
+  send(master, "shown prompt\r")
+  text = wait_frame(master, text, "SHOWN_REPLY", 300)?
+  text = wait_frame(master, text, "in32 · ↓12", 300)?
+  send(master, "\u{1b}[A")
+  text = wait_frame(master, text, "┃ shown promptauto · local-model", 200)?
+
+  send(master, "\u{3}")
+  pause(150)
+  send(master, "\u{3}")
+  var tries = 0
+  while tries < 500 {
+    tries += 1
+    let status = (home / "status.txt").read_text() ?? { |_| "" }
+    break when status == "tui=0\n"
+    time.sleep(10ms)
+  }
+  assert tries < 500, f"tui child did not exit: status={(home / "status.txt").read_text() ?? "missing"} err={(home / "child.err").read_text() ?? ""} frame={last_frame(text)}"
+  Ok(())
+}
+
+test tui_nav_pager_and_settings_rows_over_a_pty {
+  let root = fs.cwd()?.resolve()?
+  let xsh = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let fx_home = home / ".fx"
+    fx_home.mkdir()
+    (home / "work").mkdir()
+    (home / "work/xsht-config.ini").write(f"module_path = {root}/src\n  {root}/.work/tmp/xsh\n  {modules}\n")
+    let listener = net.listen("127.0.0.1", 0)?
+    let metadata = {context_window: 131072, max_output_tokens: 8192}
+    let provider = {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}, model_metadata: {"local-model": metadata}}
+    let settings = {provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}}
+    (fx_home / "settings.json").write(json.encode(settings)?)
+    let pty = unix.open_pty()?
+    defer unix.close_fd(pty.master)
+    defer unix.close_fd(pty.replica)
+    let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
+      if job == "listen" {
+        serve_nav(listener, home)
+        "listen"
+      } else {
+        drive_nav(pty.master, pty.replica, pty.name, home, fx_home, xsh, root, modules)
+        "drive"
+      }
+    } |> collect()
+    assert "listen" in outcomes and "drive" in outcomes
+    let final_settings = settings_file.load(fx_home)
+    assert final_settings.message_background
+    assert final_settings.sound_level == "off"
+    assert final_settings.prompt_history
+    assert !final_settings.rex_session_rename
+  }
+}

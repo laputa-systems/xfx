@@ -1,7 +1,7 @@
 {
   "schema": "xfx2.fx-parity/v1",
   "description": "FX 0.0.21 reference capture for XFX-2: tapes recorded with FX_RECORD/FX_RECORD_INPUT, checkpoints replayed with `fx replay <tape> --cells`. See docs/xfx2-fx-capture.md.",
-  "captured_at": "2027-01-02T08:02:13.279Z",
+  "captured_at": "2027-01-02T08:02:30.034Z",
   "fx": {
     "path": "/Users/josh/.local/bin/fx",
     "sha256": "dd461d7fc59a1bb9c5ce2be2c2da88ded36b106a4bdcb491d6a39305dfb67597",
@@ -70,6 +70,14 @@
     {
       "what": "resume picker age",
       "rule": "In a resume picker row the age token `now`/`5m`/`2h`/`1d` is normalized to `now`; the run width is recomputed."
+    },
+    {
+      "what": "full transcript clocks and dates",
+      "rule": "In line text and run text, a clock time HH:MM:SS becomes 00:00:00 and a full transcript prompt date line Mon D HH:MM:SS becomes Jan 1 00:00:00, the same wall-clock class as the /sessions stamp."
+    },
+    {
+      "what": "full transcript durations",
+      "rule": "In a full transcript Turn row (Turn · <clock> · <duration>) and model call row (<clock> · <model> · <duration> · in N · out M), the duration becomes 0s / 0.0 s so the elapsed turn and call times compare equal."
     },
     {
       "what": "styled run columns",
@@ -2999,6 +3007,452 @@
         "frame_counts": [
           53,
           53
+        ]
+      }
+    },
+    {
+      "id": "T14-transcript-pageup-pagedown",
+      "row": "T",
+      "title": "PageUp/PageDown leave the inline transcript where it is and page the settings picker",
+      "cols": 80,
+      "rows": 24,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T14-transcript-pageup-pagedown/tape.fxtape",
+      "tape_sha256": "9f5e708fa11616fefd1066cba3e578438bceb09607bb0e4970b528678e5d37c4",
+      "tape_bytes": 12514,
+      "frames": 67,
+      "checkpoints": [
+        {
+          "name": "turns",
+          "frame": 51,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pageup",
+          "frame": 52,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pageup-again",
+          "frame": 53,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "pagedown",
+          "frame": 54,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        },
+        {
+          "name": "settings-open",
+          "frame": 60,
+          "sha256": "8c83ce6eeaa33eefd0518c830a7482908062e27a049037c5d958647538b60ab2"
+        },
+        {
+          "name": "settings-page-down",
+          "frame": 62,
+          "sha256": "1218ac70588e90dc29aff031205c1d411d7289a9d7c1ed2761f474502447bf66"
+        },
+        {
+          "name": "settings-page-up",
+          "frame": 64,
+          "sha256": "8c83ce6eeaa33eefd0518c830a7482908062e27a049037c5d958647538b60ab2"
+        },
+        {
+          "name": "closed",
+          "frame": 67,
+          "sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879"
+        }
+      ],
+      "expected": "cases/T14-transcript-pageup-pagedown/expected.json",
+      "expected_sha256": "8fd07d4c959d89cab3be73f2781844d0e7e66e7d96b736ab18abe185f308550e",
+      "final_sha256": "ad8e9213197a7cd6d9093102a0bf85b99d6f47eccc3551b6bac3de14fa293879",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 54,
+          "kinds": {
+            "session_created": 1,
+            "set": 10,
+            "input_accepted": 4,
+            "turn_started": 4,
+            "item": 27,
+            "input_delivered": 4,
+            "turn_committed": 4
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          67,
+          67
+        ]
+      }
+    },
+    {
+      "id": "T15-full-transcript",
+      "row": "T",
+      "title": "Ctrl+O opens the full transcript pager, PageUp/PageDown scroll it and Esc closes",
+      "cols": 80,
+      "rows": 24,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/T15-full-transcript/tape.fxtape",
+      "tape_sha256": "2de0bbe527a4ce42c7a5bf343abb8fb224b71185d96c5d9fdec27c13dc6bd52f",
+      "tape_bytes": 15220,
+      "frames": 88,
+      "checkpoints": [
+        {
+          "name": "turns",
+          "frame": 70,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        },
+        {
+          "name": "full-tail",
+          "frame": 73,
+          "sha256": "63dc107e7f594d1f769e95424b8b0ced9f5cd5026d07b17ab5ef969cd67b23eb"
+        },
+        {
+          "name": "full-pageup",
+          "frame": 75,
+          "sha256": "52623148a7ff161508fdae94837ddb85c513c87baf8368af3f21f74c6a4724ca"
+        },
+        {
+          "name": "full-up",
+          "frame": 77,
+          "sha256": "0f4d42c750798ee5eccc0cd389cd188afe25a222225d3bdde66289263fd7a06a"
+        },
+        {
+          "name": "full-pagedown",
+          "frame": 79,
+          "sha256": "a4c357ae12cf212c2f54d4741dc4cd90960e6d9112a1be4cece66a1e7e05fcb0"
+        },
+        {
+          "name": "closed",
+          "frame": 82,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        },
+        {
+          "name": "full-reopened",
+          "frame": 85,
+          "sha256": "63dc107e7f594d1f769e95424b8b0ced9f5cd5026d07b17ab5ef969cd67b23eb"
+        },
+        {
+          "name": "closed-ctrl-o",
+          "frame": 88,
+          "sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc"
+        }
+      ],
+      "expected": "cases/T15-full-transcript/expected.json",
+      "expected_sha256": "0e2f3916b0529289a2176277f691089d3a485c9567b745d2ddb608236bff8d9c",
+      "final_sha256": "94b8e7799f9f214c1d7e834e8f6515136093fcee734537d2568f088fc5f8a9cc",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 76,
+          "kinds": {
+            "session_created": 1,
+            "set": 12,
+            "input_accepted": 6,
+            "turn_started": 6,
+            "item": 39,
+            "input_delivered": 6,
+            "turn_committed": 6
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          88,
+          89
+        ]
+      }
+    },
+    {
+      "id": "G17-settings-prompt-history-off",
+      "row": "G",
+      "title": "/settings Prompt history off stops recording accepted prompts, so Up recalls the earlier command",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G17-settings-prompt-history-off/tape.fxtape",
+      "tape_sha256": "8563933bc48b595a688fb9187772a900b3faf1bd73516989dc8847187cb38726",
+      "tape_bytes": 23642,
+      "frames": 119,
+      "checkpoints": [
+        {
+          "name": "turn",
+          "frame": 20,
+          "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+        },
+        {
+          "name": "prompt-history-off",
+          "frame": 54,
+          "sha256": "13fffb1d6522b7634913ea88dc66821269bf106ac9585cb611afb9009f8e2aaf"
+        },
+        {
+          "name": "closed",
+          "frame": 56,
+          "sha256": "ec7b338c57c597baa7945734bb4a8f1bd02b4df08f681259813db9d1815db210"
+        },
+        {
+          "name": "hidden-turn",
+          "frame": 67,
+          "sha256": "758d97cb8d9f668c6a05e7446113f9918d788be224335a964aead3f79ccc73fd"
+        },
+        {
+          "name": "up-recalls-settings",
+          "frame": 69,
+          "sha256": "1612b47bfc64e180223c33eec273084b9a61ee14e3e86aab76e9956092df6abe"
+        },
+        {
+          "name": "prompt-history-on",
+          "frame": 105,
+          "sha256": "f4744a473fdb5a75692a2e42e1894fc80dff3e7b0058c45f59e32960def56905"
+        },
+        {
+          "name": "up-recalls-shown",
+          "frame": 119,
+          "sha256": "a2f85e536519a5527ab70222e946e4c57f40d88e642e0e3ae9d3c7b97ede247f"
+        }
+      ],
+      "expected": "cases/G17-settings-prompt-history-off/expected.json",
+      "expected_sha256": "ce4aa7b3925050d0a898a740b2bdec8d794fd1081349a896ec6b8f7676820ab8",
+      "final_sha256": "a2f85e536519a5527ab70222e946e4c57f40d88e642e0e3ae9d3c7b97ede247f",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 43,
+          "kinds": {
+            "session_created": 1,
+            "set": 9,
+            "input_accepted": 3,
+            "turn_started": 3,
+            "item": 21,
+            "input_delivered": 3,
+            "turn_committed": 3
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          119,
+          120
+        ]
+      }
+    },
+    {
+      "id": "G18-settings-message-background",
+      "row": "G",
+      "title": "/settings Message background on fills the sent prompt rows with the message fill",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G18-settings-message-background/tape.fxtape",
+      "tape_sha256": "a929ef509eed0f40793074e0f08ff6966e06e321bd0b18a0cb9a19dbdc422cb3",
+      "tape_bytes": 11656,
+      "frames": 50,
+      "checkpoints": [
+        {
+          "name": "turn",
+          "frame": 19,
+          "sha256": "bfc7772d0814f7cf6a901f31f4d3c535bdd1b140c3c2faa7dbd102a61d9e98c5"
+        },
+        {
+          "name": "message-row-selected",
+          "frame": 35,
+          "sha256": "2f1e5fa7b8087015ed3f4d2dfde527f371d8eecfb79d488a68ca3b0430b9c771"
+        },
+        {
+          "name": "message-background-on",
+          "frame": 38,
+          "sha256": "d41e3a5ca54cb443a477869f877b94cc6bcb12639f3c7fb7869cdee1a9d3c901"
+        },
+        {
+          "name": "closed",
+          "frame": 40,
+          "sha256": "290f4bf453953c13cc120ec6e2f4ada9ec10f3a24b6a483ffafce8097261841d"
+        },
+        {
+          "name": "second-turn-filled",
+          "frame": 50,
+          "sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269"
+        }
+      ],
+      "expected": "cases/G18-settings-message-background/expected.json",
+      "expected_sha256": "a3b0d70ce8145d7a73aced8d8938d5dc9dbac33c7349502a91e2ef0f899163b7",
+      "final_sha256": "bddacee402acbf95bce235972e5142bdf601eaca71699c337596338da3cc2269",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 32,
+          "kinds": {
+            "session_created": 1,
+            "set": 8,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 15,
+            "input_delivered": 2,
+            "turn_committed": 2
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          50,
+          51
+        ]
+      }
+    },
+    {
+      "id": "G19-settings-sound-level",
+      "row": "G",
+      "title": "/settings Sound level cycles off, on and max, saves the sound switches and notes the level",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G19-settings-sound-level/tape.fxtape",
+      "tape_sha256": "6dd3f8005d053f58bcdb7b8df91864eff387648795b6780fb3a6820ba1e4323f",
+      "tape_bytes": 7271,
+      "frames": 46,
+      "checkpoints": [
+        {
+          "name": "sound-row-selected",
+          "frame": 38,
+          "sha256": "8f7fae78c8a5f9e925b3ca4187732f75e47d53ce0d4613229dc69c87e0be7ab0"
+        },
+        {
+          "name": "sound-on",
+          "frame": 40,
+          "sha256": "c8cf062e56710ca536c107f2d91b260e3d9b7572b603fc7319f80acf11130775"
+        },
+        {
+          "name": "sound-max",
+          "frame": 42,
+          "sha256": "09f2a9cc623b537f0f7fe1bc48338fbac53045539555582d88bfdc9e1cd37524"
+        },
+        {
+          "name": "sound-off",
+          "frame": 44,
+          "sha256": "1862c9f7df0084a99517e4d4a06455266a71eb46e46104735407ffa862358445"
+        },
+        {
+          "name": "closed",
+          "frame": 46,
+          "sha256": "678f38021d892500cda42aafae4fb46ab61212044a5af84c6da8533cdc7b74c4"
+        }
+      ],
+      "expected": "cases/G19-settings-sound-level/expected.json",
+      "expected_sha256": "ded89e115f128c9811905a9bae53ccb765681bfd27f5321a54904e25b8eef5f0",
+      "final_sha256": "678f38021d892500cda42aafae4fb46ab61212044a5af84c6da8533cdc7b74c4",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          46,
+          46
+        ]
+      }
+    },
+    {
+      "id": "G20-settings-rex-session-names",
+      "row": "G",
+      "title": "/settings Rex session names toggles off and saves rex_session_rename with its notice",
+      "cols": 100,
+      "rows": 30,
+      "args": [],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": null,
+      "tape": "cases/G20-settings-rex-session-names/tape.fxtape",
+      "tape_sha256": "258acfec4d64422feac03759edc8d45fa00fca5549432aa0db0eb040eb3d380a",
+      "tape_bytes": 9220,
+      "frames": 46,
+      "checkpoints": [
+        {
+          "name": "rex-row-selected",
+          "frame": 42,
+          "sha256": "2d8dbf3e34c1c731f4372cedcde4d7f7e6533adf4c2f9fba29d00ba52b46f81a"
+        },
+        {
+          "name": "rex-off",
+          "frame": 44,
+          "sha256": "655cf56af5454bca4c87caab9b96ee874757caacd54e6b3c6e941e2ca85bd721"
+        },
+        {
+          "name": "closed",
+          "frame": 46,
+          "sha256": "b13a61f238a652702d0fff10ce3ddc1713adf01a4a5a549fb13cbeaf1260afc1"
+        }
+      ],
+      "expected": "cases/G20-settings-rex-session-names/expected.json",
+      "expected_sha256": "f933508ca0ae7647321dbc49348719b3cc8af6d33aa37e37015f12dd46f504fd",
+      "final_sha256": "b13a61f238a652702d0fff10ce3ddc1713adf01a4a5a549fb13cbeaf1260afc1",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {},
+      "sessions": [],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": true,
+        "frame_counts": [
+          46,
+          46
         ]
       }
     },

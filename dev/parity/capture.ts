@@ -390,6 +390,14 @@ const NORMALIZATION_DOC = [
     rule: "In a resume picker row the age token `now`/`5m`/`2h`/`1d` is normalized to `now`; the run width is recomputed.",
   },
   {
+    what: "full transcript clocks and dates",
+    rule: "In line text and run text, a clock time HH:MM:SS becomes 00:00:00 and a full transcript prompt date line Mon D HH:MM:SS becomes Jan 1 00:00:00, the same wall-clock class as the /sessions stamp.",
+  },
+  {
+    what: "full transcript durations",
+    rule: "In a full transcript Turn row (Turn · <clock> · <duration>) and model call row (<clock> · <model> · <duration> · in N · out M), the duration becomes 0s / 0.0 s so the elapsed turn and call times compare equal.",
+  },
+  {
     what: "styled run columns",
     rule: "A styled run whose text changed length by substitution gets width = display width of its new text and every later run on that row shifts by the same delta.",
   },

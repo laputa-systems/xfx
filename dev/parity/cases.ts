@@ -1171,4 +1171,214 @@ export const cases: CaseDef[] = [
       await cp(s, "closed");
     },
   },
+  // --- Transcript paging, the Ctrl+O pager and the functional settings rows (XFX-2 nav/settings lane) ---
+  {
+    id: "T14-transcript-pageup-pagedown",
+    row: "T",
+    title: "PageUp/PageDown leave the inline transcript where it is and page the settings picker",
+    cols: 80,
+    rows: 24,
+    async run({ s }) {
+      for (let i = 1; i <= 4; i += 1) {
+        s.gateway.queue(new Reply([{ text: `REPLY_${i}` }]));
+        await s.submit(`prompt number ${i}`);
+        await waitText(s, `REPLY_${i}`);
+      }
+      await cp(s, "turns");
+      await s.write("\x1b[5~");
+      await s.settle(300);
+      await cp(s, "pageup");
+      await s.write("\x1b[5~");
+      await s.settle(300);
+      await cp(s, "pageup-again");
+      await s.write("\x1b[6~");
+      await s.settle(300);
+      await cp(s, "pagedown");
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      await cp(s, "settings-open");
+      await s.write("\x1b[6~");
+      await s.settle(300);
+      await cp(s, "settings-page-down");
+      await s.write("\x1b[5~");
+      await s.settle(300);
+      await cp(s, "settings-page-up");
+      await s.write("\x1b");
+      await s.settle(300);
+      await cp(s, "closed");
+    },
+  },
+  {
+    id: "T15-full-transcript",
+    row: "T",
+    title: "Ctrl+O opens the full transcript pager, PageUp/PageDown scroll it and Esc closes",
+    cols: 80,
+    rows: 24,
+    async run({ s }) {
+      for (let i = 1; i <= 6; i += 1) {
+        s.gateway.queue(new Reply([{ text: `REPLY_${i}` }]));
+        await s.submit(`prompt number ${i}`);
+        await waitText(s, `REPLY_${i}`);
+      }
+      await cp(s, "turns");
+      await s.write("\x0f");
+      await s.settle(400);
+      await cp(s, "full-tail");
+      await s.write("\x1b[5~");
+      await s.settle(350);
+      await cp(s, "full-pageup");
+      await s.write("\x1b[A");
+      await s.settle(300);
+      await cp(s, "full-up");
+      await s.write("\x1b[6~");
+      await s.settle(350);
+      await cp(s, "full-pagedown");
+      await s.write("\x1b");
+      await s.settle(350);
+      await cp(s, "closed");
+      await s.write("\x0f");
+      await s.settle(400);
+      await cp(s, "full-reopened");
+      await s.write("\x0f");
+      await s.settle(350);
+      await cp(s, "closed-ctrl-o");
+    },
+  },
+  {
+    id: "G17-settings-prompt-history-off",
+    row: "G",
+    title: "/settings Prompt history off stops recording accepted prompts, so Up recalls the earlier command",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      s.gateway.queue(new Reply([{ text: "FIRST_REPLY" }]));
+      await s.submit("first prompt");
+      await waitText(s, "FIRST_REPLY");
+      await cp(s, "turn");
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let i = 0; i < 13; i += 1) {
+        await s.write("\x1b[B");
+        await s.settle(90);
+      }
+      await s.write("\x1b[C");
+      await waitText(s, "history: saved");
+      await cp(s, "prompt-history-off");
+      await s.write("\x1b");
+      await s.settle(350);
+      await cp(s, "closed");
+      s.gateway.queue(new Reply([{ text: "HIDDEN_REPLY" }]));
+      await s.submit("hidden prompt");
+      await waitText(s, "HIDDEN_REPLY");
+      await cp(s, "hidden-turn");
+      await s.write("\x1b[A");
+      await s.settle(300);
+      await cp(s, "up-recalls-settings");
+      await s.write("\x15");
+      await s.settle(200);
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let i = 0; i < 13; i += 1) {
+        await s.write("\x1b[B");
+        await s.settle(90);
+      }
+      await s.write("\x1b[C");
+      await waitText(s, "history: saved");
+      await cp(s, "prompt-history-on");
+      await s.write("\x1b");
+      await s.settle(300);
+      s.gateway.queue(new Reply([{ text: "SHOWN_REPLY" }]));
+      await s.submit("shown prompt");
+      await waitText(s, "SHOWN_REPLY");
+      await s.write("\x1b[A");
+      await s.settle(300);
+      await cp(s, "up-recalls-shown");
+    },
+  },
+  {
+    id: "G18-settings-message-background",
+    row: "G",
+    title: "/settings Message background on fills the sent prompt rows with the message fill",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      s.gateway.queue(new Reply([{ text: "FIRST_REPLY" }]));
+      await s.submit("first prompt");
+      await waitText(s, "FIRST_REPLY");
+      await cp(s, "turn");
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let i = 0; i < 5; i += 1) {
+        await s.write("\x1b[B");
+        await s.settle(100);
+      }
+      await cp(s, "message-row-selected");
+      await s.write("\x1b[C");
+      await waitText(s, "message background: saved");
+      await cp(s, "message-background-on");
+      await s.write("\x1b");
+      await s.settle(350);
+      await cp(s, "closed");
+      s.gateway.queue(new Reply([{ text: "SECOND_REPLY" }]));
+      await s.submit("second prompt");
+      await waitText(s, "SECOND_REPLY");
+      await cp(s, "second-turn-filled");
+    },
+  },
+  {
+    id: "G19-settings-sound-level",
+    row: "G",
+    title: "/settings Sound level cycles off, on and max, saves the sound switches and notes the level",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let i = 0; i < 12; i += 1) {
+        await s.write("\x1b[B");
+        await s.settle(80);
+      }
+      await cp(s, "sound-row-selected");
+      await s.write("\x1b[C");
+      await waitText(s, "sound: on");
+      await cp(s, "sound-on");
+      await s.write("\x1b[C");
+      await waitText(s, "sound: max");
+      await cp(s, "sound-max");
+      await s.write("\x1b[C");
+      await waitText(s, "sound: off");
+      await cp(s, "sound-off");
+      await s.write("\x1b");
+      await s.settle(350);
+      await cp(s, "closed");
+    },
+  },
+  {
+    id: "G20-settings-rex-session-names",
+    row: "G",
+    title: "/settings Rex session names toggles off and saves rex_session_rename with its notice",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let i = 0; i < 14; i += 1) {
+        await s.write("\x1b[B");
+        await s.settle(80);
+      }
+      await cp(s, "rex-row-selected");
+      await s.write("\x1b[C");
+      await waitText(s, "Rex session names: saved");
+      await cp(s, "rex-off");
+      await s.write("\x1b");
+      await s.settle(350);
+      await cp(s, "closed");
+    },
+  },
 ];

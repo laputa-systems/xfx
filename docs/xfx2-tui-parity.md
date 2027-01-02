@@ -10,9 +10,12 @@ FX source it comes from.
 
 ## Terminal state
 
-FX runs on the **main screen** (never the alternate screen), with autowrap
-off, bracketed paste and paste events on, and the kitty keyboard protocol
-enabled through modifyOtherKeys:
+FX's inline screen runs on the **main screen** (never the alternate screen),
+with autowrap off, bracketed paste and paste events on, and the kitty keyboard
+protocol enabled through modifyOtherKeys. The Ctrl+O full-transcript pager is
+the one alternate-screen surface (`ESC[?1049h` to enter, `ESC[?1049l` to leave,
+`app_lifecycle.zig` `enterAlternateScreen`/`leaveAlternateScreen`); XFX does
+the same for the pager (T15):
 
 | Phase | Sequence (bytes) | Source |
 | --- | --- | --- |
@@ -92,7 +95,17 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
   closes, a taller frame still starts at that offset (G11's closed settings
   screen begins at the notice, the welcome header scrolled away), new output
   scrolls the offset further to keep the tail visible, and a wholesale
-  transcript replacement (`/new`, `/clear`, resume, fork) resets it.
+  transcript replacement (`/new`, `/clear`, resume, fork) resets it. The offset
+  only grows when the transcript itself gained rows (`view.compose`
+  `rows_before`/`transcript_rows`): an overlay or a taller composer clips the
+  view to its tail while open, but closing it without new output returns to
+  the prior offset (T14's `closed`), while a notice added under the overlay
+  pushes the top row out for good (G11). Inline
+  PageUp/PageDown never move this offset: FX maps them to the composer page
+  move and to picker paging (`shortcuts.zig:53`, `input_completion_runtime.zig`
+  `routeComposerVertical`), so a one-row composer leaves the transcript where
+  it is (T14). Ctrl+O opens FX's full-transcript pager over it (see
+  "Transcript paging and the full transcript pager").
 - **Composer**: `┃` in `fg=255` at column 0, a space, then the draft text from
   column 2 on each visual row. An empty visual row shows only `┃`. The draft
   wraps at `cols - 2` by words within each logical line (Ctrl+J newlines),
@@ -391,6 +404,22 @@ negative controls detected; splits C01/C02/M06 identical:
 | G12-theme-from-file (3) | PASS |
 | T12-fork-enter (6) | PASS |
 
+Nav/settings lane (6 cases, 36 checkpoints, macOS manifest now 56 cases /
+158 checkpoints, sha256 `07087bc9…`; targeted
+`compare.ts --check --accepted dev/parity/accepted.json --wait-ms 30000` over
+these six plus G01, G05, G11, T05, T06 and T10: **12 cases PASS, 51
+checkpoints PASS**, accepted manifest unchanged with 0 applicable entries;
+`capture.ts --check` replays all 56 cases / 158 checkpoints with 0 failed):
+
+| Case (checkpoints) | Result |
+| --- | --- |
+| T14-transcript-pageup-pagedown (8) | PASS |
+| T15-full-transcript (8) | PASS |
+| G17-settings-prompt-history-off (7) | PASS |
+| G18-settings-message-background (5) | PASS |
+| G19-settings-sound-level (5) | PASS |
+| G20-settings-rex-session-names (3) | PASS |
+
 The `in5`/`in3` difference was FX's session title-generation request: for a new
 session FX asks the model once for a title (`session_title_generation.zig`; the
 fake gateway answers `finishOnly` with 2 input tokens and no text) and its
@@ -451,19 +480,23 @@ classification.
   Left/Right changes and saves the status line rows (context/session/workspace
   → `status_line.<name>`), Slash menu categories (off hides the category
   column in the slash completion menu, FX's `include_metadata`), Collapse tool
-  calls (the tool story header stays and its child rows are dropped), Session
-  titles (no title request is sent) and Permission mode (`permission_mode`,
-  plus `yolo_acknowledged: true` for full access); the Model row opens the
-  `/model` picker. Right on a status line row shows FX's note `statusline:
-  <name>: on|off` and a `» statusline: saved to global settings
-  (scope=global)` line; the other toggles add their own `» slash menu
-  categories: saved…` / `» collapse tool calls: saved…` / `» session titles:
-  saved…` line and the permission row the standard `permissions: mode set to …`
-  note. Rows whose effect XFX does not have are shown with their current value
-  but do not change on Left/Right: Message background (XFX draws no message
-  fill), Reasoning effort, Fast mode, Ultrafast mode, Sound level, Prompt
-  history (XFX keeps composer history in memory for the run) and Rex session
-  names (see "What remains").
+  calls (the tool story header stays and its child rows are dropped), Message
+  background (the message fill behind prompt rows), Session titles (no title
+  request is sent), Sound level (off/on/max), Prompt history (composer history
+  recording) and Rex session names (persisted; no XFX runtime effect) and
+  Permission mode (`permission_mode`, plus `yolo_acknowledged: true` for full
+  access); the Model row opens the `/model` picker. Right on a status line row
+  shows FX's note `statusline: <name>: on|off` and a `» statusline: saved to
+  global settings (scope=global)` line; the other toggles add their own `» slash
+  menu categories: saved…` / `» collapse tool calls: saved…` / `» message
+  background: saved…` / `» session titles: saved…` / `» history: saved…` /
+  `» Rex session names: saved…` line, Sound level sets the right-hand note
+  `sound: <level>` without a `»` line, and the permission row the standard
+  `permissions: mode set to …` note. PageUp/PageDown move the selection by a
+  page (`(rows - 3) / 2 + 1` rows, wrapping to the first/last row as FX's
+  `advanceSelectionWithin` does). Reasoning effort, Fast mode and Ultrafast
+  mode are shown with their current value but do not change on Left/Right yet
+  (their controls belong to the model-controls lane).
 - **/model** (G06, G10): `models   < All >`, the profile's model rows (the
   configured model, then the other model ids `providers.<provider>.model_metadata`
   declares, sorted — XFX has no live provider catalog), blank, `  Provider
@@ -636,9 +669,11 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   transcript entries through the older `ToolStart`/`ToolEnd` rows rather than
   the live story projection, and FX's full-screen file-change approval review,
   freeform typing in the question `Other` option and multi-question question
-  batches are not implemented; the transcript scroll offset (above) covers
-  overflow and its persistence, but PageUp/PageDown and FX's full-transcript
-  paging screen are not wired to it.
+  batches are not implemented. The Ctrl+O pager covers the inline transcript's
+  prompt, reply, turn and notice rows (T15), but not FX's full-only startup
+  notices (session assembly, skills, the FX_RECORD recording notice), full tool
+  output and diff expansion, or model-call rows for restored turns (see
+  "Transcript paging and the full transcript pager").
 - **Statusline**: the `/statusline [context|session|workspace]` command itself
   is not implemented (the `/settings` rows change and save the same
   `status_line` keys); `/status` differs from FX's frozen F07 screen at the
@@ -646,15 +681,16 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   `.git/HEAD` directly and handles worktree `gitdir:` files and a repository
   above the workspace, but not packed refs or a detached HEAD length other than
   12 hex characters.
-- **Settings rows without their effect**: `/settings` Left/Right does not change
-  Message background (no message fill in XFX), Reasoning effort, Fast mode,
-  Ultrafast mode, Sound level, Prompt history (composer history is per-run) or
-  Rex session names; those rows show their `settings.json` value and stay
-  unchanged. Choosing the Model row replaces the settings overlay with the
-  `/model` picker and closes it on Enter where FX keeps the settings overlay
-  open with a nested model list. The `/settings` category tabs only cycle with
-  Tab (the rows are not filtered by the tab) and typing does not search the
-  rows; the `←→ change` values are the effect XFX carries.
+- **Settings rows without their effect**: `/settings` Left/Right still leaves
+  Reasoning effort, Fast mode and Ultrafast mode unchanged (their controls are
+  the model-controls lane); every other row now changes and saves its setting
+  (see "Functional settings rows" for the effect each row has, including the
+  rows whose FX effect is only an audible cue or a Rex-tab rename). Choosing
+  the Model row replaces the settings overlay with the `/model` picker and
+  closes it on Enter where FX keeps the settings overlay open with a nested
+  model list. The `/settings` category tabs only cycle with Tab (the rows are
+  not filtered by the tab) and typing does not search the rows; the `←→ change`
+  values are the effect XFX carries.
 - **/model**: the picker lists the profile's configured model and the model ids
   its `model_metadata` declares (there is no provider catalog fetch), and
   choosing a model with reasoning-effort levels or speed modes does not open
@@ -744,6 +780,100 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   on). `identity.AcpConfig` gains `settings_home` (the profile home) so the
   stencil broker's separate state home still reads and writes the profile's
   `settings.json` and themes.
+
+## Transcript paging and the full transcript pager (XFX-2 nav/settings lane)
+
+- **Inline PageUp/PageDown** (`src/ui/input/escape_parser.zig` `ESC[5~`/`ESC[6~`;
+  `shortcuts.zig:53-54` maps them to `move(.page_up/.page_down)`;
+  `app_input_runtime.zig:646-672` routes them through `routeComposerVertical`
+  with `page = true`): FX moves the composer cursor a page in a multiline draft
+  and pages an open picker/menu, and never scrolls the inline transcript or
+  recalls history (a one-row draft is unchanged:
+  `if (page or extend_selection) return`). XFX does the same: the page step is
+  `inputRowLimit(content_bottom)` = `(rows - 3) / 2 + 1` (`input_presentation.zig:296`;
+  `(24-3)/2+1 = 11`, `(30-3)/2+1 = 14`), matching the captured FX steps at
+  80x24 and 100x30; a multiline draft moves the cursor that many visual rows,
+  clamped to the first/last row at the same cell column
+  (`input.page_vertical`); an open picker, `/help`, `/settings`, the slash
+  completion list or `/theme` list moves its selection that many rows,
+  wrapping to the opposite end as `list_window.advanceSelectionWithin` does
+  (`overlay_step`); a one-row composer is unchanged and the composer keeps
+  every other key (T14 freezes inline PageUp/PageDown leaving the overflowed
+  transcript in place, then paging the `/settings` picker).
+- **Ctrl+O full transcript** (`toggle_full_transcript`, `escape_parser.zig:113`
+  and kitty `CSI 111;5u`): FX opens a full-screen pager on the alternate
+  screen (`input_full_transcript_runtime.zig`, `full_transcript_screen.zig`)
+  showing the whole transcript in full detail. XFX enters the alternate
+  screen like FX (`ESC[?1049h`, leaving with `ESC[?1049l`, and restoring the
+  main screen on exit if a signal quits while the pager is open) and paints
+  the same screen there: `height - 2` content rows
+  (22 at 80x24, 28 at 100x30), one blank gap row, then the one-row key footer
+  `  esc close · pgup/pgdn scroll` (`fg=245`, two plain leading spaces) with a
+  status note right-aligned when four cells or more separate it; the cursor is
+  hidden at the last row (`cursor_row = height - 1`, `cursor_col = 0`). It opens
+  at the tail (`open_full` resets follow); PageUp/PageDown scroll a page
+  (`height - 2` rows), Up/Down three rows (FX's wheel step,
+  `full_transcript_wheel_rows = 3`), clamped at the top and following the tail
+  again at the bottom (`State.scroll`/`select_visual_offset`); Esc, Ctrl+C and
+  Ctrl+O close it (`input_full_transcript_runtime.zig` `keyForAction`), the
+  inline screen and its `view_scroll` offset returning unchanged. The full
+  projection renders each block as FX does for the captured rows: prompt rows
+  (with the message fill when on) plus a dim date line `  Mon D HH:MM:SS`
+  (`appendPromptTime`), reply rows plus the dim model-call row
+  `  HH:MM:SS · <model> · <S> s · in <N> · out <M>` (`appendDetailContent`,
+  `formatTurnRecap`), summaries as `  Turn · HH:MM:SS · <summary>` (gray,
+  `appendTurnTotals`), and system notices as gray time-led rows
+  `  HH:MM:SS · <label>: <text>` (`appendNoticeLines`). Model-call rows come
+  from the turns settled in this run (`view.CallInfo`); restored turns carry
+  no call row yet. T15 freezes the pager opening at the tail, a PageUp, an Up
+  and a PageDown, Esc closing, Ctrl+O reopening and closing it.
+
+## Functional settings rows (XFX-2 nav/settings lane)
+
+- **Message background** (`message_background`; FX `ui_render.setMessageBackground`,
+  `user_message_card.zig`): with the setting on, sent prompt rows carry FX's
+  message fill after the `┃` rail — the guessed dark fill `fg=255, bg=236` on
+  the space and prompt text (bold kept) and `bg=236` trailing cells out to one
+  cell before the right edge (99 cells at 100 columns), the rail staying
+  `fg=255` with no fill; the `off` palette (terminal's own colours) draws no
+  fill. Left/Right toggles it, saves `message_background` in `settings.json`
+  and adds `» message background: saved to global settings (scope=global)`
+  (G18: the existing prompt is redrawn filled and a later turn's prompt is
+  filled too). FX's truecolor tint (`cardFillStyle` toward white/black from
+  the terminal's background) is not detected; XFX paints the 256-colour
+  fallback FX uses when the terminal background is unknown.
+- **Prompt history** (`prompt_history.enabled`; FX `prompt_history_runtime.zig`
+  `recordAccepted` `.skipped_disabled`, `input_submit_runtime.zig`
+  `recordComposerHistory` and `composerHistoryEnabled`, `input_history_runtime`
+  `loadRecent`): with it off, accepted prompts and slash commands are not
+  recorded in composer history; entries recorded before turning it off stay
+  recallable (`composer_history.navigate` is unchanged, matching FX: `↑`
+  after a hidden prompt recalls the earlier `/settings`). Left/Right saves
+  `prompt_history.enabled` and adds `» history: saved to global settings
+  (scope=global)` (G17: hidden prompt not recalled, then the setting turned
+  back on and the next prompt recalled). XFX keeps composer history in memory
+  for the run (no on-disk prompt-history store), so the cross-run `loadRecent`
+  half of the setting has nothing to gate.
+- **Sound level** (`sound.turn_end`, `sound.attention_required`, `sound.max`;
+  FX `applySoundLevelNow`): Left/Right cycles `off` → `on` → `max` → `off`
+  (wrapping, as `cycleChange`), saves the three `sound.*` switches, and shows
+  the right-hand note `sound: <level>` without a `»` line; the note stays on
+  the statusline after the overlay closes. XFX sounds the terminal bell (`BEL`)
+  when a completed turn settles with the level not `off` — FX's portable cue
+  (its `sound.zig` emits the bell on Linux/unsupported and plays an embedded
+  chime through `afplay` on macOS); XFX carries no chime, and `max` has no
+  extra cue because XFX has no max-only notification site. The saved level and
+  note are what the capture checks (G19); the bell is not a screen cell.
+- **Rex session names** (`rex_session_rename`; FX `app_commands.zig`
+  `applyRexSessionRenameNow`, `app_session_runtime.zig` `requestRexRename` →
+  `src/core/rex_rename/renamer.zig`): FX only uses it to ask the external `rex`
+  CLI to rename the Rex session after the chat title when FX runs in a Rex tab
+  (`REX_BIN_DIR`/`REX_BLOCK`/`REX_SERVER` present and Rex allows agent renames);
+  it is not a model request. XFX has no Rex integration: Left/Right toggles
+  and saves `rex_session_rename` and adds `» Rex session names: saved to
+  global settings (scope=global)` (G20); the value has no runtime effect until
+  a Rex integration exists, and is documented here as such rather than left
+  silently inert.
 
 ## Harness changes (dev/parity, not the comparison)
 

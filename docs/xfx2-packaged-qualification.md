@@ -398,3 +398,36 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the original 46 cases
   and lack T16 (and the pickers lane's four) until they are re-recorded on
   Linux.
+
+- **Manifest digest since the nav/settings lane (2027-01-02).** The macOS
+  reference `tests/fx-parity/manifest.json` gained the six cases
+  `T14-transcript-pageup-pagedown`, `T15-full-transcript`,
+  `G17-settings-prompt-history-off`, `G18-settings-message-background`,
+  `G19-settings-sound-level` and `G20-settings-rex-session-names` (recorded
+  from the same FX binary `dd461d7f…`, with the full transcript clock/date and
+  duration normalizations added to the manifest), so its SHA-256 is now
+  `07087bc9ab6d781aeff337a7c0f627971a39128ed768b576be902df736345b2f`
+  (56 cases, 158 checkpoints) instead of `3a15d1c1…` (50 cases, 122
+  checkpoints). `dev/parity/accepted.json` (`770bb9d7…`) is unchanged. The
+  Linux manifests (`tests/fx-parity-linux-x86_64` `943ea5d0…` and
+  `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the original 46
+  cases and lack all ten cases added since (G10–G12, T12, T14, T15,
+  G17–G20) until they are re-recorded on Linux by the coordinator; a packaged
+  qualification re-run against the new manifest is needed then, so the
+  archives pinned to the earlier manifest are stale for qualification.
+
+- **Manifest digest after merging fork-detail and nav/settings (2027-01-02).** The macOS
+  reference `tests/fx-parity/manifest.json` now holds both lane sets: the fork lane's
+  `T16-fork-pinning` (8 checkpoints) and the nav/settings lane's six cases
+  (`T14-transcript-pageup-pagedown`, `T15-full-transcript`,
+  `G17-settings-prompt-history-off`, `G18-settings-message-background`,
+  `G19-settings-sound-level`, `G20-settings-rex-session-names`; 36 checkpoints,
+  with the full-transcript clock/date and duration normalizations), so its SHA-256 is
+  `1d4e4779b2d97230f36bbeb1d98661bd45982006d5f3b76381fbfef4fc360669`
+  (57 cases, 166 checkpoints) instead of `3a15d1c1…` (50 cases, 122 checkpoints).
+  `dev/parity/accepted.json` (`770bb9d7…`) is unchanged. The Linux manifests
+  (`tests/fx-parity-linux-x86_64` `943ea5d0…` and `tests/fx-parity-linux-aarch64`
+  `0e6aab0e…`) still hold the original 46 cases and lack all eleven cases added since
+  (G10–G12, T12, T16, T14, T15, G17–G20) until they are re-recorded on Linux by the
+  coordinator; a packaged qualification re-run against the new manifest is needed
+  then, so the archives pinned to the earlier manifest are stale for qualification.

@@ -139,6 +139,54 @@ For XFX comparison on Linux the Linux `expected.json` is the reference; a
 long run path can leave the `/status` Workspace row unnormalized on both
 sides in the same way, which is the recorded normalization gap.
 
+## Nav/settings lane cases (2027-01-02)
+
+The macOS capture gained six cases from the same FX 0.0.21 binary
+(`dd461d7f…`): `T14-transcript-pageup-pagedown` (8 checkpoints),
+`T15-full-transcript` (8), `G17-settings-prompt-history-off` (7),
+`G18-settings-message-background` (5), `G19-settings-sound-level` (5) and
+`G20-settings-rex-session-names` (3). `tests/fx-parity/manifest.json` is now
+56 cases / 158 checkpoints, SHA-256 `07087bc9ab6d781aeff337a7c0f627971a39128ed768b576be902df736345b2f`
+(was `3a15d1c1…`, 50 cases / 122 checkpoints); `capture.ts --check` replays
+all 56 cases / 158 checkpoints with 0 failed. Two capture normalizations were
+added to `dev/parity/expect.ts` (`normalizeFullTranscript`, applied like the
+other rules to line and run text, and listed in the manifest's
+`normalization`):
+
+- **Full transcript clocks and dates** — a clock time `HH:MM:SS` becomes
+  `00:00:00` and a full transcript prompt date line `Mon D HH:MM:SS` becomes
+  `Jan 1 00:00:00`; FX's pager and XFX's pager print the local wall clock, the
+  same nondeterminism class as the `/sessions` stamp.
+- **Full transcript durations** — the elapsed duration in a full transcript
+  Turn row (`Turn · <clock> · <duration>`) and model-call row
+  (`<clock> · <model> · <duration> · in N · out M`) becomes `0s` / `0.0 s`,
+  the same class as the turn-summary and activity durations. Both rules are
+  no-ops on the earlier 50 cases' cells.
+
+T14 freezes inline PageUp/PageDown leaving the overflowed transcript in place
+(and the `/settings` picker paging by 11 rows at 80x24); T15 freezes the Ctrl+O
+pager at its tail, after PageUp, Up and PageDown, on Esc close, and on Ctrl+O
+reopen/close; G17–G20 freeze the Prompt history, Message background, Sound
+level and Rex session names rows in `/settings`. T15's pager checkpoints also
+compare the terminal modes: FX enters the alternate screen for Ctrl+O, so the
+full-transcript checkpoints expect `alternate_screen: true` (and the replay
+engine's `autowrap: true`) and the closed checkpoints return to `false`; XFX
+writes `ESC[?1049h` / `ESC[?1049l` for the pager and matches.
+
+Compare on this host (macOS arm64, the same FX binary `dd461d7f…`):
+
+```sh
+bun dev/parity/compare.ts --check --accepted dev/parity/accepted.json --wait-ms 30000 \
+  --only G01-boot-idle-80x24,G05-settings-overlay,G11-settings-toggle-persists,T05-continue-session,T06-resume-picker,T10-wide-narrow-reflow,T14-transcript-pageup-pagedown,T15-full-transcript,G17-settings-prompt-history-off,G18-settings-message-background,G19-settings-sound-level,G20-settings-rex-session-names
+```
+
+= **12 cases PASS (51 checkpoints PASS)**, 0 DIFF/MISSING/TIMEOUT/ERROR; both
+negative controls detected; accepted manifest `770bb9d7…` unchanged (9 entries;
+0 applicable, 0 used, 6 host-skipped, 0 unused). A second run over cases the
+change could touch (`T04-resize-mid-turn`, `C03-prompt-history-recall`,
+`T12-fork-enter`, `T02-cancel-escape`) was **4 cases PASS (19 checkpoints
+PASS)**; the full 56-case set was not re-run in this lane.
+
 ## Launch-mode pairing (docs/roadmap.md)
 
 "Compare default XFX with FX in full-access mode to account for the requested
