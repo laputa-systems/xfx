@@ -91,6 +91,10 @@ engine).
   (`providers.omlx` = `openai-chat-completions` at the fake gateway's
   `/v1`, `auth: none`, `model_metadata`, `models.omlx`, the six built-in
   `tools`, and a `permission` map mirroring the paired FX mode).
+  `--wait-ms` also raises the 15 s window a launch gets to paint its first
+  screen (for a case run and its seeded session): the source-tree runtime
+  compiles XFX on every launch (`XSH_PREPARED_CACHE=off`), and a loaded host
+  can push that past 15 s.
 - `dev/parity/compare.ts` — runs each case, decodes every reached checkpoint
   and the final whole-tape screen with `fx replay <xfx tape> --cells` (the
   same FX terminal engine the capture used), applies the documented
@@ -103,8 +107,10 @@ engine).
 
 ## Linux references
 
-The macOS arm64 capture in `tests/fx-parity/` stays the default. The same 46
-cases are also frozen for both Linux architectures, recorded on Linux with
+The macOS arm64 capture in `tests/fx-parity/` stays the default (47 cases since
+`T13-restored-tool-history`). The original 46 cases are also frozen for both
+Linux architectures (T13 is macOS-only until the captain re-records the Linux
+sets), recorded on Linux with
 FX 0.0.21 cross-compiled from `aa1d57ed` (see
 [xfx2-fx-capture.md](xfx2-fx-capture.md) "Linux"):
 
@@ -200,7 +206,7 @@ default." FX's bare launch defaults to `auto`; XFX's bare launch defaults to
 | `--ask` | `--ask` | XFX `--ask` ↔ FX `--ask` (M03, S04) |
 | `--auto` | `--auto` | XFX `--auto` ↔ FX `--auto` (M04) |
 | bare (FX default `auto`) | `--auto` | FX default (auto) ↔ XFX `--auto` (G, C, S, T cases captured under auto) |
-| `-c` | `--continue` | XFX `--continue` resumes the workspace's remembered pointer (`continue/<sha256(workspace)>`) or newest committed session (T05, T07–T09, F02, F04, F05, F07) |
+| `-c` | `--continue` | XFX `--continue` resumes the workspace's remembered pointer (`continue/<sha256(workspace)>`) or newest committed session (T05, T07–T09, T13, F02, F04, F05, F07) |
 | `-r <FX id>` | `--resume <id>` | XFX reads FX 0.0.21/v1 fixtures for display and imports their committed turns into a fresh XFX v2 session (F03, F06) |
 
 XFX's settings carry `tools: [read_file, write_file, edit_file, shell,
@@ -221,6 +227,12 @@ FX's own keys for the cases that used them before — the statusline mode switch
 (M05, M06), the `▪ Cancelled · What can fx do differently?` row (T02, T03) and
 the `Permission needed · Choose one` approval panel answered by `1`–`3` (S04).
 
+`preSession` also accepts `turns` (a list of `{prompt, replies, waitFor}`):
+`capture.ts` and `compare.ts` seed a multi-turn session through FX or XFX's own
+session interface, queueing each turn's `Reply` parts and waiting for the last
+text reply (or `waitFor`, for a reply that renders as Markdown). A seed passing
+`--full-access` runs XFX's bare full-access default (`T13-restored-tool-history`).
+
 ## Normalizations
 
 The capture's normalizations (`dev/parity/expect.ts`, `manifest.json`
@@ -228,6 +240,10 @@ The capture's normalizations (`dev/parity/expect.ts`, `manifest.json`
 disposable paths (`<WORKSPACE>`, `<FX_HOME>`, `<HOME>`, `<TMP>`, `<RUN>`,
 `<RUNS>/`, `<RUN_LEAF>`), elapsed durations (XFX's footer has none), the
 approval shell path and resume-picker age token, and styled-run width shifts.
+The turn-summary duration rule also zeroes the duration digits of a recap-led
+restored summary (`  1 file changed +4 -1 · ran 1 command · 1s (↑8 ↓20)` →
+`… · 0s (…)`): FX's restored summary shows the stored turn duration, which
+varies from run to run, while the recap text is compared as is.
 
 XFX-specific additions (documented, narrow, and only for the same
 nondeterminism classes the capture already normalizes):
@@ -540,7 +556,9 @@ Top first-diff lines and missing reasons:
   rows and usage) so "history after restart (list/resume)" can be compared
   semantically, and pair `-c`/`-r` cases with an explicit XFX-format seeding
   recipe (recreate the same history through XFX's own session interface as
-  the inventory mapping suggests) instead of only FX v1 fixture files.
+  the inventory mapping suggests) instead of only FX v1 fixture files. The
+  seeding half is done for the multi-turn case (`preSession.turns`, T13); the
+  normalized session-history summary is still not part of `expected.json`.
 - `capture.ts` `sessionIds()` treats every entry under FX's
   `sessions/v2/` as a session id (S02's substitutions contain `.tmp`,
   `index.jsonl`, `index.lock` → `<SESSION_ID>`); those substitutions should
@@ -563,6 +581,24 @@ Top first-diff lines and missing reasons:
 4. No line wrapping in the transcript view (`view.line` clips at width; T10).
 5. A lone Escape prefix flushes after 25 ms (by design for Esc), which is why
    split chunks must stay within that window; documented as driver timing.
+
+## Restored tool history (`T13-restored-tool-history`, 2027-01-02)
+
+`preSession` now accepts `turns`, so a case can seed a multi-turn session with
+real tool calls through each program's own session interface. T13 runs two
+seeded turns (write + edit + shell in one group; a lone read; a failed shell
+and a missing read in one group; a bold Markdown reply) and resumes with `-c`.
+FX's restored screen is frozen at 100x40: `» session resumed: update note.txt
+and check it`, `● Edited a file, ran a command ✓` / `├ Edited note.txt +4/-1 ·
+2 changes` / `└ Ran wc, cat`, `  1 file changed +4 -1 · ran 1 command · 0s
+(↑8 ↓20)`, `● Read note.txt`, `● Ran a command ✗` / `├ Exited 3 printf ·
+out-lineerr-line` / `└ Couldn't read missing.txt · Path not found:
+missing.txt`, `  SECOND TURN DONE` (bold `TURN`), `  0s (↑11 ↓15)` and the
+statusline `… · in23 · ↓35 · cost?`. XFX projects the stored messages through
+`story.history_entries` into the same tool groups and PASSes the checkpoint
+and final screen with matching effects, session and terminal. A long restored
+transcript scrolls the notice off the top at 100x30 (as FX does), so the case
+uses 100x40 to keep the notice on screen for the launch-readiness wait.
 
 ## Recommended repair order (largest user-visible gaps first)
 

@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { cases, type CaseDef, type PreSessionOptions, type SetupContext } from "./cases";
+import { cases, preSessionTurns, preSessionWait, type CaseDef, type PreSessionOptions, type SetupContext } from "./cases";
 import {
   FIXED_ENV,
   Session,
@@ -207,10 +207,12 @@ function makePreSession(run: Run, bin: string, cols: number, rows: number) {
       tapePath,
     });
     try {
-      session.gateway.queue(new Reply([{ text: opts.reply }]));
-      await session.submit(opts.prompt);
-      await session.waitForText(opts.reply);
-      await session.settle(400);
+      for (const turn of preSessionTurns(opts)) {
+        for (const parts of turn.replies) session.gateway.queue(new Reply(parts));
+        await session.submit(turn.prompt);
+        await session.waitForText(preSessionWait(turn));
+        await session.settle(400);
+      }
       await session.exit();
     } finally {
       await session.close();
@@ -379,7 +381,7 @@ const NORMALIZATION_DOC = [
   },
   {
     what: "elapsed durations",
-    rule: "In a turn summary row (leading two spaces, optionally `Ran N command(s) · `), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved.",
+    rule: "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · `, as restored turns show it), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved.",
   },
   {
     what: "approval shell path",

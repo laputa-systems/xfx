@@ -479,8 +479,8 @@ proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, mo
   }
   assert has(restored, "┃ hello"), f"restored history missing; text={restored}; err={(home / "child2.err").read_text() ?? "none"}"
   assert has(restored, "local reply")
-  assert has(restored, "● read_file note.txt")
-  assert has(restored, "read_file completed: <path>note.txt</path>")
+  # Restored history renders FX's tool-group rows, not the older ToolStart/ToolEnd lines.
+  assert has(restored, "● Read note.txt")
   assert has(restored, "in14 · ↓3")
   assert has(restored, "session resumed: hello")
   assert !has(restored, "Run /help for commands")

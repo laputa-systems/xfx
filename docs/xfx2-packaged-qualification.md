@@ -196,6 +196,14 @@ Tested revision: branch `feat/xfx2-packaged-qual` at `5c00922` (on main
 | Accepted-differences negative control | detected: exit 1, 3 accepted still matched, mutation the only unaccepted diff | detected: exit 1, 5 accepted still matched, same mutation | detected: exit 1, 3 accepted still matched, same mutation |
 | `qualify` result | exit 0, `ok: true` | exit 0, `ok: true` | exit 0, `ok: true` |
 
+Current macOS reference manifest: `tests/fx-parity/manifest.json` now has 47
+cases (`T13-restored-tool-history` recorded 2027-01-02) and SHA-256
+`0e0193388570a5eeeeb7db1084703d0a661fc39703b2fe529bc0d442b27e6845`; the
+`40467968…` above is the 46-case manifest the `5c00922` qualification ran
+against. The Linux manifests stay the 46-case sets (`943ea5d0…` x86_64,
+`0e6aab0e…` aarch64) until the captain re-records them on the Linux hosts;
+packaged qualification needs a re-run against the 47-case sets once they exist.
+
 Fresh-install checks (scrubbed `env -i HOME=<work>/home TMPDIR=<work>/tmp
 FX_HOME=<work>/fxhome PATH=/usr/bin:/bin`, workspace `<work>/workspace`, only
 the extracted archive on any path, no `XSH_MODULE_PATH`): on all three targets

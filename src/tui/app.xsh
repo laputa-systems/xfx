@@ -78,59 +78,6 @@ proc clip_text(text: Str, limit: Int) -> Str {
   safe[0..limit] + "..."
 }
 
-proc tool_summary(value: Any) -> Str {
-  if let Ok(fields) = value.require(Map[Any]) {
-    let path = fields.get("path") ?? null
-    if let Ok(text) = path.require(Str) { return clip_text(text, 80) }
-  }
-  clip_text(json.encode(value) ?? "", 80)
-}
-
-proc history_entries(messages: List[Any]) -> List[screen.Entry] {
-  var tool_names: Map[Any] = {}
-  var entries: List[screen.Entry] = []
-  for value in messages {
-    if let Ok(fields) = value.require(Map[Any]) {
-      let role = field_text(fields, "role")
-      let content = field_text(fields, "content")
-      if role == "user" {
-        entries += [screen.Prompt(content)]
-      } else if role == "assistant" {
-        if !content.is_empty() {
-          entries += [screen.Reply(content)]
-        }
-        let calls = fields.get("tool_calls") ?? null
-        if let Ok(items) = calls.require(List[Any]) {
-          for item in items {
-            if let Ok(call) = item.require(Map[Any]) {
-              let id = field_text(call, "id")
-              var name = ""
-              var arguments: Any = {}
-              let function_value = call.get("function") ?? null
-              if let Ok(function) = function_value.require(Map[Any]) {
-                name = field_text(function, "name")
-                let raw = field_text(function, "arguments")
-                if let Ok(decoded) = json.decode(raw) { arguments = decoded }
-              }
-              if !id.is_empty() { tool_names[id] = name }
-              entries += [screen.ToolStart(name, tool_summary(arguments))]
-            }
-          }
-        }
-      } else if role == "tool" {
-        let id = field_text(fields, "tool_call_id")
-        var name = "tool"
-        if id in tool_names {
-          if let Ok(found) = (tool_names.get(id) ?? null).require(Str) { name = found }
-        }
-        let first = content.split("\n")[0]
-        entries += [screen.ToolEnd(name, "completed", clip_text(first, 120))]
-      }
-    }
-  }
-  entries
-}
-
 # Fold one turn-contract event written by the turn runtime.
 proc fold(current: screen.Screen, event: Map[Any]) -> screen.Screen {
   let kind = field_text(event, "kind")
@@ -630,9 +577,9 @@ proc committed_turns(home: Path, id: Str) -> Int {
 # ↓ the turn's provider output tokens), or a cancelled/failed row for an interrupted turn.
 proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.Entry] {
   match store.turns_of(home, id) {
-    Err(_) => history_entries(history)
+    Err(_) => story.history_entries(history)
     Ok(turns) => {
-      if turns.is_empty() { return history_entries(history) }
+      if turns.is_empty() { return story.history_entries(history) }
       var out: List[screen.Entry] = []
       # A compaction summary that starts the effective history replaces the turns it
       # summarized: show the summary message, then only the turns after it.
@@ -640,7 +587,7 @@ proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.En
       if !history.is_empty() {
         if let Ok(first) = history[0].require(Map[Any]) {
           if field_text(first, "content").starts_with(store.SUMMARY_PREFIX) {
-            out += history_entries([history[0]])
+            out += story.history_entries([history[0]])
             let remaining = history.len() - 1
             var total = 0
             var index = turns.len()
@@ -653,7 +600,7 @@ proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.En
         }
       }
       for turn in usable {
-        out += history_entries(turn.messages)
+        out += story.history_entries(turn.messages)
         var prompt = ""
         for value in turn.messages {
           if let Ok(fields) = value.require(Map[Any]) {
@@ -661,7 +608,7 @@ proc restored_entries(home: Path, id: Str, history: List[Any]) -> List[screen.En
           }
         }
         if turn.status == "completed" {
-          out += [screen.Summary(0, screen.prompt_tokens(prompt), turn.outputs, "")]
+          out += [screen.Summary(0, screen.prompt_tokens(prompt), turn.outputs, story.recap(story.history_calls(turn.messages)))]
         } else if turn.status == "cancelled" {
           out += [screen.CancelLine("What can fx do differently?")]
         } else {

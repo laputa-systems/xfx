@@ -61,7 +61,7 @@
     },
     {
       "what": "elapsed durations",
-      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · `), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
+      "rule": "In a turn summary row (leading two spaces, optionally `Ran N command(s) · ` or a recap ending ` · `, as restored turns show it), a streaming activity row (• Generating/Working/Thinking/Running/Compacting (Ns)) and a retry row (retrying in Ns (try N)), replace every digit of the duration and try number with 0 so 0s and 1s compare equal while the width is preserved."
     },
     {
       "what": "approval shell path",
@@ -3570,6 +3570,65 @@
         "frame_counts": [
           95,
           94
+        ]
+      }
+    },
+    {
+      "id": "T13-restored-tool-history",
+      "row": "T",
+      "title": "-c restores a session's tool groups, failed calls and markdown replies",
+      "cols": 100,
+      "rows": 40,
+      "args": [
+        "-c"
+      ],
+      "settings": {
+        "provider": "gateway"
+      },
+      "env": {},
+      "setup": "see dev/parity/cases.ts",
+      "tape": "cases/T13-restored-tool-history/tape.fxtape",
+      "tape_sha256": "6e6f4f1d882fd57bed2bc73130ecd1aa7de4c457538aa22c76855d6822a29eea",
+      "tape_bytes": 2545,
+      "frames": 9,
+      "checkpoints": [
+        {
+          "name": "restored",
+          "frame": 9,
+          "sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199"
+        }
+      ],
+      "expected": "cases/T13-restored-tool-history/expected.json",
+      "expected_sha256": "a16201dc9fab1d406efcc65b75c76dc5950f105a9aea30c84a73aa91e6e33eef",
+      "final_sha256": "04ceccf0c34eb377d7242a563e89f8bb2af96db5f05e1236555979db94507199",
+      "exit_status": null,
+      "restored_modes": null,
+      "effects": {
+        "note.txt": "d619277e67912dfccfe1910eb510d915f3c8a1ede049aa8e1515d9e23103e734"
+      },
+      "sessions": [
+        {
+          "id": "<SESSION_ID>",
+          "records": 77,
+          "kinds": {
+            "session_created": 1,
+            "set": 13,
+            "input_accepted": 2,
+            "turn_started": 2,
+            "item": 54,
+            "input_delivered": 2,
+            "turn_committed": 2,
+            "closed": 1
+          }
+        }
+      ],
+      "repeat": {
+        "attempts": 2,
+        "screens_identical": true,
+        "stdout_bytes_identical": false,
+        "frame_counts": [
+          9,
+          9
         ]
       }
     }

@@ -46,8 +46,9 @@ frozen FX tape shows `false`; the live tmux restored modes match FX.
 `cell_width` (Unicode width; CJK and emoji take two cells, `𝒇` one).
 
 `src/tui/screen.xsh` — the pure screen state. Transcript entries are semantic
-(`Prompt`, `Reply`, `ToolStart`, `ToolEnd`, `Summary(seconds, inputs, outputs)`,
-`Notice`, `Failure`, and the session-history rows `SystemLine(label, text)` for
+(`Prompt`, `Reply`, `ToolGroup(List[ToolCall])`, `ToolStart`, `ToolEnd`,
+`Summary(seconds, inputs, outputs, recap)`, `Notice`, `Failure`, and the
+session-history rows `SystemLine(label, text)` for
 `» label: text`, `InfoLine(text)` for a dim line at column 0, `CancelLine(text)`
 for `▪ Cancelled · <text>`, `FailedLine(text)` for `✗ <text>`, `SuccessLine(text)`
 for `✓ <text>` and `ToolLine(text)` for `● <text>`) and rendered at paint time,
@@ -303,6 +304,15 @@ colours come from the active theme's palette: `hint`, a fixed `fg=75` link slot,
   command · 0s (↑8 ↓20)` (additions/removals from write/edit arguments; failed commands still
   count as ran). The `Ran N command · ` lead of a command-only recap is normalized by the
   compare's duration rule.
+- Restored history uses the same projection (`story.history_entries`, `story.history_calls`,
+  `story.stored_status`; T13): a stored turn's assistant `tool_calls` pair with the following
+  `tool` messages by `tool_call_id`, consecutive calls with no reply between them form one
+  group, and the call status is read from the stored result text — an `error` object, a shell
+  exit code other than 0 or a signal, or a file tool result outside its success form (`<path>`
+  for reads, `wrote `/`edited ` for writes and edits) — because the journal keeps only the
+  result text. `ask_user_question` calls and calls without a stored result are left out. A
+  restored turn's reply renders through the Markdown renderer and its summary carries the
+  recap of its calls, as FX's `computeTurnRecap` does over replayed tool entries.
 
 ## Provider error and retry rows
 
@@ -379,6 +389,12 @@ Streaming/tools lane (13 cases, 24 checkpoints; merged with the title lane):
 | T02-cancel-escape (3) | PASS |
 | T04-resize-mid-turn (4) | PASS |
 
+Restored-history lane (1 case, 1 checkpoint):
+
+| Case (checkpoints) | Result before | Result after |
+| --- | --- | --- |
+| T13-restored-tool-history (1) | MISSING (restored turns rendered `ToolStart`/`ToolEnd` rows) | PASS (restored tool groups, failed calls, Markdown reply, recap and statusline; effects, sessions and terminal match) |
+
 Because the title request starts at prompt submission alongside the turn (see
 "Session titles" below), its two input tokens join the statusline while the
 turn still streams: T02's `esc-armed` and T04's `resized-140x36` show
@@ -419,6 +435,23 @@ checkpoints PASS**, accepted manifest unchanged with 0 applicable entries;
 | G18-settings-message-background (5) | PASS |
 | G19-settings-sound-level (5) | PASS |
 | G20-settings-rex-session-names (3) | PASS |
+Nav/settings lane (6 cases, 36 checkpoints, macOS manifest now 56 cases /
+158 checkpoints, sha256 `07087bc9…`; targeted
+`compare.ts --check --accepted dev/parity/accepted.json --wait-ms 30000` over
+these six plus G01, G05, G11, T05, T06 and T10: **12 cases PASS, 51
+checkpoints PASS**, accepted manifest unchanged with 0 applicable entries;
+`capture.ts --check` replays all 56 cases / 158 checkpoints with 0 failed):
+
+| Case (checkpoints) | Result |
+| --- | --- |
+| T14-transcript-pageup-pagedown (8) | PASS |
+| T15-full-transcript (8) | PASS |
+| G17-settings-prompt-history-off (7) | PASS |
+| G18-settings-message-background (5) | PASS |
+| G19-settings-sound-level (5) | PASS |
+| G20-settings-rex-session-names (3) | PASS |
+
+Restored-history lane (`T13-restored-tool-history`, 2 checkpoints): T13 compares **PASS** (checkpoint and final screen, effects, session and terminal); each lane's regression subsets stay PASS and F07 keeps its recorded three `/status` value lines as the only DIFF. After merging the lanes the macOS manifest is 58 cases / 167 checkpoints (sha256 `24bf3bf5…`).
 
 The `in5`/`in3` difference was FX's session title-generation request: for a new
 session FX asks the model once for a title (`session_title_generation.zig`; the
@@ -648,11 +681,12 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   workspace (XFX `sessions/v2` or an FX v1 fixture).
 - **Restored screens** (`store.turns_of`, `restored_entries`): a resumed screen
   has no welcome header; it starts with `» session resumed: <title>` and one
-  block per turn: `┃ prompt` (bold), reply, blank, summary `  0s (↑estimated
-  ↓outputs)`, and `▪ Cancelled · What can fx do differently?` or `✗ Failed` for
-  an interrupted turn. The summary's `↑` is FX's prompt token estimate and `↓`
-  the turn's provider output tokens; a restored session's context size is
-  unknown (`?/256k`) until its next turn.
+  block per turn: `┃ prompt` (bold), Markdown replies and tool groups rendered
+  through the same story projection as live turns (see "Tool rows"), blank,
+  summary `<recap>0s (↑estimated ↓outputs)`, and `▪ Cancelled · What can fx do
+  differently?` or `✗ Failed` for an interrupted turn. The summary's `↑` is
+  FX's prompt token estimate and `↓` the turn's provider output tokens; a
+  restored session's context size is unknown (`?/256k`) until its next turn.
 - **FX v1 fixtures** (`src/tui/fixtures.xsh`): `<home>/sessions/<id>/` with
   `session.json` (schema 4), `events.jsonl` (schema 3), `permissions.json` and
   `recovery.json`. The `/resume` picker and `-c` read them; resuming shows the
@@ -665,15 +699,7 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
 
 ## What remains
 
-- **Restored history and the tool projection**: restored turns render their
-  transcript entries through the older `ToolStart`/`ToolEnd` rows rather than
-  the live story projection, and FX's full-screen file-change approval review,
-  freeform typing in the question `Other` option and multi-question question
-  batches are not implemented. The Ctrl+O pager covers the inline transcript's
-  prompt, reply, turn and notice rows (T15), but not FX's full-only startup
-  notices (session assembly, skills, the FX_RECORD recording notice), full tool
-  output and diff expansion, or model-call rows for restored turns (see
-  "Transcript paging and the full transcript pager").
+- **Restored history leftovers**: restored turns now render through the FX tool-group projection (`T13`); an interrupted restored turn's unanswered tool call has no `● Tool completion was not reported: <name>` row (calls without a stored result are left out), and stored question resolutions are not replayed. FX's full-screen file-change approval review, freeform typing in the question `Other` option and multi-question question batches are not implemented. The Ctrl+O pager covers the inline transcript's prompt, reply, turn and notice rows (T15), but not FX's full-only startup notices (session assembly, skills, the FX_RECORD recording notice), full tool output and diff expansion, or model-call rows for restored turns (see "Transcript paging and the full transcript pager").
 - **Statusline**: the `/statusline [context|session|workspace]` command itself
   is not implemented (the `/settings` rows change and save the same
   `status_line` keys); `/status` differs from FX's frozen F07 screen at the
@@ -911,6 +937,15 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   XFX chat gateway at `/v1/models`, and XFX's profile `model_metadata` declares
   every listed model so both programs see the same model rows. No wait or key
   overrides were added for the four new cases.
+- `cases.ts`/`capture.ts`/`compare.ts`: `preSession` accepts `turns` (a list of
+  `{prompt, replies, waitFor}`) so a case can seed a multi-turn session with
+  tool calls through each program's own session interface (T13); a seed passing
+  `--full-access` runs XFX's bare full-access default. `--wait-ms` also raises
+  the launch-readiness wait for the seeded session, as it does for a case run.
+- `expect.ts`: the turn-summary duration rule also zeroes the duration digits
+  of a recap-led restored summary (`  1 file changed +4 -1 · ran 1 command · 1s
+  (↑8 ↓20)` → `… · 0s (…)`, recap kept): FX's restored summary shows the
+  stored turn duration, which varies from run to run.
 
 ## Reproduce
 

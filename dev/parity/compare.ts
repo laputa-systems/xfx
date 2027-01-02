@@ -30,7 +30,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { cases, type CaseDef, type PreSessionOptions, type SetupContext } from "./cases";
+import { cases, preSessionTurns, preSessionWait, type CaseDef, type PreSessionOptions, type SetupContext } from "./cases";
 import { makeRun, type Run } from "./driver";
 import type { CellRun, Cells, CellsLine, Substitution } from "./expect";
 import { normalizeCells, replayCells } from "./expect";
@@ -186,7 +186,7 @@ function areaOf(id: string): Area {
   if (id.startsWith("T01")) return "steer";
   if (id.startsWith("T02") || id.startsWith("T03")) return "cancel";
   if (id.startsWith("T04") || id.startsWith("T10")) return "resize/reflow";
-  if (id.startsWith("T05") || id.startsWith("T06") || id.startsWith("T07") || id.startsWith("T08") || id.startsWith("T09") || id.startsWith("T12"))
+  if (id.startsWith("T05") || id.startsWith("T06") || id.startsWith("T07") || id.startsWith("T08") || id.startsWith("T09") || id.startsWith("T12") || id.startsWith("T13"))
     return "resume/compact/fork/new";
   if (id.startsWith("T11")) return "quit/terminal restore";
   if (id.startsWith("F0")) return "session fixtures";
@@ -710,22 +710,29 @@ function makePreSession(
   let count = 0;
   return async (opts: PreSessionOptions): Promise<void> => {
     const tapePath = join(run.root, `pre-${++count}.fxtape`);
+    // A seed that runs tools passes `--full-access` to FX; XFX's bare launch is
+    // its full-access default, otherwise the seed runs in auto like FX's default.
+    const full = (opts.args ?? []).includes("--full-access");
     const session = await XfxSession.start({
       run,
       runtime,
       cols: opts.cols ?? cols,
       rows: opts.rows ?? rows,
-      xfxArgs: ["--auto"],
-      mode: "auto",
+      xfxArgs: full ? [] : ["--auto"],
+      mode: full ? "full-access" : "auto",
       env: opts.env ?? {},
       tapePath,
       waitTimeoutMs: waitMs,
+      // Like runCase, `--wait-ms` raises the launch readiness wait for a loaded host.
+      readyTimeoutMs: Math.max(15_000, waitMs),
     });
     try {
-      session.gateway.queue(new Reply([{ text: opts.reply }]));
-      await session.submit(opts.prompt);
-      await session.waitForText(opts.reply, Math.max(waitMs, 8000));
-      await session.settle(300);
+      for (const turn of preSessionTurns(opts)) {
+        for (const parts of turn.replies) session.gateway.queue(new Reply(parts));
+        await session.submit(turn.prompt);
+        await session.waitForText(preSessionWait(turn), Math.max(waitMs, 8000));
+        await session.settle(300);
+      }
       await session.exit();
     } finally {
       session.close();

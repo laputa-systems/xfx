@@ -400,6 +400,126 @@ export pure project(calls: List[screen.ToolCall]) -> List[StoryRow] {
   rows
 }
 
+# One stored message field's text, "" when absent or not a string.
+pure message_text(fields: Map[Any], key: Str) -> Str {
+  if let Ok(found) = (fields.get(key) ?? null).require(Str) { return found }
+  ""
+}
+
+## The status of one stored tool call. The session journal keeps the tool's result text
+## without a status field, so ok/error comes from that result: an `error` object, a shell
+## exit code or signal other than 0, or a file tool result that is not its success form.
+export pure stored_status(name: Str, text: Str) -> Str {
+  if let Ok(value) = json.decode(text) {
+    if let Ok(fields) = value.require(Map[Any]) {
+      if "error" in fields { return "error" }
+      if name == "shell" {
+        let code = if let Ok(found) = (fields.get("exit_code") ?? null).require(Int) { found } else { null }
+        let signal = if let Ok(found) = (fields.get("signal") ?? null).require(Int) { found } else { null }
+        return "completed" when code == 0 and signal == null
+        return "error"
+      }
+      return "completed"
+    }
+  }
+  if name == "shell" { return "error" }
+  if name == "read_file" {
+    return "completed" when text.starts_with("<path>")
+    return "error"
+  }
+  if name == "write_file" {
+    return "completed" when text.starts_with("wrote ")
+    return "error"
+  }
+  if name == "edit_file" {
+    return "completed" when text.starts_with("edited ")
+    return "error"
+  }
+  "completed"
+}
+
+# The stored tool result texts of one turn's messages, keyed by call id.
+pure tool_results(messages: List[Any]) -> Map[Any] {
+  var results: Map[Any] = {}
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      if message_text(fields, "role") == "tool" {
+        let id = message_text(fields, "tool_call_id")
+        if !id.is_empty() { results[id] = message_text(fields, "content") }
+      }
+    }
+  }
+  results
+}
+
+# One stored assistant `tool_calls` item with its result paired by id, or null for
+# ask_user_question and for a call the turn never answered.
+pure stored_call(item: Any, results: Map[Any]) -> screen.ToolCall? {
+  if let Ok(call) = item.require(Map[Any]) {
+    let id = message_text(call, "id")
+    var name = ""
+    var arguments: Map[Any] = {}
+    if let Ok(function) = (call.get("function") ?? null).require(Map[Any]) {
+      name = message_text(function, "name")
+      if let Ok(decoded) = json.decode(message_text(function, "arguments")) {
+        if let Ok(found) = decoded.require(Map[Any]) { arguments = found }
+      }
+    }
+    if name == "ask_user_question" { return null }
+    if !(id in results) { return null }
+    let text = (results.get(id) ?? null).require(Str) ?? ""
+    return screen.ToolCall(id:, name:, arguments:, status: stored_status(name, text), text:)
+  }
+  null
+}
+
+## The tool calls of one stored turn's messages in message order, for its summary recap.
+export pure history_calls(messages: List[Any]) -> List[screen.ToolCall] {
+  let results = tool_results(messages)
+  var out: List[screen.ToolCall] = []
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      continue unless message_text(fields, "role") == "assistant"
+      if let Ok(items) = (fields.get("tool_calls") ?? null).require(List[Any]) {
+        for item in items {
+          if let call = stored_call(item, results) { out += [call] }
+        }
+      }
+    }
+  }
+  out
+}
+
+## The entries of one stored turn's messages: prompts, replies and tool groups, grouped
+## the way live turns group consecutive calls with no reply between them.
+export pure history_entries(messages: List[Any]) -> List[screen.Entry] {
+  let results = tool_results(messages)
+  var entries: List[screen.Entry] = []
+  var group: List[screen.ToolCall] = []
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      let role = message_text(fields, "role")
+      if role == "user" {
+        if !group.is_empty() { entries += [screen.ToolGroup(group)]; group = [] }
+        entries += [screen.Prompt(message_text(fields, "content"))]
+      } else if role == "assistant" {
+        let content = message_text(fields, "content")
+        if !content.is_empty() {
+          if !group.is_empty() { entries += [screen.ToolGroup(group)]; group = [] }
+          entries += [screen.Reply(content)]
+        }
+        if let Ok(items) = (fields.get("tool_calls") ?? null).require(List[Any]) {
+          for item in items {
+            if let call = stored_call(item, results) { group += [call] }
+          }
+        }
+      }
+    }
+  }
+  if !group.is_empty() { entries += [screen.ToolGroup(group)] }
+  entries
+}
+
 # The exit code and combined output of a shell result JSON, or a shell error.
 type ShellResult = {code: Int?, output: Str, error: Str}
 

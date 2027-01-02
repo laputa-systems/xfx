@@ -7,7 +7,7 @@ import { Buffer } from "node:buffer";
 import { chmodSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Run, Session } from "./driver";
-import { Reply, editFileCall, gate, readFileCall, shellCall, writeFileCall } from "./gateway";
+import { Reply, editFileCall, gate, readFileCall, shellCall, writeFileCall, type Part } from "./gateway";
 
 export type CaseContext = {
   s: Session;
@@ -16,15 +16,40 @@ export type CaseContext = {
   writeFile(rel: string, content: string): void;
 };
 
+/// One scripted turn of a seed session: a prompt and the parts of each model
+/// reply it gets, in order (the same parts case runs queue on `s.gateway`).
+export type PreSessionTurn = { prompt: string; replies: Part[][]; waitFor?: string };
+
 export type PreSessionOptions = {
-  prompt: string;
-  reply: string;
+  prompt?: string;
+  reply?: string;
+  /// A multi-turn seed; overrides prompt/reply when given.
+  turns?: PreSessionTurn[];
   args?: string[];
   env?: Record<string, string>;
   settings?: object;
   cols?: number;
   rows?: number;
 };
+
+/// The turns a pre-session seed runs, in order.
+export function preSessionTurns(opts: PreSessionOptions): PreSessionTurn[] {
+  if (opts.turns !== undefined) return opts.turns;
+  if (opts.prompt === undefined || opts.reply === undefined) throw new Error("preSession needs prompt and reply, or turns");
+  return [{ prompt: opts.prompt, replies: [[{ text: opts.reply }]] }];
+}
+
+/// The text a seed turn waits for before its next step: `waitFor`, else the
+/// last text of its last reply.
+export function preSessionWait(turn: PreSessionTurn): string {
+  if (turn.waitFor !== undefined) return turn.waitFor;
+  const last = turn.replies[turn.replies.length - 1] ?? [];
+  for (let index = last.length - 1; index >= 0; index -= 1) {
+    const part = last[index]!;
+    if ("text" in part) return part.text;
+  }
+  throw new Error(`preSession turn ${JSON.stringify(turn.prompt)} has no text reply to wait for`);
+}
 
 export type SetupContext = {
   run: Run;
@@ -1379,6 +1404,43 @@ export const cases: CaseDef[] = [
       await s.write("\x1b");
       await s.settle(350);
       await cp(s, "closed");
+    },
+  },
+  {
+    id: "T13-restored-tool-history",
+    row: "T",
+    title: "-c restores a session's tool groups, failed calls and markdown replies",
+    cols: 100,
+    rows: 40,
+    args: ["-c"],
+    async setup({ preSession }) {
+      await preSession({
+        args: ["--full-access"],
+        turns: [
+          {
+            prompt: "update note.txt and check it",
+            replies: [
+              [{ text: "I will edit note.txt and check it." }, writeFileCall("w1", "note.txt", "hello\nworld\n")],
+              [editFileCall("e1", "note.txt", "world", "fx world\nsecond line")],
+              [shellCall("sh1", "wc -l note.txt && cat note.txt")],
+              [{ text: "CODING_TURN_DONE" }],
+            ],
+          },
+          {
+            prompt: "inspect note.txt then run a failing command",
+            replies: [
+              [readFileCall("r1", "note.txt")],
+              [{ text: "Reading done." }, shellCall("fail1", "printf out-line; printf err-line >&2; exit 3"), readFileCall("read1", "missing.txt")],
+              [{ text: "SECOND **TURN** DONE" }],
+            ],
+            // The reply renders as markdown: the pane has the word without asterisks.
+            waitFor: "SECOND TURN DONE",
+          },
+        ],
+      });
+    },
+    async run({ s }) {
+      await cp(s, "restored");
     },
   },
 ];

@@ -7,9 +7,11 @@ is [xfx2-fx-inventory.md](xfx2-fx-inventory.md).
 ## What is frozen
 
 `tests/fx-parity/` is the macOS arm64 reference capture (FX 0.0.21 built at
-`aa4dc93ca90a`). `tests/fx-parity-linux-x86_64/` and
-`tests/fx-parity-linux-aarch64/` are the Linux captures of the same 46 cases,
-recorded with the Linux FX 0.0.21 binaries built from `aa1d57ed` (see
+`aa4dc93ca90a`); it holds 47 cases since `T13-restored-tool-history` was
+recorded on 2027-01-02. `tests/fx-parity-linux-x86_64/` and
+`tests/fx-parity-linux-aarch64/` are the Linux captures of the original 46
+cases (T13 is macOS-only until the Linux sets are re-recorded on the Linux
+hosts), recorded with the Linux FX 0.0.21 binaries built from `aa1d57ed` (see
 "Linux" below); each directory is a self-contained reference set with its own
 `manifest.json` (`schema` stays `xfx2.fx-parity/v1`, `host` records
 `platform`/`arch`/`tmux`, `fx.sha256` names that set's Linux binary),
@@ -136,9 +138,11 @@ faint?,italic?,underline?,inverse?,strikethrough?,link?}]}]`. `fg`/`bg` are
    `<SESSION_ID>`.
 3. **Elapsed durations** — digits of the duration token are zeroed
    (`0s`, `1s` → `0s`) in turn summary rows (`  0s (↑… ↓…)`,
-   `  Ran 1 command · 0s (…)`, `  1 file changed … · 0s (…)`), streaming
-   activity rows (`• Generating (0s) (…)`) and retry rows
-   (`retrying in Ns (try N)`); width is preserved.
+   `  Ran 1 command · 0s (…)`, and a recap-led restored summary
+   `  1 file changed +4 -1 · ran 1 command · 0s (↑8 ↓20)` where the recap
+   stays and only the duration digits change), streaming activity rows
+   (`• Generating (0s) (…)`) and retry rows (`retrying in Ns (try N)`); width
+   is preserved.
 4. **Session age** in `/resume` rows — `now`/`5m`/`2h`/`1d` → `now`.
 5. **Approval shell path** — the path inside `# runs in your shell (...)`
    (FX picks `/bin/zsh` when present, else `/bin/bash`) → `<SHELL>`.
@@ -260,7 +264,9 @@ does not depend on `/proc`.
 
 **Linux results.** On both hosts `capture.ts --check` passes twice (46 cases,
 105 checkpoints, 0 failed) and `compare.ts --self-test` detects both negative
-controls. Compared with the macOS capture field by field (checkpoints, final
+controls. Those sets predate `T13-restored-tool-history` (macOS only, 47 cases /
+106 checkpoints); the Linux sets need re-recording by the captain for the same
+47 cases. Compared with the macOS capture field by field (checkpoints, final
 screens, terminal state, effects, session record counts/kinds), both Linux
 sets are identical for 45 of 46 cases. Only `F07-status-panel`'s `status`
 checkpoint differs:
