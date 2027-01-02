@@ -426,6 +426,9 @@ proc drive_resumed_full_access(home: Path, runtime: Path, root: Path, modules: S
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
   let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, f"--resume {parent_id} --provider omlx --model local-model --effort low"), tty: pty.name)?
   var restored = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
+  # The restored transcript is larger than a live one, so its statusline can arrive in a
+  # later read than the readiness needle; wait for the usage totals it carries.
+  restored = read_until(pty.master, restored, "in24 · ↓8", 150)?
   assert has(restored, "in24 · ↓8")
   assert has(restored, "┃ do work")
   let _ = unix.write_fd(pty.master, bytes.from_text("resume work\r"))?
