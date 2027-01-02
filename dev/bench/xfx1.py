@@ -451,6 +451,23 @@ class Bench(object):
             "workloads": {},
             "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        self.xfx_key = self._xfx_tree_key()
+
+    def _xfx_tree_key(self):
+        """A short identity of the XFX program under test (its src tree digest when packaged)."""
+        root = os.path.dirname(os.path.realpath(self.bins["xfx"]))
+        src = os.path.join(root, "src")
+        digest = hashlib.sha256()
+        if os.path.isdir(src):
+            for dirpath, dirnames, filenames in os.walk(src):
+                dirnames.sort()
+                for filename in sorted(filenames):
+                    path = os.path.join(dirpath, filename)
+                    digest.update(os.path.relpath(path, src).encode())
+                    digest.update(sha256_file(path).encode())
+        else:
+            digest.update(sha256_file(self.bins["xfx"]).encode())
+        return digest.hexdigest()[:12]
 
     def close(self):
         self.fixture.close()
@@ -624,7 +641,10 @@ class Bench(object):
                               extra_check=lambda r: r.get("note_after") == "hello fx world\n" and r.get("shell_after") == "shell-ok")
 
     def _ensure_seed(self, subject, name, sid_file, seeder):
-        marker = os.path.join(self.scratch, "fixtures", subject, name + ".json")
+        # XFX's prepared cache is keyed to the program image, so each archive keeps its own
+        # warmed fixture template; FX has no such cache.
+        tag = subject if subject == "fx" else subject + "-" + self.xfx_key
+        marker = os.path.join(self.scratch, "fixtures", tag, name + ".json")
         if os.path.exists(marker) and not self.args.reseed:
             with open(marker) as handle:
                 return json.load(handle)
@@ -635,11 +655,13 @@ class Bench(object):
         return info
 
     def _seed_session(self, subject, name, turns=None, large_reply=None, no_compaction=False):
+        tag = subject if subject == "fx" else subject + "-" + self.xfx_key
+
         def seeder():
-            base = os.path.join(self.scratch, "fixtures", subject, name, "home")
+            base = os.path.join(self.scratch, "fixtures", tag, name, "home")
             if os.path.exists(base):
                 shutil.rmtree(base)
-            home, fxhome, tmp, cwd = make_home(self.scratch, "fixtures/%s/%s/home" % (subject, name), subject, self.fixture.port, no_compaction=no_compaction)
+            home, fxhome, tmp, cwd = make_home(self.scratch, "fixtures/%s/%s/home" % (tag, name), subject, self.fixture.port, no_compaction=no_compaction)
             sid = None
             n = turns if turns is not None else 1
             for i in range(n):

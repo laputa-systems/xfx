@@ -219,6 +219,32 @@ Before/after paired CPU ratios (the load-independent comparison):
 
 Wall pair ratios second session: a second full before/after session (H1-warm, H3-50, H3-200, H4 on one scratch) is recorded in "Second measurement session" below.
 
+### Final quiet-host session (after the hold windows: host load 13-21)
+
+The first before/after session ran at load 39-43. The final session ran both archives on one scratch (`session-final2-before.json`, `session-final2-after.json`) after the host holds, at load 13-21 (1-minute 13.5-21, 15-minute 14-20). Warm fixtures were reseeded per archive (XFX's prepared cache is keyed to the program image); both sides hit the trusted prepared proof. FX's own numbers moved with the shared host (H2 FX CPU 99.5 ms at load 40 vs 79.9-90.0 ms here; H1-warm FX wall 19-23 ms vs 10-14 ms in the 04:44 pre-session), so paired ratios and CPU are the evidence.
+
+| Workload | FX median wall | XFX median wall | wall ratio | FX CPU | XFX CPU | CPU ratio | FX peak RSS | XFX peak RSS | RSS ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| H1-cold (before) | 19.2 | 506.9 | 26.92x | 11.1 | 483.6 | 43.77x | 8304 | 156752 | 18.88x |
+| H1-cold (after) | 20.2 | 510.9 | 25.32x | 12.3 | 491.3 | 40.10x | 8288 | 160240 | 19.37x |
+| H1-warm (before) | 23.2 | 77.4 | 2.50x | 10.1 | 45.6 | 4.48x | 8048 | 28192 | 3.49x |
+| H1-warm (after) | 19.1 | 61.7 | 3.33x | 10.0 | 45.3 | 4.44x | 8112 | 28496 | 3.53x |
+| H2 (before) | 116.6 | 87.1 | 0.75x | 79.9 | 56.9 | 0.71x | 10576 | 29024 | 2.75x |
+| H2 (after) | 134.5 | 108.8 | 0.81x | 90.0 | 62.8 | 0.73x | 10624 | 29488 | 2.78x |
+| H3-50 (before) | 29.7 | 105.5 | 3.48x | 20.0 | 77.1 | 3.86x | 10976 | 32304 | 2.94x |
+| H3-50 (after) | 30.2 | 79.1 | 2.69x | 19.7 | 49.0 | 2.47x | 10944 | 30960 | 2.83x |
+| H3-200 (before) | 39.2 | 235.3 | 6.42x | 24.8 | 206.4 | 8.32x | 14336 | 44256 | 3.10x |
+| H3-200 (after) | 34.3 | 105.1 | 2.98x | 23.3 | 72.7 | 3.15x | 14192 | 39808 | 2.78x |
+| H4 (before) | 35.0 | 81.0 | 2.37x | 23.0 | 51.3 | 2.23x | 10720 | 32016 | 2.95x |
+| H4 (after) | 31.3 | 74.8 | 2.39x | 20.5 | 42.1 | 2.13x | 10592 | 30768 | 2.95x |
+| H5-cancel-headless (before) | 10.7 | 1.1 | 0.10x | 9.6 | 40.9 | 4.58x | 7904 | 28192 | 3.56x |
+| H5-cancel-headless (after) | 0.9 (one pair; 10.4 max) | 1.0 | 1.00x med, 0.1x without the outlier | 8.0 | 35.7 | 4.25x | 7904 | 28256 | 3.58x |
+| H5-paint-cold (before / after) | 15.4 / 14.2 | 681.7 / 644.2 | 44.29x / 45.70x | — | — | — | — | — | — |
+| H5-paint-warm (before / after) | 14.2 / 14.6 | 64.6 / 56.9 | 4.53x / 3.83x | — | — | — | — | — | — |
+| H5-cancel-tui (before / after) | 10.1 / 10.1 | 45.0 / 28.2 | 4.05x / 2.65x | — | — | — | — | — | — |
+
+Paired CPU ratios improved on every replay workload in this quieter session: H3-50 3.86x→2.47x (−36%), H3-200 8.32x→3.15x (−62%), H4 2.23x→2.13x, with H1-warm/H2/RSS unchanged. TUI cancellation 4.05x→2.65x at like load; paint unchanged (~45x cold, ~4x warm at load 13-21 where FX paints in 11-15 ms). All determinism checks passed (requests and usage identical in every fixture; H3-200/H4 with XFX compaction disabled).
+
 ### Linux x86_64 corroboration (threadripper)
 
 FX `~/repos/xfx/.work/tmp/linux-capture/fx/fx` 0.0.21 (18,335,480 B, SHA-256 `9c05b728d773edac25619c36288a828961543673660f2e43f8b38728e69ea302`), XFX linux-x64 archive at baseline (main `a66ebd4`, 10,462,364 B, `cd671385…`) and after (branch head, 10,463,956 B, built with `dev/artifact.xsh` and the pinned `b45f096f…` runtime), 32 CPUs, host load 8.7-15.7 on a shared Alpine host. Only headless workloads plus H6 ran; tmux TUI workloads were not measured on Linux.
@@ -257,7 +283,7 @@ Linux corroborates the macOS picture: XFX H3-50 CPU fell 70.5 → 31.5 ms (−55
 | `xfx` launcher | 50,576 | 50,576 |
 | `xsht-config.ini` | 28 | 28 |
 | **Full runtime + modules + XFX** | **24,908,673** | **24,919,169** |
-| **Incremental XFX (launcher + src + config)** | **953,523** | **964,047** |
+| **Incremental XFX (launcher + src)** | **953,523** | **964,019** |
 | Archive `.tar.xz` | 8,174,448 | 8,176,080 |
 | Archive SHA-256 | `00aa0589…` | `82e0ef26…` |
 
@@ -272,7 +298,7 @@ Incremental XFX is 0.0632x the 15,255,120 B FX binary; the full install is 1.633
 | First paint p95 ≤1.25x | warm 2.75x (p95 2.27x), cold 21.42x | warm 3.06x (p95 138.5/46.2 = 3.0x), cold 73.86x (p95 2662/32.6 = 81.7x) | **Miss** (host-load sensitive; CPU/RSS unattributed in this harness). Warm paint wall ~100 ms vs FX ~32 ms at load 39-43; the TUI prologue is only ~2.5 ms — the remainder is interpreter + TUI closure image |
 | Cancellation p95 ≤1.25x | headless pass 0.14x; TUI 2.75x (p95 2.30x) | headless pass 0.15x (median 1.3 ms; one 15 ms outlier), TUI 2.44x (p95 111.4/43.6 = 2.56x) | Headless **pass**; TUI **miss** (improved from 2.75x to 2.44x, noisy: pairs 8.19, 2.44, 2.17, 6.80, 1.83; FX wall also moved 14.4→42.4 ms between sessions). Remaining TUI latency is the 25 ms input poll of the main loop and the worker round trip, not the provider poll timeout alone |
 | Request/token equality | pass in timed fixtures; F4 caveat | pass in timed fixtures (0 differences) | **Pass** for the deterministic fixtures; F4 still open as a product-behaviour finding |
-| Footprint report | 953,523 B incremental (0.0625x); 24,908,673 B full (1.63x); 8,174,448 B archive | 964,047 B incremental (0.0632x); 24,919,169 B full (1.6335x); 8,176,080 B archive | **Reported** (XSH shown) |
+| Footprint report | 953,523 B incremental (0.0625x); 24,908,673 B full (1.63x); 8,174,448 B archive | 964,019 B incremental (0.0632x); 24,919,169 B full (1.6335x); 8,176,080 B archive | **Reported** (XSH shown) |
 | Stretch: source size <0.25x | 0.0147x | 0.0148x (21,625 lines) | **Met roughly** |
 | Stretch: clean dev verification <0.25x | not measured | `xsht check src tests dev` 17.23 s (139 files, exit 0); FX clean `zig build test` not measured | **Not decided** |
 
