@@ -121,6 +121,25 @@ XSH_PREPARED_CACHE=off XSH_MODULE_PATH="$PWD/.work/tmp/x3-modules-cache/buildlib
 
 `integrations/xd/tests/packaged.xsh` extracts the archive into a fresh `.work/tmp` scratch, writes a loopback `settings.json` and drives the packaged `xfx` with `env` cleared except `HOME`, `PATH`, `TMPDIR`, `FX_HOME` and `XFX_XD_STORE`. One `PACKAGED <scenario> ok` line per scenario: `smoke`, `worker_turn` (xd.lease held + xd.worker launched from the install's `bin/xsh`/`src/entry_subagent.xsh`, child completes), `second_child_refused` (a second child on the same worktree refused by the held lease), `status_release`, `release_late` (packaged adapter CLI `release` is a no-op), `cancel` (worker stopped by identity or exited gracefully, lease free), `cancel_resume` (epoch 2 + fresh worker completes), `takeover` (packaged adapter CLI takeover to a new holder at epoch 2, old worker stopped, stale epoch refused), `takeover_resume` (new parent resumes through packaged `xfx`, worker `w-2` under the new holder), `receipts` (packaged `xd/xd.xsh` `check`, `list --all`, `observe --jsonl`).
 
+## Bridge-free end-to-end witness (2027-01-02)
+
+On the packaged archive alone (darwin-arm64 at main `6d93c7b`, sha256
+`5b3d5467493fda9760f8a6487d718aa31841573f620377f8e3851814e19ab3de`), usr's
+bridge-free witness check (`tools/xfx-adoption-witness/test.sh`,
+`XFX_REAL_ARTIFACT=<archive>`, usr commit `4cd277a7`) passes 9/9 on this host:
+a fresh archive extract with no repository on the module path and
+`subagent-bridge: false`; parent A starts two scoped children (admitted as
+`xd.lease`/`xd.worker`); child 1 blocks on a question, child 2 is held; SIGKILL
+parent A leaves the detached workers running and the leases held; parent B
+recovers ownership (`owner_history` names A), answers child 1 and steers it to
+completion (note delivered, steered write in its worktree), cancels child 2
+(worker verdict cancelled/stopped, lease free); the records MCP adapter
+(`worker_list`/`worker_status`/`worker_receipts` with `XD_SRC=<extract>/xd`)
+matches `xfx observe --json` and the XD store; `xd.xsh check` integrity ok, no
+`.work/worker-bridge` or `subagent-bridge` present. The archive's own `xd/`
+answers receipts (no XD checkout needed). The witness log is recorded in the
+roadmap entry for 2027-01-02.
+
 ## Evidence and gaps
 
 - Adapter: `integrations/xd/src/xd_delegate.xsh` (module `xd_delegate`) — `store_of`, `admit`, `spawn_worker`, `spawn_child`, `release`, `takeover`, `cancel`, `cancel_child`, `status`, `drive` and the `WorkerView`/`Spawned`/`Snapshot`/`CancelReport` types.
