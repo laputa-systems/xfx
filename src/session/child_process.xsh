@@ -157,8 +157,8 @@ proc xd_entry(root: Path) -> Result[Path, Error> {
 # Resolve the adapter's modules from the install alone when the root is an extracted archive: the
 # archive bundles `src/`, `modules/` (XMCP) and `xd/` (pinned XD module), so an inherited checkout
 # module path must never shadow the packaged closure. A checkout keeps the inherited environment.
-proc adapter_is_packaged(root: Path) -> Bool {
-  (root / "xd/xd/delegate.xsh").exists() ?? { |_| false }
+proc adapter_is_packaged(root: Path) -> Result[Bool, Error> {
+  (root / "xd/xd/delegate.xsh").exists() ?? { |cause| return Err(error.failure(f"cannot inspect the xd module in {root} ({cause.message})")) }
 }
 
 ## Run one adapter command in a short owner process and return its JSON result line.
@@ -169,7 +169,7 @@ export proc xd_call(op: Str, words: List[Str]) -> Result[Str, Error> {
   let exe = applet.current_exe()?
   let xsh = exe.parent() / "xsh"
   let argv = [f"{xsh}", f"{entry}", "--", op, f"{store}", @words]
-  let plan = if adapter_is_packaged(root) {
+  let plan = if adapter_is_packaged(root)? {
     let module_path = f"{root}/src:{root}/modules:{root}/xd"
     process.command_argv(f"{xsh}", argv, stdin: p"/dev/null", env: {XSH_MODULE_PATH: module_path}, timeout: 120s)?
   } else {

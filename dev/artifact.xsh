@@ -84,6 +84,12 @@ type XdLock = {revision: Str, head: Str, files: Map[Str]}
 proc xd_lock_rows(tree: Path) -> Result[XdLock, Error> {
   let decoded = json.decode((tree / "conformance/x3/xd-modules.lock").read_text()?)?
   guard let doc = decoded.require(Map[Any]) else { fail "xd module lock must be a JSON object" }
+  for {key, value} in doc {
+    let _ = value
+    fail f"xd module lock has an unknown field: {key}" unless key in ["schema_version", "repository", "revision", "head", "files"]
+  }
+  guard let version = (doc.get("schema_version") ?? null).require(Int) else { fail "xd module lock has no schema_version" }
+  fail f"xd module lock schema_version {version} is not supported" unless version == 1
   guard let revision = (doc.get("revision") ?? null).require(Str) else { fail "xd module lock has no revision" }
   guard let head = (doc.get("head") ?? null).require(Str) else { fail "xd module lock has no head" }
   fail "xd module lock revision must be a 40-hex commit id" unless rx"^[0-9a-f]{40}$".matches(revision) and rx"^[0-9a-f]{40}$".matches(head)

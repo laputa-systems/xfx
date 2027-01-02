@@ -402,27 +402,68 @@ type InstallCheck = {
   xsht_config: string;
   xsht_config_ok: boolean;
   modules: { files: number; lock_files: number; matches_lock: boolean; mismatched: string[]; missing: string[]; unexpected: string[] };
-  xd: { files: number; lock_files: number; revision: string | null; head: string | null; matches_lock: boolean; mismatched: string[]; missing: string[]; unexpected: string[] };
+  xd: { files: number; lock_files: number; revision: string | null; head: string | null; error: string | null; matches_lock: boolean; mismatched: string[]; missing: string[]; unexpected: string[] };
   adapter: { files: number; matches_repo: boolean; mismatched: string[]; unexpected: string[] };
   src: { files: number; sha256: string; matches_repo: boolean; repo_sha256: string; repo_files: number };
 };
 
-type XdLock = { revision: string | null; head: string | null; files: Record<string, string> };
+type XdLock = { revision: string | null; head: string | null; error: string | null; files: Record<string, string> };
 
+const HEX40 = /^[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/// Decode the frozen xd module lock; any read, parse or validation failure is kept in `error`
+/// and leaves `files` empty so the install check fails closed.
 function parseXdLock(path: string): XdLock {
-  const info: XdLock = { revision: null, head: null, files: {} };
-  if (!existsSync(path)) return info;
+  const info: XdLock = { revision: null, head: null, error: null, files: {} };
+  if (!existsSync(path)) {
+    info.error = `missing ${path}`;
+    return info;
+  }
+  let doc: unknown;
   try {
-    const doc = JSON.parse(readFileSync(path, "utf8")) as { revision?: unknown; head?: unknown; files?: unknown };
-    info.revision = typeof doc.revision === "string" ? doc.revision : null;
-    info.head = typeof doc.head === "string" ? doc.head : null;
-    if (doc.files !== null && typeof doc.files === "object" && !Array.isArray(doc.files)) {
-      for (const [name, value] of Object.entries(doc.files as Record<string, unknown>)) {
-        if (typeof value === "string") info.files[name] = value;
-      }
+    doc = JSON.parse(readFileSync(path, "utf8"));
+  } catch (cause) {
+    info.error = `unreadable ${path}: ${String(cause)}`;
+    return info;
+  }
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
+    info.error = `${path} is not a JSON object`;
+    return info;
+  }
+  const fields = doc as Record<string, unknown>;
+  for (const key of Object.keys(fields)) {
+    if (!["schema_version", "repository", "revision", "head", "files"].includes(key)) {
+      info.error = `${path} has unknown field ${key}`;
+      return info;
     }
-  } catch {
-    // An unreadable lock leaves the expected set empty so the install check fails closed.
+  }
+  if (fields.schema_version !== 1) {
+    info.error = `${path} schema_version ${JSON.stringify(fields.schema_version)} is not supported`;
+    return info;
+  }
+  if (typeof fields.revision !== "string" || !HEX40.test(fields.revision) || typeof fields.head !== "string" || !HEX40.test(fields.head)) {
+    info.error = `${path} revision/head must be 40-hex commit ids`;
+    return info;
+  }
+  info.revision = fields.revision;
+  info.head = fields.head;
+  const rawFiles = fields.files;
+  if (rawFiles === null || typeof rawFiles !== "object" || Array.isArray(rawFiles) || Object.keys(rawFiles).length === 0) {
+    info.error = `${path} has no files map`;
+    info.revision = null;
+    info.head = null;
+    return info;
+  }
+  for (const [name, value] of Object.entries(rawFiles as Record<string, unknown>)) {
+    if (typeof value !== "string" || !HEX64.test(value)) {
+      info.error = `${path} digest for ${name} is not a sha256`;
+      info.revision = null;
+      info.head = null;
+      info.files = {};
+      return info;
+    }
+    info.files[name] = value;
   }
   return info;
 }
@@ -604,10 +645,10 @@ function main(): number {
       moduleMismatched.length === 0 &&
       moduleMissing.length === 0 &&
       moduleUnexpected.length === 0 &&
+      xdLock.error === null &&
       xdMismatched.length === 0 &&
       xdMissing.length === 0 &&
       xdUnexpected.length === 0 &&
-      Object.keys(xdLock.files).length > 0 &&
       adapterMismatched.length === 0 &&
       adapterUnexpected.length === 0 &&
       installedSrc.sha256 === repoSrc.sha256,
@@ -635,7 +676,8 @@ function main(): number {
       lock_files: Object.keys(xdLock.files).length,
       revision: xdLock.revision,
       head: xdLock.head,
-      matches_lock: xdMismatched.length === 0 && xdMissing.length === 0 && xdUnexpected.length === 0 && Object.keys(xdLock.files).length > 0,
+      error: xdLock.error,
+      matches_lock: xdLock.error === null && xdMismatched.length === 0 && xdMissing.length === 0 && xdUnexpected.length === 0,
       mismatched: xdMismatched,
       missing: xdMissing,
       unexpected: xdUnexpected,
