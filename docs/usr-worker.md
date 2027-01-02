@@ -141,7 +141,8 @@ coordinate after XFX's headless worker contract is independently reviewed.
 ## Distribution artifact
 
 XFX ships as a relocatable, per-target archive built from a commit with the
-pinned XSH runtime and the pinned XMCP module closure:
+pinned XSH runtime, the pinned XMCP module closure, the pinned XD module and the
+XD delegation adapter:
 
 ```
 PATH="$HOME/.local/share/zig/current/bin:$PATH" \
@@ -156,11 +157,18 @@ Targets are `darwin-arm64`, `linux-arm64` and `linux-x64` (the runtime lock's
 `aarch64-apple-darwin`, `aarch64-unknown-linux-musl` and
 `x86_64-unknown-linux-musl` rows). The builder verifies the runtime digest and
 size against `bootstrap/buildlib-tasks.lock`, verifies every extracted XMCP
-module row against the lock, and refuses a pre-existing output. The archive
-contains `bin/xsh` (the pinned runtime), `src/`, `modules/` (the pinned XMCP
-closure), `xsht-config.ini` (`module_path = src` then `modules`) and an `xfx`
-launcher (compiled by `dev/launcher.c`) that `execv`s `bin/xsh` with the right
-entry; `zig` must be on `PATH` (here `~/.local/share/zig/current/bin`).
+module row against the lock, verifies every frozen file under
+`conformance/x3/xd-modules/` against `conformance/x3/xd-modules.lock` (xd
+`6dea36325e2a48eeb7b61d3da17a78c27a9d8a07`, head `9079d89`; per-file sha256, no
+extra or missing file), and refuses a pre-existing output. The archive contains
+`bin/xsh` (the pinned runtime), `src/`, `modules/` (the pinned XMCP closure),
+`xd/` (the pinned XD module: `xd/xd/{delegate,gate,model,observe,runtime,state}.xsh`
+and the `xd/xd.xsh` receipt CLI, module path root `xd`), `integrations/xd/src/`
+(`xd_delegate.xsh`, `xd_delegate_cmd.xsh`), `xsht-config.ini` (`module_path = src`,
+`modules`, `xd`) and an `xfx` launcher (compiled by `dev/launcher.c`) that
+`execv`s `bin/xsh` with the right entry; `zig` must be on `PATH` (here
+`~/.local/share/zig/current/bin`). `docs/xd-delegation.md` describes the
+packaged adapter resolution and the refresh procedure for the pinned XD module.
 `archive.create` writes a
 tar with sorted entries and no timestamps or owners, but the xz stream's block
 layout can differ between builds of the same tree and runtime (observed sizes
@@ -170,8 +178,11 @@ Verification on a built archive: extract it to any directory and run
 `env -i HOME=<dir> TMPDIR=<dir> PATH=/usr/bin:/bin <dir>/xfx --version` (prints
 `0.0.21`) and `<dir>/xfx -h`. Both pass on the darwin-arm64 artifact despite
 no `XSH_MODULE_PATH` in the environment, proving relocation and the complete
-module closure. The archives of `main` at this revision, built by `dev/artifact.xsh` from the
-pinned runtimes and XMCP closure:
+module closure. With `XFX_XD_STORE=<store>` set, `integrations/xd/tests/packaged.xsh --
+<archive>` drives scoped children through the extracted install's own adapter,
+`xd/` module and `bin/xsh` (no repository on the module path). The archives of
+`main` at this revision, built by `dev/artifact.xsh` from the pinned runtimes,
+XMCP closure and XD module:
 
 | Target | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -325,3 +336,13 @@ Built with `dev/artifact.xsh` from main `3f5ef74` with the XSH runtime `release-
 | linux-x64 | 10,391,968 | `b290de091a114a154fb8c6d9c43041fc65eefdf94ed6e80aec29d8c9296ea569` |
 
 Built with `dev/artifact.xsh` from main `be6d598` (src tree `71b19ef`; `be6d598` changes only a test) with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba` and the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a`; the files in `out/` are this set (a rebuild at `be6d598` reproduced these digests byte-for-byte). Verified: `xz -t` and extraction ok, 76 files each, bundled `modules/mcp/client.xsh` `8fecb5d9…` and `modules/mcp/legacy.xsh` `07dbf7e4…` match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke `xfx --version` → `0.0.21`, `xfx tui --help` lists `tui commands:`. Archives contain `bin/`, `modules/`, `src/`, `xfx` and `xsht-config.ini` (no tests, no revision manifest).
+
+## Artifacts at branch `feat/xd-packaging` (XD module and adapter in the archive; supersedes `be6d598`)
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| darwin-arm64 | 8,217,648 | `23260dd9beb9342eaf54c69c398cfcc3cba7ebb3f39c256e7fce53a0afac86a2` |
+| linux-arm64 | 8,939,316 | `e16e7caf90d73d152db971a2601e5f27497ef2b585a35493b865f458787540ec` |
+| linux-x64 | 10,505,844 | `aae7e54517e4a5ed001b9a1036c2d873d26d895c0c7965232c139c40bf9caac0` |
+
+Built with `dev/artifact.xsh` from branch `feat/xd-packaging` (on main `2f84c7f`) with the XSH runtime `release-12ec751eb459b63b7dc98f3336f4f07507a530ba`, the XMCP modules archive `96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a` and the pinned XD module (`conformance/x3/xd-modules/`, xd `6dea36325e2a48eeb7b61d3da17a78c27a9d8a07`, head `9079d89`). Each archive has 110 files (supersedes the 98-file `be6d598` set): `bin/xsh`, `src/` (84 files), `modules/` (14 XMCP files), `xd/` (`xd/xd.xsh` and `xd/xd/{delegate,gate,model,observe,runtime,state}.xsh`), `integrations/xd/src/{xd_delegate.xsh,xd_delegate_cmd.xsh}`, `xsht-config.ini` (`module_path = src`, `modules`, `xd`) and `xfx`. Verified: extraction ok; 7/7 `xd/` files match `conformance/x3/xd-modules.lock`, the adapter matches `integrations/xd/src/`, 14/14 XMCP files match `bootstrap/buildlib-tasks.lock`; relocated darwin smoke under `env -i HOME=<dir> TMPDIR=<dir> PATH=/usr/bin:/bin`: `xfx --version` prints `0.0.21`; `integrations/xd/tests/packaged.xsh` drives 10/10 `PACKAGED ... ok` scenarios from a fresh extract with `XFX_XD_STORE` set and no `XSH_MODULE_PATH` (worker argv resolves inside the install). `dev/parity/qualify.sh` on the darwin archive: see `docs/xfx2-packaged-qualification.md`. As before, xz layout can differ between rebuilds of the same tree, so pin these exact digests and files; release tag publication stays owner-gated.

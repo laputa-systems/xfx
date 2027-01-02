@@ -402,8 +402,30 @@ type InstallCheck = {
   xsht_config: string;
   xsht_config_ok: boolean;
   modules: { files: number; lock_files: number; matches_lock: boolean; mismatched: string[]; missing: string[]; unexpected: string[] };
+  xd: { files: number; lock_files: number; revision: string | null; head: string | null; matches_lock: boolean; mismatched: string[]; missing: string[]; unexpected: string[] };
+  adapter: { files: number; matches_repo: boolean; mismatched: string[]; unexpected: string[] };
   src: { files: number; sha256: string; matches_repo: boolean; repo_sha256: string; repo_files: number };
 };
+
+type XdLock = { revision: string | null; head: string | null; files: Record<string, string> };
+
+function parseXdLock(path: string): XdLock {
+  const info: XdLock = { revision: null, head: null, files: {} };
+  if (!existsSync(path)) return info;
+  try {
+    const doc = JSON.parse(readFileSync(path, "utf8")) as { revision?: unknown; head?: unknown; files?: unknown };
+    info.revision = typeof doc.revision === "string" ? doc.revision : null;
+    info.head = typeof doc.head === "string" ? doc.head : null;
+    if (doc.files !== null && typeof doc.files === "object" && !Array.isArray(doc.files)) {
+      for (const [name, value] of Object.entries(doc.files as Record<string, unknown>)) {
+        if (typeof value === "string") info.files[name] = value;
+      }
+    }
+  } catch {
+    // An unreadable lock leaves the expected set empty so the install check fails closed.
+  }
+  return info;
+}
 
 function main(): number {
   const argv = process.argv.slice(2);
@@ -544,19 +566,34 @@ function main(): number {
   // 2. Install layout, digests and lock verification.
   const lock = parseLock(join(REPO_ROOT, "bootstrap", "buildlib-tasks.lock"));
   const top = readdirSync(installDir).sort();
-  const expectedTop = ["bin", "modules", "src", "xfx", "xsht-config.ini"];
+  const expectedTop = ["bin", "integrations", "modules", "src", "xd", "xfx", "xsht-config.ini"];
   const modulesRoot = join(installDir, "modules");
   const installHashes = walkFiles(installDir);
   const installedModules = existsSync(modulesRoot) ? walkFiles(modulesRoot) : [];
   const moduleMismatched = installedModules.filter((rel) => lock.modules[rel] !== undefined && lock.modules[rel] !== sha256File(join(modulesRoot, rel)));
   const moduleMissing = Object.keys(lock.modules).filter((rel) => !installedModules.includes(rel));
   const moduleUnexpected = installedModules.filter((rel) => lock.modules[rel] === undefined);
+  const xdLock = parseXdLock(join(REPO_ROOT, "conformance", "x3", "xd-modules.lock"));
+  const xdRoot = join(installDir, "xd");
+  const installedXd = existsSync(xdRoot) ? walkFiles(xdRoot) : [];
+  const xdMismatched = installedXd.filter((rel) => xdLock.files[rel] !== undefined && xdLock.files[rel] !== sha256File(join(xdRoot, rel)));
+  const xdMissing = Object.keys(xdLock.files).filter((rel) => !installedXd.includes(rel));
+  const xdUnexpected = installedXd.filter((rel) => xdLock.files[rel] === undefined);
+  const adapterRoot = join(installDir, "integrations", "xd", "src");
+  const adapterNames = ["xd_delegate.xsh", "xd_delegate_cmd.xsh"];
+  const installedAdapter = existsSync(adapterRoot) ? walkFiles(adapterRoot) : [];
+  const adapterMismatched = adapterNames.filter((name) => {
+    const installed = join(adapterRoot, name);
+    const repo = join(REPO_ROOT, "integrations", "xd", "src", name);
+    return !existsSync(installed) || !existsSync(repo) || sha256File(installed) !== sha256File(repo);
+  });
+  const adapterUnexpected = installedAdapter.filter((rel) => !adapterNames.includes(rel));
   const runtimeLockTarget = lockTarget(target);
   const runtimeLockSha = lock.runtime_by_target[runtimeLockTarget] ?? null;
   const xshStats = existsSync(join(installDir, "bin", "xsh")) ? readFileSync(join(installDir, "bin", "xsh")) : Buffer.alloc(0);
   const xfxStats = readFileSync(join(installDir, "xfx"));
   const xshtConfig = existsSync(join(installDir, "xsht-config.ini")) ? readFileSync(join(installDir, "xsht-config.ini"), "utf8") : "";
-  const xshtConfigOk = xshtConfig.includes("module_path = src") && xshtConfig.includes("modules");
+  const xshtConfigOk = xshtConfig.includes("module_path = src") && xshtConfig.split(/\s+/).includes("modules") && xshtConfig.split(/\s+/).includes("xd");
   const installedSrc = existsSync(join(installDir, "src")) ? treeDigest(join(installDir, "src")) : { files: 0, sha256: "" };
   const repoSrc = treeDigest(join(REPO_ROOT, "src"));
   const install: InstallCheck = {
@@ -567,6 +604,12 @@ function main(): number {
       moduleMismatched.length === 0 &&
       moduleMissing.length === 0 &&
       moduleUnexpected.length === 0 &&
+      xdMismatched.length === 0 &&
+      xdMissing.length === 0 &&
+      xdUnexpected.length === 0 &&
+      Object.keys(xdLock.files).length > 0 &&
+      adapterMismatched.length === 0 &&
+      adapterUnexpected.length === 0 &&
       installedSrc.sha256 === repoSrc.sha256,
     install_dir: installDir,
     extracted_with: extractMethod,
@@ -586,6 +629,22 @@ function main(): number {
       mismatched: moduleMismatched,
       missing: moduleMissing,
       unexpected: moduleUnexpected,
+    },
+    xd: {
+      files: installedXd.length,
+      lock_files: Object.keys(xdLock.files).length,
+      revision: xdLock.revision,
+      head: xdLock.head,
+      matches_lock: xdMismatched.length === 0 && xdMissing.length === 0 && xdUnexpected.length === 0 && Object.keys(xdLock.files).length > 0,
+      mismatched: xdMismatched,
+      missing: xdMissing,
+      unexpected: xdUnexpected,
+    },
+    adapter: {
+      files: installedAdapter.length,
+      matches_repo: adapterMismatched.length === 0 && adapterUnexpected.length === 0,
+      mismatched: adapterMismatched,
+      unexpected: adapterUnexpected,
     },
     src: {
       files: installedSrc.files,

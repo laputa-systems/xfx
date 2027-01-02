@@ -79,6 +79,59 @@ proc staged_modules(tree: Path, destination: Path) -> Result[List[Any], Error> {
   Ok([{path: "modules", files: seen, archive_sha256: digest}])
 }
 
+type XdLock = {revision: Str, head: Str, files: Map[Str]}
+
+proc xd_lock_rows(tree: Path) -> Result[XdLock, Error> {
+  let decoded = json.decode((tree / "conformance/x3/xd-modules.lock").read_text()?)?
+  guard let doc = decoded.require(Map[Any]) else { fail "xd module lock must be a JSON object" }
+  guard let revision = (doc.get("revision") ?? null).require(Str) else { fail "xd module lock has no revision" }
+  guard let head = (doc.get("head") ?? null).require(Str) else { fail "xd module lock has no head" }
+  fail "xd module lock revision must be a 40-hex commit id" unless rx"^[0-9a-f]{40}$".matches(revision) and rx"^[0-9a-f]{40}$".matches(head)
+  guard let raw = (doc.get("files") ?? null).require(Map[Any]) else { fail "xd module lock has no files map" }
+  var files: Map[Str] = {}
+  for {key, value} in raw {
+    guard let digest = value.require(Str) else { fail f"xd module lock digest for {key} must be a string" }
+    fail f"xd module lock digest for {key} is not a sha256" unless rx"^[0-9a-f]{64}$".matches(digest)
+    files[key] = digest
+  }
+  fail "xd module lock lists no files" if files.is_empty()
+  Ok(XdLock(revision:, head:, files:))
+}
+
+# Copy the frozen pinned xd module tree into the artifact root as `xd/` after checking every file
+# against its locked digest.
+proc staged_xd(tree: Path, destination: Path) -> Result[Int, Error> {
+  let lock = xd_lock_rows(tree)?
+  let copied = fs.copy_tree(tree / "conformance/x3/xd-modules", destination, parents: false, overwrite: false, follow_symlinks: false)?
+  fail "unexpected symlinks in pinned xd modules" unless copied.symlinks == 0
+  var seen = 0
+  for entry in fs.walk(destination, gitignore: false, hidden: true, stat: true)? {
+    let relative = f"{entry.path.relative_to(destination)}"
+    continue when relative == "." or entry.kind == "dir"
+    guard entry.kind == "file" else { fail f"unexpected {entry.kind} in pinned xd modules: {relative}" }
+    guard let expected = lock.files.get(relative) else { fail f"unexpected pinned xd module: {relative}" }
+    fail f"xd module digest mismatch: {relative}" unless hash.sha256(entry.path)?.hex() == expected
+    seen += 1
+  }
+  fail f"incomplete pinned xd modules: {seen} of {lock.files.len()}" unless seen == lock.files.len()
+  Ok(seen)
+}
+
+# Copy the XD delegation adapter beside `src/`, at the same path a checkout uses.
+proc staged_adapter(tree: Path, root: Path) -> Result[Int, Error> {
+  let destination = root / "integrations/xd/src"
+  destination.mkdir()
+  var seen = 0
+  for name in ["xd_delegate.xsh", "xd_delegate_cmd.xsh"] {
+    let source = tree / "integrations/xd/src" / name
+    let info = fs.stat(source, follow_symlinks: false)?
+    guard info.kind == "file" else { fail f"unexpected {info.kind} for integrations/xd/src/{name}" }
+    let _ = fs.copy_file(source, destination / name, overwrite: false, mode: 0o644)?
+    seen += 1
+  }
+  Ok(seen)
+}
+
 proc launcher_triple(target: Str) -> Result[Str, Error] {
   return Ok("aarch64-macos") when target == "darwin-arm64"
   return Ok("aarch64-linux-musl") when target == "linux-arm64"
@@ -114,7 +167,9 @@ proc staging(tree: Path, target: Str, runtime: Path) -> Result[Path, Error> {
   let copied = fs.copy_tree(tree / "src", root / "src", parents: false, overwrite: false, follow_symlinks: false)?
   fail "unexpected symlinks in src" unless copied.symlinks == 0
   let module_info = staged_modules(tree, root / "modules")?
-  (root / "xsht-config.ini").write("module_path = src\n  modules\n")
+  let _ = staged_xd(tree, root / "xd")?
+  let _ = staged_adapter(tree, root)?
+  (root / "xsht-config.ini").write("module_path = src\n  modules\n  xd\n")
   build_launcher(tree, root, target)
   Ok(root)
 }

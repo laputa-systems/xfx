@@ -52,12 +52,16 @@ What it does, in order:
 2. Extracts the archive into `<work>/install` with `tar -xf`, or with
    `python3`'s `lzma`/`tarfile` when the host has no `xz` binary (the ctrs
    Ubuntu container).
-3. Verifies the install: top level is exactly `bin/`, `modules/`, `src/`,
-   `xfx`, `xsht-config.ini`; `xfx` and `bin/xsh` exist and are hashed;
-   `bin/xsh` matches the `bootstrap/buildlib-tasks.lock` runtime row for the
-   host target; every `modules/` file matches its lock row and nothing is
-   missing or extra; `xsht-config.ini` names `src` and `modules`; the
-   installed `src/` tree digest equals the repo's `src/` tree digest.
+3. Verifies the install: top level is exactly `bin/`, `integrations/`,
+   `modules/`, `src/`, `xd/`, `xfx`, `xsht-config.ini`; `xfx` and `bin/xsh`
+   exist and are hashed; `bin/xsh` matches the
+   `bootstrap/buildlib-tasks.lock` runtime row for the host target; every
+   `modules/` file matches its lock row and nothing is missing or extra;
+   every `xd/` file matches its row in `conformance/x3/xd-modules.lock` and
+   nothing is missing or extra; `integrations/xd/src/` holds exactly
+   `xd_delegate.xsh` and `xd_delegate_cmd.xsh` matching the repository;
+   `xsht-config.ini` names `src`, `modules` and `xd`; the installed `src/`
+   tree digest equals the repo's `src/` tree digest.
 4. Fresh-install checks with `env -i HOME=<work>/home TMPDIR=<work>/tmp
    FX_HOME=<work>/fxhome PATH=/usr/bin:/bin` from `<work>/workspace`:
    `xfx --version`, `xfx --help`, `xfx tui --help`, `xfx status --json`
@@ -448,3 +452,18 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   (G10–G12, T12, T16, T14, T15, G17–G20) until they are re-recorded on Linux by the
   coordinator; a packaged qualification re-run against the new manifest is needed
   then, so the archives pinned to the earlier manifest are stale for qualification.
+
+- **Archive layout since the XD packaging lane (2027-01-02, branch
+  `feat/xd-packaging`).** Release archives built from that branch carry
+  `xd/` (the pinned XD module at xd `6dea363`, head `9079d89`:
+  `xd/xd.xsh` + `xd/xd/*.xsh`) and `integrations/xd/src/`
+  (`xd_delegate.xsh`, `xd_delegate_cmd.xsh`) beside the previous five top-level
+  entries, and `xsht-config.ini` adds the `xd` module root; the file count is
+  110 instead of 98. `qualify.ts` step 3 now requires that layout: `xd/` must
+  match `conformance/x3/xd-modules.lock`, the adapter must match the repository,
+  and `xsht-config.ini` must name `src`, `modules` and `xd`. The results table
+  above records the earlier five-entry archives at `84ba89d` (46-case macOS
+  manifest `40467968…`); a `qualify` run on a new-layout archive is recorded in
+  [roadmap.md](roadmap.md) (2027-01-02 packaged XD delegation entry). Archives
+  built before this change do not satisfy the new install check and must be
+  rebuilt; publication of a release tag stays owner-gated.

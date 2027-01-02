@@ -140,21 +140,41 @@ export proc xd_store() -> Result[Path, Error] {
   Ok(fp"{value}")
 }
 
-# Locate the adapter entry beside the source tree; the release archive does not ship integrations/xd.
-proc xd_entry() -> Result[Path, Error] {
+# The install root (a checkout or an extracted release archive) from this module's path.
+proc install_root() -> Result[Path, Error> {
   guard let module_file = module.path() else { fail "xd delegation entry cannot be located" }
-  let entry = module_file.parent().parent().parent() / "integrations/xd/src/xd_delegate_cmd.xsh"
+  Ok(module_file.parent().parent().parent())
+}
+
+# Locate the adapter entry beside the install root; both a checkout and an extracted archive ship it
+# at `integrations/xd/src/xd_delegate_cmd.xsh`.
+proc xd_entry(root: Path) -> Result[Path, Error> {
+  let entry = root / "integrations/xd/src/xd_delegate_cmd.xsh"
   fail "xd delegation is unavailable: integrations/xd/src/xd_delegate_cmd.xsh is not present in this build" unless entry.exists() ?? { |_| false }
   Ok(entry)
 }
 
+# Resolve the adapter's modules from the install alone when the root is an extracted archive: the
+# archive bundles `src/`, `modules/` (XMCP) and `xd/` (pinned XD module), so an inherited checkout
+# module path must never shadow the packaged closure. A checkout keeps the inherited environment.
+proc adapter_is_packaged(root: Path) -> Bool {
+  (root / "xd/xd/delegate.xsh").exists() ?? { |_| false }
+}
+
 ## Run one adapter command in a short owner process and return its JSON result line.
-export proc xd_call(op: Str, words: List[Str]) -> Result[Str, Error] {
+export proc xd_call(op: Str, words: List[Str]) -> Result[Str, Error> {
   let store = xd_store()?
-  let entry = xd_entry()?
+  let root = install_root()?
+  let entry = xd_entry(root)?
   let exe = applet.current_exe()?
   let xsh = exe.parent() / "xsh"
-  let plan = process.command_argv(f"{xsh}", [f"{xsh}", f"{entry}", "--", op, f"{store}", @words], stdin: p"/dev/null", timeout: 120s)
+  let argv = [f"{xsh}", f"{entry}", "--", op, f"{store}", @words]
+  let plan = if adapter_is_packaged(root) {
+    let module_path = f"{root}/src:{root}/modules:{root}/xd"
+    process.command_argv(f"{xsh}", argv, stdin: p"/dev/null", env: {XSH_MODULE_PATH: module_path}, timeout: 120s)?
+  } else {
+    process.command_argv(f"{xsh}", argv, stdin: p"/dev/null", timeout: 120s)?
+  }
   let captured = process.capture(plan, max_output: 1048576) ?? { |cause| return Err(error.failure(f"xd delegation {op} could not run ({cause.message})")) }
   let out = captured.stdout.decode_lossy().trim()
   let err = captured.stderr.decode_lossy().trim()

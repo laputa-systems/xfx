@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/laputa-systems/xd",
+  "revision": "6dea36325e2a48eeb7b61d3da17a78c27a9d8a07",
+  "head": "9079d89ab51d75f855fa2a080399a171e11802f1",
+  "files": {
+    "xd.xsh": "84d4668fb51703ee8e4f564a96d5cda3f7d0307435a9e9d7a8122ad3efe9a24e",
+    "xd/delegate.xsh": "59d79f62cb5c4b25cf90a36a781eea19da532c8cca6c199b84dd3553daa8134c",
+    "xd/gate.xsh": "ddffb28594cef4a634faa1f9a3c84480aa74d30c246f6e1476175303f746806a",
+    "xd/model.xsh": "083d18903d3977102f3ebe601865acafb3386826e3744cc149520343446893a7",
+    "xd/observe.xsh": "6d01900a17cd93bc6f33dfb0b41ab40703a59488100ecf2fa7cf8cf1e43764f8",
+    "xd/runtime.xsh": "70eafd319b2f984b61ae54a9809ad9a60d82656f3101d66e3c6f9eda43048559",
+    "xd/state.xsh": "15535bc007b2d25b93822f5b49c2430d0597f0425255e3c94e5a72881c05a00b"
+  }
+}
