@@ -1,6 +1,6 @@
 # XD-backed delegation for XFX children (opt-in)
 
-Pins: XFX `main` `cc075f1` (branch `feat/xfx2-xd-adapter`); xd `f73c146858c31ffede69d5f4320eeb4e3c2a52ad` (`xd/delegate.xsh`, kinds `xd.lease` v1 and `xd.worker` v1). Optional integration: no xd import in `src/`, `tests/`, `dev/`, `xsht-config.ini`, `Makefile` or `conformance/`, and the release archives built from `src/` + `modules/` do not ship `integrations/xd/`.
+Pins: XFX `main` `cc075f1` (branch `feat/xfx2-xd-adapter`); xd `6dea36325e2a48eeb7b61d3da17a78c27a9d8a07` (PR #33, head `9079d89`; first qualified at xd `f73c146858c31ffede69d5f4320eeb4e3c2a52ad`, contract shape unchanged — the adapter fixture passes 9/9 at `9079d89`) (`xd/delegate.xsh`, kinds `xd.lease` v1 and `xd.worker` v1). Optional integration: no xd import in `src/`, `tests/`, `dev/`, `xsht-config.ini`, `Makefile` or `conformance/`, and the release archives built from `src/` + `modules/` do not ship `integrations/xd/`.
 
 This is XFX's share of the `subagent-bridge` retirement (BR-02 durable worktree lease, BR-03 detached worker supervision and durable recovery, BR-04 lane admission in one transaction, and the XD half of BR-06 handoff; BR-01's XFX-native admission is described in [subagent](subagent.md)). XD owns the durable records; XFX owns the child state machine.
 
@@ -79,7 +79,7 @@ This is XFX's share of the `subagent-bridge` retirement (BR-02 durable worktree 
 
 ```sh
 cd <xfx checkout>
-XD=${XD:-$HOME/repos/laputa-systems/xd}   # xd checkout at f73c146
+XD=${XD:-$HOME/repos/laputa-systems/xd}   # xd checkout at 6dea363 (head 9079d89)
 MOD="$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a"
 XSH_PREPARED_CACHE=off XSH_MODULE_PATH="$MOD:$PWD/src:$PWD/integrations/xd/src:$XD" \
   TMPDIR="$PWD/.work/tmp" .work/tmp/xsh/target/debug/xsh integrations/xd/tests/delegate.xsh
