@@ -70,6 +70,11 @@ type Snapshot = {raw: Str, committed: Str, seq: Int, turn: Int, commits: Int, ph
 ## The identity and home of one durable session log.
 export type Store = {home: Path, id: Str, workspace: Str, provider: Str, model: Str}
 
+## One opened session: the store identity and its parsed journal state. Operations on a
+## cursor rewrite the journal and advance the state they carry instead of replaying the
+## segments for every step of a turn; the caller holds the session writer lock.
+export type Cursor = {store: Store, state: Snapshot}
+
 ## Committed conversation history with accumulated prompt/output token totals and journal size.
 export type Committed = {history: List[Any], inputs: Int, outputs: Int, bytes: Int}
 
@@ -200,129 +205,133 @@ proc read_sealed(root: FsRoot, id: Str) -> Result[List[Str], Error] {
   Ok(texts)
 }
 
+# Whether a record settles the committed prefix of the active segment.
+pure settles(kind: Str) -> Bool {
+  kind == "turn_committed" or kind == "turn_compacted"
+}
+
+# Fold one decoded non-header record into a snapshot; the caller owns raw, committed and
+# total_bytes (replay tracks them per chunk, live writes set them from what they wrote).
+proc apply_record(previous: Snapshot, record: Map[Any], seq: Int) -> Result[Snapshot, Error] {
+  let stamp = as_int(record.get("ts") ?? null) ?? -1
+  fail "invalid session timestamp" when stamp < 0
+  let kind = as_text(record.get("kind") ?? null) ?? ""
+  let entry = match kind {
+    "turn_pending" => Submission
+    "effect_pending" => Action
+    "turn_interrupted" => Interrupted
+    "turn_compacted" => Compaction
+    "turn_committed" => Commit
+    else => { fail "unknown session record" }
+  }
+  var state = previous
+  state.seq = seq
+  state.updated = stamp
+  if entry is Compaction {
+    state.phase = transition(state.phase, entry)?
+    let summary = if let found = as_text(record.get("summary") ?? null) { found } else { fail "missing compaction summary" }
+    fail "empty compaction summary" when summary.trim().is_empty()
+    let summarized = as_int(record.get("summarized") ?? null) ?? -1
+    fail "invalid compaction count" unless summarized >= 1 and summarized <= state.history.len()
+    if let through = as_int(record.get("through_seq") ?? null) {
+      fail "invalid compaction sequence" unless through >= 1 and through <= seq - 1
+    }
+    state.history = [@[summary_message(summary)], @state.history[summarized..state.history.len()]]
+    let rows = as_list(record.get("usage") ?? null) ?? []
+    state.usage = [@state.usage, @rows]
+    return Ok(state)
+  }
+  let expected_turn = state.turn + 1
+  let record_turn = as_int(record.get("turn") ?? null) ?? 0
+  fail "mismatched session turn" unless record_turn == expected_turn
+  let messages = if let found = as_list(record.get("messages") ?? null) { found } else { fail "missing session messages" }
+  state.phase = transition(state.phase, entry)?
+  if entry is Submission or entry is Action {
+    state.pending_messages = messages
+  }
+  if state.phase == Ready {
+    state.turn = state.turn + 1
+    if entry is Commit {
+      state.commits = state.commits + 1
+      let rows = as_list(record.get("usage") ?? null) ?? []
+      var outputs = 0
+      for row in rows {
+        if let Ok(fields) = row.require(Map[Any]) {
+          outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
+        }
+      }
+      let base = if state.history.len() < messages.len() { state.history.len() } else { messages.len() }
+      state.turns = [@state.turns, {messages: messages[base..messages.len()], outputs: outputs, status: "completed"}]
+      state.history = messages
+      state.usage = [@state.usage, @rows]
+    } else if entry is Interrupted {
+      let reason = as_text(record.get("reason") ?? null) ?? ""
+      let outcome_status = if reason == "cancelled" { "cancelled" } else { "failed" }
+      let held = state.pending_messages
+      let base = if state.history.len() < held.len() { state.history.len() } else { held.len() }
+      state.turns = [@state.turns, {messages: held[base..held.len()], outputs: 0, status: outcome_status}]
+    }
+  }
+  Ok(state)
+}
+
 proc parse_state(s: Store, sealed: List[Str], active: Str?) -> Result[Snapshot, Error] {
   var chunks: List[Str] = [@sealed]
   if let text = active { chunks += [text] }
   let chunk_count = chunks.len()
-  let segment = sealed.len() + 1
-  var seq = 0
-  var turn = 0
-  var commits = 0
-  var phase = Ready
-  var effective = []
-  var pending_messages = []
-  var usage = []
-  var created = -1
-  var updated = 0
-  var total_bytes = 0
-  var raw = ""
-  var committed_text = ""
-  var turns: List[Any] = []
-  var effective_count = 0
+  var state = Snapshot(raw: "", committed: "", seq: 0, turn: 0, commits: 0, phase: Ready, history: [], pending_messages: [], usage: [], created: -1, updated: 0, segment: sealed.len() + 1, total_bytes: 0, turns: [])
   for chunk_index in range(chunk_count) {
     let text = chunks[chunk_index]
-    total_bytes += text.byte_len()
+    state.total_bytes = state.total_bytes + text.byte_len()
     fail "torn session log" unless text.ends_with("\n")
     let parts = text.split(separator: "\n")
-    var first = true
-    var committed_end = 0
+    let last_chunk = active != null and chunk_index == chunk_count - 1
+    var committed_bytes = 0
+    var offset = 0
     for index in range(parts.len()) {
       let line = parts[index]
       continue when index == parts.len() - 1 and line.is_empty()
       let record = decode_record(line)?
       let number = as_int(record.get("seq") ?? null) ?? -1
-      fail "invalid session sequence" unless number == seq + 1
-      let stamp = as_int(record.get("ts") ?? null) ?? -1
-      fail "invalid session timestamp" when stamp < 0
-      let kind = as_text(record.get("kind") ?? null) ?? ""
-      seq += 1
-      if first {
+      fail "invalid session sequence" unless number == state.seq + 1
+      if index == 0 {
+        let stamp = as_int(record.get("ts") ?? null) ?? -1
+        fail "invalid session timestamp" when stamp < 0
+        let kind = as_text(record.get("kind") ?? null) ?? ""
         fail "expected session_created record" unless kind == "session_created"
         fail "mismatched session id" unless (as_text(record.get("id") ?? null) ?? "") == s.id
         fail "mismatched session workspace" unless (as_text(record.get("workspace") ?? null) ?? "") == s.workspace
         fail "mismatched session role" unless (as_text(record.get("role") ?? null) ?? "") == "root"
         fail "mismatched session provider" unless (as_text(record.get("provider") ?? null) ?? "") == s.provider
         fail "mismatched session model" unless (as_text(record.get("model") ?? null) ?? "") == s.model
-        first = false
-        if created < 0 { created = stamp }
-        updated = stamp
-        committed_end = index
-        continue
+        state.seq = state.seq + 1
+        if state.created < 0 { state.created = stamp }
+        state.updated = stamp
+      } else {
+        let next_seq = state.seq + 1
+        state = apply_record(state, record, next_seq)?
       }
-      updated = stamp
-      let entry = match kind {
-        "turn_pending" => Submission
-        "effect_pending" => Action
-        "turn_interrupted" => Interrupted
-        "turn_compacted" => Compaction
-        "turn_committed" => Commit
-        else => { fail "unknown session record" }
-      }
-      if entry is Compaction {
-        phase = transition(phase, entry)?
-        let summary = if let found = as_text(record.get("summary") ?? null) { found } else { fail "missing compaction summary" }
-        fail "empty compaction summary" when summary.trim().is_empty()
-        let summarized = as_int(record.get("summarized") ?? null) ?? -1
-        fail "invalid compaction count" unless summarized >= 1 and summarized <= effective.len()
-        if let through = as_int(record.get("through_seq") ?? null) {
-          fail "invalid compaction sequence" unless through >= 1 and through <= seq - 1
-        }
-        effective = [@[summary_message(summary)], @effective[summarized..effective.len()]]
-        effective_count = effective.len()
-        committed_end = index
-        let rows = as_list(record.get("usage") ?? null) ?? []
-        usage = [@usage, @rows]
-        continue
-      }
-      let expected_turn = turn + 1
-      let record_turn = as_int(record.get("turn") ?? null) ?? 0
-      fail "mismatched session turn" unless record_turn == expected_turn
-      let messages = if let found = as_list(record.get("messages") ?? null) { found } else { fail "missing session messages" }
-      phase = transition(phase, entry)?
-      if entry is Submission or entry is Action {
-        pending_messages = messages
-      }
-      if phase == Ready {
-        turn += 1
-        if entry is Commit {
-          commits += 1
-          let rows = as_list(record.get("usage") ?? null) ?? []
-          var outputs = 0
-          for row in rows {
-            if let Ok(fields) = row.require(Map[Any]) {
-              outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
-            }
-          }
-          let base = if effective_count < messages.len() { effective_count } else { messages.len() }
-          turns += [{messages: messages[base..messages.len()], outputs: outputs, status: "completed"}]
-          effective = messages
-          effective_count = effective.len()
-          committed_end = index
-          usage = [@usage, @rows]
-        } else if entry is Interrupted {
-          let reason = as_text(record.get("reason") ?? null) ?? ""
-          let outcome_status = if reason == "cancelled" { "cancelled" } else { "failed" }
-          let base = if effective_count < pending_messages.len() { effective_count } else { pending_messages.len() }
-          turns += [{messages: pending_messages[base..pending_messages.len()], outputs: 0, status: outcome_status}]
-        }
+      offset += line.byte_len() + 1
+      if last_chunk and (index == 0 or settles(as_text(record.get("kind") ?? null) ?? "")) {
+        committed_bytes = offset
       }
     }
-    if active != null and chunk_index == chunk_count - 1 {
-      raw = text
-      committed_text = parts[0..committed_end + 1].join("\n") + "\n"
+    if last_chunk {
+      state.raw = text
+      state.committed = text.byte_slice(0, committed_bytes)
     } else {
-      fail "pending session segment" unless phase == Ready
+      fail "pending session segment" unless state.phase == Ready
     }
   }
   if active == null {
-    let line = identity_line(s, seq + 1, updated)?
+    let line = identity_line(s, state.seq + 1, state.updated)?
     let text = line + "\n"
-    seq += 1
-    raw = text
-    committed_text = text
+    state.seq = state.seq + 1
+    state.raw = text
+    state.committed = text
   }
-  fail "empty session log" if seq == 0
-  Ok(Snapshot(raw:, committed: committed_text, seq:, turn:, commits:, phase:, history: effective, pending_messages:, usage:, created:, updated:, segment:, total_bytes:, turns:))
+  fail "empty session log" if state.seq == 0
+  Ok(state)
 }
 
 proc read_state(root: FsRoot, s: Store) -> Result[Snapshot, Error] {
@@ -401,31 +410,70 @@ proc roll_write(root: FsRoot, s: Store, state: Snapshot, header: Str, line: Str)
   Ok(())
 }
 
-proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
-  let root = fs.open_root(s.home)?
-  let state = read_state(root, s)?
+# Append one entry record to the active segment (rolling first when it would exceed MAX_LOG)
+# and fold the record into the snapshot the cursor carries.
+proc append_cursor(s: Store, root: FsRoot, state: Snapshot, kind: Entry, messages: List[Any], usage: List[Any]) -> Result[Snapshot, Error] {
   let settled = state.phase == Ready
   let _ = transition(state.phase, kind)?
-  let line = entry_line(state, kind, state.seq + 1, messages, usage)?
+  var line = entry_line(state, kind, state.seq + 1, messages, usage)?
+  var seq = state.seq + 1
+  var text = ""
+  var rolled = false
+  var committed_text = state.committed
   let record = line.byte_len() + 1
   let reserve = if kind is Submission and settled { record } else { 0 }
   if state.raw.byte_len() + record + reserve <= MAX_LOG {
-    return write_active(root, s, state.raw + line + "\n")
+    text = state.raw + line + "\n"
+    write_active(root, s, text)
+  } else {
+    fail "session log exceeds limit" unless settled
+    let header = identity_line(s, state.seq + 1, time.now())?
+    seq = state.seq + 2
+    line = entry_line(state, kind, seq, messages, usage)?
+    let fresh_record = line.byte_len() + 1
+    let fresh_reserve = if kind is Submission { fresh_record } else { 0 }
+    fail "session log exceeds limit" if header.byte_len() + 1 + fresh_record + fresh_reserve > MAX_LOG
+    roll_write(root, s, state, header, line)
+    text = header + "\n" + line + "\n"
+    rolled = true
+    committed_text = header + "\n"
   }
-  fail "session log exceeds limit" unless settled
-  let header = identity_line(s, state.seq + 1, time.now())?
-  let fresh = entry_line(state, kind, state.seq + 2, messages, usage)?
-  let fresh_record = fresh.byte_len() + 1
-  let fresh_reserve = if kind is Submission { fresh_record } else { 0 }
-  fail "session log exceeds limit" if header.byte_len() + 1 + fresh_record + fresh_reserve > MAX_LOG
-  roll_write(root, s, state, header, fresh)
+  var staged = state
+  staged.raw = text
+  if rolled {
+    staged.total_bytes = state.total_bytes + text.byte_len()
+    staged.segment = state.segment + 1
+  } else {
+    staged.total_bytes = state.total_bytes + text.byte_len() - state.raw.byte_len()
+  }
+  let record_map = decode_record(line)?
+  var next = apply_record(staged, record_map, seq)?
+  if kind is Commit {
+    next.committed = text
+  } else if rolled {
+    next.committed = committed_text
+  }
+  Ok(next)
+}
+
+proc append_state(s: Store, kind: Entry, messages: List[Any], usage: List[Any] = []) {
+  let root = fs.open_root(s.home)?
+  let state = read_state(root, s)?
+  let next = append_cursor(s, root, state, kind, messages, usage)?
+  let _ = next
+  Ok(())
 }
 
 ## Project the active segment byte length after a submission record with these messages.
 ## Fails when the session is not settled, so a caller can decide to compact first.
 export proc project_submit(s: Store, messages: List[Any]) -> Result[Int, Error] {
-  let root = fs.open_root(s.home)?
-  let state = read_state(root, s)?
+  let c = cursor_of(s)?
+  cursor_project_submit(c, messages)
+}
+
+## Project the active segment byte length after a submission record from a cursor's state.
+export proc cursor_project_submit(c: Cursor, messages: List[Any]) -> Result[Int, Error] {
+  let state = c.state
   fail "cannot project a pending session" unless state.phase == Ready
   let line = submission_line(state, state.seq + 1, messages)?
   Ok(state.raw.byte_len() + line.byte_len() + 1)
@@ -436,16 +484,27 @@ export proc project_submit(s: Store, messages: List[Any]) -> Result[Int, Error] 
 ## record at least as large as the submission. A turn fails closed with `session log exceeds
 ## limit` only when this exceeds MAX_LOG, because a full active segment rolls first.
 export proc project_turn(s: Store, messages: List[Any]) -> Result[Int, Error] {
-  let root = fs.open_root(s.home)?
-  let state = read_state(root, s)?
+  let c = cursor_of(s)?
+  cursor_project_turn(c, messages)
+}
+
+## Project the fresh-segment bytes for one settled turn from a cursor's state.
+export proc cursor_project_turn(c: Cursor, messages: List[Any]) -> Result[Int, Error] {
+  let state = c.state
   fail "cannot project a pending session" unless state.phase == Ready
-  let header = identity_line(s, state.seq + 1, time.now())?
+  let header = identity_line(c.store, state.seq + 1, time.now())?
   let line = submission_line(state, state.seq + 2, messages)?
   Ok(header.byte_len() + 1 + (line.byte_len() + 1) * 2)
 }
 
 ## Open a new session log or resume a committed root session bound to its identity.
 export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str, resume: Bool, recover = false) -> Result[Store, Error] {
+  let opened = begin_cursor(home, workspace, id, provider, model, resume, recover)?
+  Ok(opened.store)
+}
+
+## Open a new session log or resume one, returning a cursor carrying the parsed journal.
+export proc begin_cursor(home: Path, workspace: Str, id: Str, provider: Str, model: Str, resume: Bool, recover = false) -> Result[Cursor, Error] {
   fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(id)
   fail "missing workspace" if workspace.is_empty()
   fail "missing provider" if provider.is_empty()
@@ -454,7 +513,7 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
   let path = log_path(id)?
   let store = Store(home:, id:, workspace:, provider:, model:)
   if resume {
-    let state = read_state(root, store)?
+    var state = read_state(root, store)?
     fail "pending session state" when state.phase != Ready and !recover
     if state.phase != Ready {
       let record: Map[Any] = {
@@ -470,38 +529,74 @@ export proc begin(home: Path, workspace: Str, id: Str, provider: Str, model: Str
       let text = state.raw + line + "\n"
       fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
       write_active(root, store, text)
+      state = read_state(root, store)?
     }
-    return Ok(store)
+    return Ok(Cursor(store: store, state: state))
   }
   fail "session already exists" if root.exists(path)
   fail "session already exists" unless read_sealed(root, id)?.is_empty()
   let directory = fp"sessions/v2/{id}".require(RelPath)?
   root.mkdir(p"sessions/v2", mode: 0o700, parents: true)
   root.mkdir(directory, mode: 0o700, parents: true)
-  let line = identity_line(store, 1, time.now())?
+  let stamp = time.now()
+  let line = identity_line(store, 1, stamp)?
   let text = line + "\n"
   fail "session log exceeds limit" if bytes.from_text(text).len() > MAX_LOG
   root.write_atomic(path, text, mode: 0o600, replace: "regular_or_absent")
-  Ok(store)
+  let state = Snapshot(raw: text, committed: text, seq: 1, turn: 0, commits: 0, phase: Ready, history: [], pending_messages: [], usage: [], created: stamp, updated: stamp, segment: 1, total_bytes: text.byte_len(), turns: [])
+  Ok(Cursor(store: store, state: state))
 }
 
-## Read a settled session's committed history and summed prompt/output token totals.
-export proc committed(s: Store) -> Result[Committed, Error] {
+## Read a store's journal once and return a cursor carrying the parsed state.
+export proc cursor_of(s: Store) -> Result[Cursor, Error] {
   let root = fs.open_root(s.home)?
   let state = read_state(root, s)?
-  fail "pending session state" unless state.phase == Ready
+  Ok(Cursor(store: s, state: state))
+}
+
+## The cursor for a store, or the one the caller already holds.
+export proc cursor_for(s: Store, held: Cursor?) -> Result[Cursor, Error] {
+  if let open = held { return Ok(open) }
+  cursor_of(s)
+}
+
+## The committed conversation history carried by a cursor, without reading the journal again.
+export proc cursor_history(c: Cursor) -> List[Any] {
+  c.state.history
+}
+
+# Sum the prompt/output usage rows of a snapshot, optionally skipping compaction rows.
+type Sum = {inputs: Int, outputs: Int}
+
+proc sum_usage(state: Snapshot, skip_compaction: Bool) -> Sum {
   var inputs = 0
   var outputs = 0
   for row in state.usage {
     let fields = as_fields(row) ?? {}
+    if skip_compaction and (as_text(fields.get("purpose") ?? null) ?? "") == "compaction" { continue }
     inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
   }
-  if let extra = title_record(s.home, s.id) {
+  Sum(inputs: inputs, outputs: outputs)
+}
+
+## The committed history and summed prompt/output token totals carried by a cursor.
+export proc cursor_committed(c: Cursor) -> Result[Committed, Error] {
+  fail "pending session state" unless c.state.phase == Ready
+  let summed = sum_usage(c.state, false)
+  var inputs = summed.inputs
+  var outputs = summed.outputs
+  if let extra = title_record(c.store.home, c.store.id) {
     inputs += as_int(extra.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(extra.get("output_tokens") ?? null) ?? 0
   }
-  Ok(Committed(history: state.history, inputs:, outputs:, bytes: state.total_bytes))
+  Ok(Committed(history: c.state.history, inputs:, outputs:, bytes: c.state.total_bytes))
+}
+
+## Read a settled session's committed history and summed prompt/output token totals.
+export proc committed(s: Store) -> Result[Committed, Error] {
+  let c = cursor_of(s)?
+  cursor_committed(c)
 }
 
 proc first_prompt(messages: List[Any]) -> Str {
@@ -540,17 +635,16 @@ export type Totals = {inputs: Int, outputs: Int}
 
 ## Sum one session's turn and title usage, leaving compaction requests out.
 export proc totals(s: Store) -> Result[Totals, Error] {
-  let root = fs.open_root(s.home)?
-  let state = read_state(root, s)?
-  var inputs = 0
-  var outputs = 0
-  for row in state.usage {
-    let fields = as_fields(row) ?? {}
-    continue when (as_text(fields.get("purpose") ?? null) ?? "") == "compaction"
-    inputs += as_int(fields.get("prompt_tokens") ?? null) ?? 0
-    outputs += as_int(fields.get("output_tokens") ?? null) ?? 0
-  }
-  if let extra = title_record(s.home, s.id) {
+  let c = cursor_of(s)?
+  cursor_totals(c)
+}
+
+## Sum one session's turn and title usage carried by a cursor, leaving compaction requests out.
+export proc cursor_totals(c: Cursor) -> Result[Totals, Error] {
+  let summed = sum_usage(c.state, true)
+  var inputs = summed.inputs
+  var outputs = summed.outputs
+  if let extra = title_record(c.store.home, c.store.id) {
     inputs += as_int(extra.get("prompt_tokens") ?? null) ?? 0
     outputs += as_int(extra.get("output_tokens") ?? null) ?? 0
   }
@@ -634,12 +728,21 @@ export proc history(s: Store) -> Result[List[Any], Error] {
 ## submission (Stop-hook re-ask after a final reply) records the re-ask as an effect
 ## first, so the journal keeps alternating pending and effect records to its commit.
 export proc pending(s: Store, messages: List[Any]) -> Result[Unit, Error] {
-  let root = fs.open_root(s.home)?
-  let state = read_state(root, s)?
+  let c = cursor_of(s)?
+  let next = cursor_pending(c, messages)?
+  let _ = next
+  Ok(())
+}
+
+## Journal a submission from a cursor, advancing the state it carries.
+export proc cursor_pending(c: Cursor, messages: List[Any]) -> Result[Cursor, Error] {
+  let root = fs.open_root(c.store.home)?
+  var state = c.state
   if state.phase == Pending {
-    append_state(s, Action, messages)
+    state = append_cursor(c.store, root, state, Action, messages, [])?
   }
-  append_state(s, Submission, messages)
+  state = append_cursor(c.store, root, state, Submission, messages, [])?
+  Ok(Cursor(store: c.store, state: state))
 }
 
 ## Journal the conversation before a read-only tool effect.
@@ -647,9 +750,23 @@ export proc effect(s: Store, messages: List[Any]) -> Result[Unit, Error] {
   append_state(s, Action, messages)
 }
 
+## Journal a read-only tool effect from a cursor, advancing the state it carries.
+export proc cursor_effect(c: Cursor, messages: List[Any]) -> Result[Cursor, Error] {
+  let root = fs.open_root(c.store.home)?
+  let state = append_cursor(c.store, root, c.state, Action, messages, [])?
+  Ok(Cursor(store: c.store, state: state))
+}
+
 ## Commit the conversation as a durable turn and clear pending state.
 export proc finish(s: Store, messages: List[Any], usage: List[Any] = []) -> Result[Unit, Error] {
   append_state(s, Commit, messages, usage)
+}
+
+## Commit a turn from a cursor, advancing the state it carries.
+export proc cursor_finish(c: Cursor, messages: List[Any], usage: List[Any] = []) -> Result[Cursor, Error] {
+  let root = fs.open_root(c.store.home)?
+  let state = append_cursor(c.store, root, c.state, Commit, messages, usage)?
+  Ok(Cursor(store: c.store, state: state))
 }
 
 proc compact_line(state: Snapshot, record: CompactionRecord, seq: Int) -> Result[Str, Error] {
@@ -669,24 +786,59 @@ proc compact_line(state: Snapshot, record: CompactionRecord, seq: Int) -> Result
   json.encode(row, field_order: order)
 }
 
+# Write one compaction record to the active segment (rolling first when it would exceed
+# MAX_LOG) and fold it into the snapshot the cursor carries.
+proc compact_cursor_state(s: Store, root: FsRoot, state: Snapshot, record: CompactionRecord) -> Result[Snapshot, Error] {
+  fail "cannot compact a pending session" unless state.phase == Ready
+  fail "nothing to compact" when state.history.is_empty()
+  fail "invalid compaction count" unless record.summarized >= 1 and record.summarized <= state.history.len()
+  fail "empty compaction summary" when record.summary.trim().is_empty()
+  var line = compact_line(state, record, state.seq + 1)?
+  var seq = state.seq + 1
+  var text = ""
+  var rolled = false
+  if state.raw.byte_len() + line.byte_len() + 1 <= MAX_LOG {
+    text = state.raw + line + "\n"
+    write_active(root, s, text)
+  } else {
+    let header = identity_line(s, state.seq + 1, time.now())?
+    seq = state.seq + 2
+    line = compact_line(state, record, seq)?
+    fail "session log exceeds limit" if header.byte_len() + 1 + line.byte_len() + 1 > MAX_LOG
+    roll_write(root, s, state, header, line)
+    text = header + "\n" + line + "\n"
+    rolled = true
+  }
+  var staged = state
+  staged.raw = text
+  if rolled {
+    staged.total_bytes = state.total_bytes + text.byte_len()
+    staged.segment = state.segment + 1
+  } else {
+    staged.total_bytes = state.total_bytes + text.byte_len() - state.raw.byte_len()
+  }
+  let record_map = decode_record(line)?
+  var next = apply_record(staged, record_map, seq)?
+  next.committed = text
+  Ok(next)
+}
+
 ## Append a durable compaction record between committed turns. The effective history
 ## becomes the summary context plus the messages after the summarized prefix; the
 ## original committed records stay in the journal for audit.
 export proc compact(s: Store, record: CompactionRecord) -> Result[Unit, Error] {
   let root = fs.open_root(s.home)?
   let state = read_state(root, s)?
-  fail "cannot compact a pending session" unless state.phase == Ready
-  fail "nothing to compact" when state.history.is_empty()
-  fail "invalid compaction count" unless record.summarized >= 1 and record.summarized <= state.history.len()
-  fail "empty compaction summary" when record.summary.trim().is_empty()
-  let line = compact_line(state, record, state.seq + 1)?
-  if state.raw.byte_len() + line.byte_len() + 1 <= MAX_LOG {
-    return write_active(root, s, state.raw + line + "\n")
-  }
-  let header = identity_line(s, state.seq + 1, time.now())?
-  let fresh = compact_line(state, record, state.seq + 2)?
-  fail "session log exceeds limit" if header.byte_len() + 1 + fresh.byte_len() + 1 > MAX_LOG
-  roll_write(root, s, state, header, fresh)
+  let next = compact_cursor_state(s, root, state, record)?
+  let _ = next
+  Ok(())
+}
+
+## Append a durable compaction record from a cursor, advancing the state it carries.
+export proc cursor_compact(c: Cursor, record: CompactionRecord) -> Result[Cursor, Error] {
+  let root = fs.open_root(c.store.home)?
+  let state = compact_cursor_state(c.store, root, c.state, record)?
+  Ok(Cursor(store: c.store, state: state))
 }
 
 ## Abort an uncommitted turn for one session id from its own journal header.
@@ -728,4 +880,11 @@ export proc abort(s: Store) -> Result[Unit, Error] {
   let snapshot = read_state(root, s)?
   return Ok(()) when snapshot.phase == Ready
   root.write_atomic(path, snapshot.committed, mode: 0o600, replace: "regular_or_absent")
+}
+
+## Drop an uncommitted turn using the state the cursor carries.
+export proc cursor_abort(c: Cursor) -> Result[Unit, Error] {
+  return Ok(()) when c.state.phase == Ready
+  let root = fs.open_root(c.store.home)?
+  root.write_atomic(log_path(c.store.id)?, c.state.committed, mode: 0o600, replace: "regular_or_absent")
 }

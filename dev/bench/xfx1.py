@@ -801,10 +801,7 @@ class Bench(object):
                 compactions = run.get("compaction_requests", 0)
                 total_requests = run.get("requests")
                 expected_usage_total = [expected_usage[0] * total_requests, expected_usage[1] * total_requests]
-                if subject == "fx" or not allow_compaction:
-                    if turn_requests != expected_requests and (not allow_compaction or subject == "fx"):
-                        problems.append("%s run %d turn requests %s != %d" % (subject, i, turn_requests, expected_requests))
-                elif turn_requests != expected_requests:
+                if turn_requests != expected_requests:
                     problems.append("%s run %d turn requests %s != %d" % (subject, i, turn_requests, expected_requests))
                 if run.get("usage") != expected_usage_total and run.get("usage") is not None:
                     problems.append("%s run %d usage %s != %s (requests=%s)" % (subject, i, run["usage"], expected_usage_total, total_requests))

@@ -217,10 +217,11 @@ proc workspace_file(home: Path, workspace: Str) -> HookFile? {
 
 proc project_file(home: Path, workspace: Str) -> HookFile? {
   return null when workspace.is_empty()
-  return null unless trust.trusted(home, workspace)
   let base = fp"{workspace}"
   return null unless base.exists() ?? { |_| false }
   let root = fs.open_root(base) ?? { |_| return null }
+  return null unless root.exists(p".fx/hooks.json", follow_symlinks: false) ?? { |_| false }
+  return null unless trust.trusted(home, workspace)
   let text = read_hook_text(root, p".fx/hooks.json", true)
   guard let contents = text else { return null }
   guard let fields = field_map(contents) else { return null }
@@ -280,10 +281,30 @@ proc hook_disabled(handler: Handler, approvals: Approvals, workspace: Str) -> Bo
   false
 }
 
+# The profile layer and the workspace's layer share one home hooks.json: read it once.
+# A missing or unreadable file contributes no layers.
+proc home_files(home: Path, workspace: Str) -> List[HookFile] {
+  return [] unless home.exists() ?? { |_| false }
+  let root = fs.open_root(home) ?? { |_| return [] }
+  guard let contents = read_hook_text(root, p"hooks.json", true) else { return [] }
+  guard let fields = field_map(contents) else { return [] }
+  let path = f"{home}/hooks.json"
+  let hooks_value = fields.get("hooks") ?? null
+  let profile_handlers = if hooks_value == null { [] } else { parse_events(hooks_value, "hooks") }
+  var files: List[HookFile] = [HookFile(path:, layer: "profile", workspace: null, hooks: profile_handlers)]
+  if let entries = (fields.get("workspaces") ?? null).require(Map[Any]) ?? null {
+    if let entry_fields = (entries.get(workspace) ?? null).require(Map[Any]) ?? null {
+      let workspace_hooks = entry_fields.get("hooks") ?? null
+      let workspace_handlers = if workspace_hooks == null { [] } else { parse_events(workspace_hooks, f"workspaces[{workspace}]") }
+      files += [HookFile(path:, layer: "workspace", workspace:, hooks: workspace_handlers)]
+    }
+  }
+  files
+}
+
 proc runnable_hooks(home: Path, workspace: Str) -> List[Hook] {
   let files = collect {
-    if let found = profile_file(home) { yield found }
-    if let found = workspace_file(home, workspace) { yield found }
+    for found in home_files(home, workspace) { yield found }
     if let found = project_file(home, workspace) { yield found }
   }
   let approvals = approvals_of(home)

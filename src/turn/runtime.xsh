@@ -64,14 +64,14 @@ proc emit(hooks: Hooks, control: Path?, session: Str, mode: identity.Mode, event
   hooks.emit(control, session, mode, event) ?? { |cause| return Err(TurnError.Hook(cause)) }
 }
 
-proc discard(state: store.Store?) {
-  if state != null {
-    store.abort(state) ?? { |cause| return Err(TurnError.Write(cause)) }
+proc discard(state: store.Cursor?) {
+  if let open = state {
+    store.cursor_abort(open) ?? { |cause| return Err(TurnError.Write(cause)) }
   }
   Ok(())
 }
 
-proc stop_outcome(stop: Stop, state: store.Store?, inputs: Int, outputs: Int, calls: List[Any], steps: Int, session: Str, text: Str) -> Result[Outcome, Error] {
+proc stop_outcome(stop: Stop, state: store.Cursor?, inputs: Int, outputs: Int, calls: List[Any], steps: Int, session: Str, text: Str) -> Result[Outcome, Error] {
   discard(state)
   Ok(Outcome(stop:, text:, inputs:, outputs:, calls:, steps:, session:))
 }
@@ -245,7 +245,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
       session_model = summary.model
     }
   }
-  let child_state = store.begin(cmd.home, run_workspace, child_id, session_provider, session_model, resume_flag, resume_flag) ?? {
+  let child_state = store.begin_cursor(cmd.home, run_workspace, child_id, session_provider, session_model, resume_flag, resume_flag) ?? {
     let _ = child_session.finish(cmd.home, child_id, attempt, child_session.STATE_FAILED, null, f"child session cannot be opened ({.message})")
     return Ok(child_tool_outcome(arguments, child_tool.failed(f"child session cannot be opened ({.message})")))
   }
@@ -329,7 +329,7 @@ proc subagent_run(cmd: identity.Ask, parent_id: Str, workspace: Str, arguments: 
       }
     }
     Err(cause) => {
-      let _ = store.abort(child_state)
+      let _ = store.cursor_abort(child_state)
       error_text = turn_failure_text(cause)
     }
   }
@@ -370,7 +370,8 @@ proc steering_message(text: Str) -> Str {
 
 ## One submission and effect loop. A child turn adds its question schema, drains steering
 ## notes at each submission boundary and handles the child-only question tool.
-export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null, scope: admission.Scope? = null) -> Result[Outcome, Error] {
+export proc execute(cmd: identity.Ask, id: Str, state: store.Cursor?, hooks: Hooks, host: children.Host, control: Path?, deadline: Int?, extra: List[Any] = [], child_turn: ChildTurn? = null, route: route_fallback.Run? = null, scope: admission.Scope? = null) -> Result[Outcome, Error] {
+  var live = state
   let interactive = cmd.mode == .Acp or cmd.mode == .Interactive
   let tui = cmd.mode == .Interactive
   # Interactive progress records share the turn's event stream so their order with the turn's
@@ -390,20 +391,21 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
   var compaction_rounds: List[compact.Outcome] = []
   let cancel_file: Path? = if control != null { control / f"cancel-{id}" } else { null }
   let global_cancel: Path? = if control != null { control / "signal" } else { null }
-  if state != null {
-    let committed = store.committed(state) ?? { |cause| return Err(TurnError.Session(cause)) }
+  if let open = live {
+    let committed = store.cursor_committed(open) ?? { |cause| return Err(TurnError.Session(cause)) }
     history = committed.history
     if cmd.compaction.auto and !history.is_empty() {
-      match compact.auto_before_turn(cmd, id, workspace, history, system, cmd.prompt, cancel_file, global_cancel, deadline) {
+      match compact.auto_before_turn(cmd, id, workspace, history, system, cmd.prompt, cancel_file, global_cancel, deadline, cursor: open) {
         Ok(value) => {
           history = value.history
           compaction_inputs = value.inputs
           compaction_outputs = value.outputs
           compaction_rounds = value.rounds
+          if let advanced = value.cursor { live = advanced }
         }
         Err(cause) => {
           if interactive and (cause is wire.StreamError.Interrupted or cause is Timeout) {
-            return stop_outcome(.Cancelled, state, 0, 0, [], 0, id, "")
+            return stop_outcome(.Cancelled, live, 0, 0, [], 0, id, "")
           }
           return Err(TurnError.Compaction(cause))
         }
@@ -434,7 +436,7 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
   var announced: List[Str] = []
   loop {
     if hooks.cancelled(control, id) {
-      return stop_outcome(.Cancelled, state, current.inputs, current.outputs, current.calls, current.step, id, "")
+      return stop_outcome(.Cancelled, live, current.inputs, current.outputs, current.calls, current.step, id, "")
     }
     if let turn = child_turn {
       if current.phase == .NeedSubmit and current.inflight == null {
@@ -473,8 +475,11 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
         current = step.resolve_permission(current, request.id, decision) ?? { |cause| return Err(TurnError.Tool(cause)) }
       }
       step.Submit(effect) => {
-        if state != null {
-          if let Err(cause) = store.pending(state, current.messages) { return Err(TurnError.Write(cause)) }
+        if let open = live {
+          match store.cursor_pending(open, current.messages) {
+            Ok(next) => { live = next }
+            Err(cause) => { return Err(TurnError.Write(cause)) }
+          }
         }
         let outcome = exec.run_submit(effect, cancel_file, deadline, global_cancel, progress, retry_limit)
         var finding = step.Rejected("")
@@ -493,8 +498,11 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
                   if !partial.is_empty() { messages += [{role: "assistant", content: partial}] }
                   messages += [{role: "user", content: steering_message(steer_text)}]
                   current = {...current, messages: messages, phase: .NeedSubmit, inflight: null, stop: null, text: "", step: current.step + 1}
-                  if state != null {
-                    if let Err(problem) = store.pending(state, current.messages) { return Err(TurnError.Write(problem)) }
+                  if let open = live {
+                    match store.cursor_pending(open, current.messages) {
+                      Ok(next) => { live = next }
+                      Err(problem) => { return Err(TurnError.Write(problem)) }
+                    }
                   }
                   continue
                 }
@@ -536,7 +544,7 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
                 eprint f"xfx acp: provider stop: {cause.message}"
                 io.flush_stderr()
               }
-              return stop_outcome(stop, state, current.inputs, current.outputs, current.calls, current.step, id, "")
+              return stop_outcome(stop, live, current.inputs, current.outputs, current.calls, current.step, id, "")
             }
             return Err(TurnError.Provider(cause))
           }
@@ -568,11 +576,14 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
           emit(hooks, control, id, cmd.mode, {kind: "tool_start", call_id: call_id, name: name, arguments: arguments, tool_kind: tool_kind})
           announced += [call_id]
         }
-        if state != null {
-          if let Err(cause) = store.effect(state, current.messages) { return Err(TurnError.Write(cause)) }
+        if let open = live {
+          match store.cursor_effect(open, current.messages) {
+            Ok(next) => { live = next }
+            Err(cause) => { return Err(TurnError.Write(cause)) }
+          }
         }
         if hooks.cancelled(control, id) {
-          return stop_outcome(.Cancelled, state, current.inputs, current.outputs, current.calls, current.step, id, "")
+          return stop_outcome(.Cancelled, live, current.inputs, current.outputs, current.calls, current.step, id, "")
         }
         var runnable = effect
         if let Ok(decision_value) = (effect.payload.get("decision") ?? null).require(Str) {
@@ -619,7 +630,7 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
           if !tree.out_of_scope.is_empty() {
             admission.restore(scoped, tree.out_of_scope) ?? { |cause| return Err(TurnError.Tool(cause)) }
             let message = admission.violation_text(scoped, tree.out_of_scope)
-            return stop_outcome(.StoppedOn, state, current.inputs, current.outputs, current.calls, current.step, id, message)
+            return stop_outcome(.StoppedOn, live, current.inputs, current.outputs, current.calls, current.step, id, message)
           }
         }
       }
@@ -640,13 +651,16 @@ export proc execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hook
             }
             continue
           }
-          if state != null {
-            if let Err(cause) = store.finish(state, current.messages, current.usage) { return Err(TurnError.Write(cause)) }
+          if let open = live {
+            match store.cursor_finish(open, current.messages, current.usage) {
+              Ok(next) => { live = next }
+              Err(cause) => { return Err(TurnError.Write(cause)) }
+            }
           }
           emit(hooks, control, id, cmd.mode, {kind: "message", text: outcome.text})
         } else {
-          if state != null {
-            if let Err(cause) = store.abort(state) { return Err(TurnError.Write(cause)) }
+          if let open = live {
+            if let Err(cause) = store.cursor_abort(open) { return Err(TurnError.Write(cause)) }
           }
           if !outcome.text.is_empty() {
             emit(hooks, control, id, cmd.mode, {kind: "message", text: outcome.text})
@@ -721,7 +735,7 @@ proc p_configured(cmd: identity.Ask, workspace: Str) -> Result[List[children.Ser
   Ok(servers)
 }
 
-proc p_execute(cmd: identity.Ask, id: Str, state: store.Store?, hooks: Hooks, servers: List[children.Server], control: Path?, deadline: Int?) -> Result[Outcome, Error] {
+proc p_execute(cmd: identity.Ask, id: Str, state: store.Cursor?, hooks: Hooks, servers: List[children.Server], control: Path?, deadline: Int?) -> Result[Outcome, Error] {
   let host = children.prepare(servers, cmd.mcp_limit) ?? { |cause| return Err(TurnError.Config(cause)) }
   defer { children.close(host) }
   execute(cmd, id, state, hooks, host, control, deadline)
@@ -736,7 +750,7 @@ export proc run_turn(cmd: identity.Ask) {
   let hooks = cli_hooks()
   if cmd.save {
     let _writer = fs.lock(cmd.home / f"writer-{id}.lock", nonblocking: true, mode: 0o600) ?? { |cause| return Err(TurnError.Session(cause)) }
-    let state = store.begin(cmd.home, workspace, id, cmd.provider, cmd.model, cmd.resume != null) ?? { |cause| return Err(TurnError.Session(cause)) }
+    let state = store.begin_cursor(cmd.home, workspace, id, cmd.provider, cmd.model, cmd.resume != null) ?? { |cause| return Err(TurnError.Session(cause)) }
     let outer = within cmd.timeout { p_execute(cmd, id, state, hooks, servers, null, null) } ?? { |cause| return Err(cause) }
     let settled = outer ?? { |cause| return Err(cause) }
     cli_print(cmd, id, settled)
@@ -755,12 +769,15 @@ export proc session_turn(cmd: identity.Ask, hooks: Hooks, servers: List[children
   children.bounded(servers, cmd.mcp_limit) ?? { |cause| return Err(TurnError.Config(cause)) }
   let _writer = fs.lock(cmd.home / f"writer-{id}.lock", nonblocking: true, mode: 0o600) ?? { |cause| return Err(TurnError.Session(cause)) }
   let workspace = if cmd.workspace.is_empty() { f"{fs.cwd()?.resolve()?}" } else { cmd.workspace }
-  let state = store.begin(cmd.home, workspace, id, cmd.provider, cmd.model, true, true) ?? { |cause| return Err(TurnError.Session(cause)) }
+  let state = store.begin_cursor(cmd.home, workspace, id, cmd.provider, cmd.model, true, true) ?? { |cause| return Err(TurnError.Session(cause)) }
   let outer = within cmd.timeout { p_execute(cmd, id, state, hooks, servers, control, deadline) }
   match outer {
     Ok(inner) => inner
     Err(cause) => {
-      return stop_outcome(.Cancelled, state, 0, 0, [], 0, id, "") when cause is Timeout
+      if cause is Timeout {
+        let _ = store.abort_id(cmd.home, id)
+        return Ok(Outcome(stop: .Cancelled, text: "", inputs: 0, outputs: 0, calls: [], steps: 0, session: id))
+      }
       Err(cause)
     }
   }

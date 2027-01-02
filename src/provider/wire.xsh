@@ -283,7 +283,9 @@ export proc receive(response: HttpStream, model: Str, gateway: Bool, cancel: Pat
     var incoming = null
     if cancel != null or deadline != null or global_cancel != null {
       watch(cancel, deadline, global_cancel)
-      match response.read(8192, timeout: 50ms) {
+      # Poll often enough that an interactive cancel or steer prompt is noticed while the
+      # provider is quiet; the blocking path below has no watcher and is unchanged.
+      match response.read(8192, timeout: 10ms) {
         Ok(bytes) => { incoming = bytes }
         Err(.Timeout {..}) => { continue }
         Err(problem) => { return Err(problem) }
@@ -722,7 +724,9 @@ export proc receive_responses(response: HttpStream, model: Str, cancel: Path? = 
     var incoming = null
     if cancel != null or deadline != null or global_cancel != null {
       watch(cancel, deadline, global_cancel)
-      match response.read(8192, timeout: 50ms) {
+      # Poll often enough that an interactive cancel or steer prompt is noticed while the
+      # provider is quiet; the blocking path below has no watcher and is unchanged.
+      match response.read(8192, timeout: 10ms) {
         Ok(bytes) => { incoming = bytes }
         Err(.Timeout {..}) => { continue }
         Err(problem) => { return Err(problem) }

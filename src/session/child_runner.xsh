@@ -97,7 +97,7 @@ proc run_child(home: Path, id: Str) {
     session_provider = summary.provider
     session_model = summary.model
   }
-  let state = store.begin(home, payload.workspace, id, session_provider, session_model, true, true) ?? {
+  let state = store.begin_cursor(home, payload.workspace, id, session_provider, session_model, true, true) ?? {
     child.finish(home, id, payload.attempt, child.STATE_FAILED, null, f"child session cannot be opened ({.message})")
     child.remove_job(home, id)
     return Ok(())
@@ -116,7 +116,7 @@ proc run_child(home: Path, id: Str) {
   var cancelled = (control / f"cancel-{id}").exists() ?? false
   if let record = latest { if record.cancel_requested { cancelled = true } }
   let failed_turn = !(outcome is Ok(_))
-  if failed_turn { let _ = store.abort(state) }
+  if failed_turn { let _ = store.abort_id(home, id) }
   let stopped = stop_state(outcome, cancelled)
   child.finish(home, id, payload.attempt, stopped.state, stopped.result, stopped.error)
   child.remove_job(home, id)

@@ -42,14 +42,48 @@ proc role_label(role: Role) -> Str {
 ## Outcome of one compaction: replaced message count, summarizing token usage and summary text.
 export type Outcome = {summarized: Int, inputs: Int, outputs: Int, summary: Str}
 
-## Result of automatic pre-turn compaction: effective history, accumulated usage and rounds.
-export type Auto = {history: List[Any], inputs: Int, outputs: Int, rounds: List[Outcome]}
+## Result of automatic pre-turn compaction: effective history, accumulated usage, rounds
+## and the session cursor advanced by any compaction records appended.
+export type Auto = {history: List[Any], inputs: Int, outputs: Int, rounds: List[Outcome], cursor: store.Cursor? = null}
 
 type Draft = {summary: Str, inputs: Int, outputs: Int, rows: List[Any]}
 
 proc field_text(fields: Map[Any], key: Str) -> Str {
   let value = fields.get(key) ?? null
   if let Ok(text) = value.require(Str) { text } else { "" }
+}
+
+# Bytes the serialized transcript occupies: the blocks transcript() joins with "\n\n",
+# counted without building the joined string.
+proc transcript_bytes(messages: List[Any]) -> Int {
+  var total = 0
+  var count = 0
+  for value in messages {
+    if let Ok(fields) = value.require(Map[Any]) {
+      let label = role_label(role_of(field_text(fields, "role")))
+      let content = field_text(fields, "content")
+      if !content.is_empty() {
+        total += f"{label}: {content}".byte_len() + 2
+        count += 1
+      }
+      let calls = fields.get("tool_calls") ?? null
+      if let Ok(items) = calls.require(List[Any]) {
+        for item in items {
+          if let Ok(call) = item.require(Map[Any]) {
+            let function_value = call.get("function") ?? null
+            if let Ok(function) = function_value.require(Map[Any]) {
+              let name = field_text(function, "name")
+              let arguments = field_text(function, "arguments")
+              total += f"ASSISTANT TOOL CALL: {name} {arguments}".byte_len() + 2
+              count += 1
+            }
+          }
+        }
+      }
+    }
+  }
+  if count == 0 { return 0 }
+  total - 2
 }
 
 proc transcript(messages: List[Any]) -> Str {
@@ -185,7 +219,7 @@ export proc summarize(cfg: identity.AcpConfig, session: Str, workspace: Str, ins
 
 ## Estimated prompt tokens: serialized effective history, system context and new prompt bytes divided by four.
 export proc estimate_tokens(history: List[Any], system: Str, prompt: Str) -> Int {
-  let total = bytes.from_text(transcript(history)).len() + bytes.from_text(system).len() + bytes.from_text(prompt).len()
+  let total = transcript_bytes(history) + system.byte_len() + prompt.byte_len()
   (total + TOKEN_BYTES - 1) / TOKEN_BYTES
 }
 
@@ -206,8 +240,9 @@ proc tighter_summary_bound(system: Str, prompt: Str, compaction: identity.Compac
 ## The caller holds the session writer lock and a settled session. Each round summarizes the
 ## full effective history with a bounded transcript and summary; a summary over MAX_SUMMARY_BYTES
 ## fails, and a later round whose reply misses its tighter bound leaves the previous record in place.
-export proc auto_before_turn(cmd: identity.Ask, session: Str, workspace: Str, history: List[Any], system: Str, prompt: Str, cancel: Path?, global_cancel: Path?, deadline: Int?) -> Result[Auto, Error] {
+export proc auto_before_turn(cmd: identity.Ask, session: Str, workspace: Str, history: List[Any], system: Str, prompt: Str, cancel: Path?, global_cancel: Path?, deadline: Int?, cursor: store.Cursor? = null) -> Result[Auto, Error] {
   let s = store.Store(home: cmd.home, id: session, workspace:, provider: cmd.provider, model: cmd.model)
+  var live = store.cursor_for(s, cursor)?
   let ask = auto_ask(cmd, session, workspace)
   var current = history
   var inputs = 0
@@ -216,7 +251,7 @@ export proc auto_before_turn(cmd: identity.Ask, session: Str, workspace: Str, hi
   var previous_bound = MAX_SUMMARY_BYTES
   loop {
     let messages: List[Any] = [@current, {role: "user", content: prompt}]
-    let projection = store.project_submit(s, messages)?
+    let projection = store.cursor_project_submit(live, messages)?
     let limit = cmd.compaction.threshold_bytes ?? store.MAX_LOG
     let over_journal = projection > store.MAX_LOG or projection > limit
     let over_tokens = tokens_over(current, system, prompt, cmd.compaction)
@@ -231,15 +266,16 @@ export proc auto_before_turn(cmd: identity.Ask, session: Str, workspace: Str, hi
     let hint: Int? = if bound < MAX_SUMMARY_BYTES { bound } else { null }
     let draft = request_summary(ask, current, session, workspace, "", hint, cancel, global_cancel, deadline)?
     break when draft.summary.byte_len() > bound
-    let recorded = commit_summary(s, current, draft, ask)?
-    current = store.history(s)?
+    live = store.cursor_compact(live, store.CompactionRecord(summary: draft.summary, summarized: current.len(), model: ask.model, provider: ask.provider, usage: draft.rows))?
+    let recorded = Outcome(summarized: current.len(), inputs: draft.inputs, outputs: draft.outputs, summary: draft.summary)
+    current = store.cursor_history(live)
     inputs += recorded.inputs
     outputs += recorded.outputs
     rounds += [recorded]
     previous_bound = bound
   }
   let final_messages: List[Any] = [@current, {role: "user", content: prompt}]
-  let projected = store.project_turn(s, final_messages)?
+  let projected = store.cursor_project_turn(live, final_messages)?
   fail "session log exceeds limit" when projected > store.MAX_LOG
-  Ok(Auto(history: current, inputs:, outputs:, rounds:))
+  Ok(Auto(history: current, inputs:, outputs:, rounds:, cursor: live))
 }
