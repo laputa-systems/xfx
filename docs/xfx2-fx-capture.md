@@ -65,6 +65,45 @@ no subagent turn, so FX's `Bring N subagent(s) into the fork?` question and
 child copies are read from the FX source, not frozen here. The manifest SHA-256
 is now `e5fd1449d874266b30260b9b6bbc01ed5fcf612200b920b54aeee2b69e94af5a` (was
 `3a15d1c1…`).
+**Model-control cases (2027-01-03, macOS only for now).** The macOS capture
+`tests/fx-parity/` gained four cases recorded from the same FX binary
+(`dd461d7f…`) with `capture.ts --record --attempts 2 --only
+G13-model-picker-effort-persist,G14-effort-command,G15-fast-mode-settings,G16-provider-catalog`
+(merged into the manifest and keeping the frozen cases unchanged), so the
+macOS capture now holds 65 cases / 199 checkpoints (manifest SHA-256
+`b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21`): `G13-model-picker-effort-persist` (6 checkpoints; tape
+`6050be02…`: the picker with two catalog models that declare reasoning levels,
+the second model selected, the inline effort column under
+`/model openai/gpt-5-mini ` with its six-row block, the column moved to `high`
+with the statusline previewing `gpt-5-mini · high`, the picked screen with
+`» Switched to openai/gpt-5-mini (effort: high, speed: normal)`, the
+`model=process_override` notice and the `effort: high` statusline, and a turn
+whose gateway request carries `"reasoning":"high"`),
+`G14-effort-command` (5; `27f9f397…`: the `/effort` menu
+`Effort 5  openai/gpt-5` with `default  current`, the highlight moved to
+`high`, `» Reasoning effort set to high for openai/gpt-5` with the `high`
+statusline, `» Reasoning effort set to default for openai/gpt-5`, and the
+statusline note `effort: bogus is not available for openai/gpt-5; levels:
+default, low, medium, high, xhigh`), `G15-fast-mode-settings` (7;
+`8697e313…`: `/settings` on the Fast mode row with `Reasoning effort` and
+both speed rows listing their options, Right showing the hint-row note
+`fast: on`, Right on Ultrafast mode with `ultrafast: requested on`, the closed
+statusline with the truecolor `⚡︎` mark and note, a turn whose gateway request
+asks `providerOptions.openai.serviceTier = "ultrafast"` and
+`providerOptions.gateway.only = ["openai"]`, `/fast on` with `fast: on`, and a
+turn asking `providerOptions.gateway.speed = "fast"`), and
+`G16-provider-catalog` (3; `6ef3de14…`: `/model` listing the profile's model
+and one only the gateway catalog serves, the row moved, and `Switched to
+openai/gpt-5-mini (effort: default, speed: normal)` saved to `models.gateway`).
+The cases declare each catalog model's capabilities (`catalog` on the case:
+reasoning levels, Fast, Ultrafast), which the fake gateway serves as AI
+Gateway catalog entries at `/coding-agent/v1/models`; the gateway route's
+finish event echoes the tier a request asked for
+(`providerMetadata.gateway.serviceTier`), so FX does not show its
+unconfirmed-Ultrafast warning. The case scripts assert on `settings.json` and
+the recorded request bodies during both the FX recording and the XFX compare.
+The Linux manifests are not re-recorded yet and still hold the original 46
+cases; they are re-recorded on Linux later by the captain.
 
 - `tests/fx-parity/manifest.json` — reference metadata: FX binary path and
   SHA-256, version, build revision, source checkout revision, host and tmux

@@ -242,7 +242,7 @@ proc serve_compaction_requests(listener: TcpListener, title_log: Path) {
 
 proc drive_compaction_session(home: Path, work: Path, runtime: Path, root: Path, modules: Str) {
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let base_tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low"
+  let base_tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model"
   let pty_one = unix.open_pty()?
   defer unix.close_fd(pty_one.master)
   defer unix.close_fd(pty_one.replica)

@@ -167,6 +167,9 @@ export type SettingValues = {
   prompt_history: Bool,
   rex_session_rename: Bool,
   sound_level: Str,
+  effort_levels: List[Str],
+  fast_supported: Bool,
+  ultrafast_supported: Bool,
 }
 
 pure on_off(flag: Bool) -> Str {
@@ -176,8 +179,13 @@ pure on_off(flag: Bool) -> Str {
 ## The 15 settings rows /settings lists, with the current value of each (`settings_catalog`
 ## `settingId` rows and value lists).
 export pure settings(values: SettingValues) -> List[Setting] {
-  let fast_options: List[Str] = if values.fast_mode { ["off", "on"] } else { ["off"] }
-  let ultrafast_options: List[Str] = if values.ultrafast_mode { ["off", "on"] } else { ["off"] }
+  # FX's `optionCount`: the effort row offers `default` and the model's levels when the
+  # model declares any or a non-default effort is in use; the speed rows offer off/on
+  # when the model supports the mode or it is already on (`settings_catalog.zig`).
+  let levels = values.effort_levels
+  let effort_options: List[Str] = if levels.len() > 0 or values.effort.lower() != "default" { ["default", @levels] } else { [] }
+  let fast_options: List[Str] = if values.fast_supported or values.fast_mode { ["off", "on"] } else { [] }
+  let ultrafast_options: List[Str] = if values.ultrafast_supported or values.ultrafast_mode { ["off", "on"] } else { [] }
   [
     Setting(label: "Status line context", options: ["off", "on"], value: on_off(values.statusline_context)),
     Setting(label: "Status line session", options: ["off", "on"], value: on_off(values.statusline_session)),
@@ -186,7 +194,7 @@ export pure settings(values: SettingValues) -> List[Setting] {
     Setting(label: "Collapse tool calls", options: ["off", "on"], value: on_off(values.collapse_tool_calls)),
     Setting(label: "Message background", options: ["off", "on"], value: on_off(values.message_background)),
     Setting(label: "Model", options: [], value: values.model),
-    Setting(label: "Reasoning effort", options: [], value: values.effort),
+    Setting(label: "Reasoning effort", options: effort_options, value: values.effort),
     Setting(label: "Fast mode", options: fast_options, value: on_off(values.fast_mode)),
     Setting(label: "Ultrafast mode", options: ultrafast_options, value: on_off(values.ultrafast_mode)),
     Setting(label: "Permission mode", options: ["ask", "auto", "full access"], value: values.permission_mode),
@@ -302,6 +310,8 @@ export enum Action {
   HelpMenu,
   SettingsMenu,
   ModelPicker,
+  EffortCommand(Str),
+  FastCommand(Str),
   ThemeArgList,
   PickTheme(Str),
   AgentsMenu,
@@ -336,6 +346,8 @@ export pure action(text: Str) -> Action {
     "/help" => HelpMenu
     "/settings" => SettingsMenu
     "/model" => ModelPicker
+    "/effort" => EffortCommand(rest)
+    "/fast" => FastCommand(rest)
     "/theme" => if rest.is_empty() { ThemeArgList } else { PickTheme(rest) }
     "/agents" => AgentsMenu
     "/skills" => SkillsMenu

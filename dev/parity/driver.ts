@@ -9,7 +9,7 @@ import { Buffer } from "node:buffer";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { FAKE_MODEL, startGateway, type Gateway } from "./gateway";
+import { FAKE_MODEL, startGateway, type CatalogModel, type Gateway } from "./gateway";
 
 export const STDOUT = 1;
 export const STDIN = 2;
@@ -368,8 +368,10 @@ export class Session {
     tapePath?: string;
     /// The provider catalog the fake gateway serves (default `openai/gpt-5` alone).
     models?: string[];
+    /// The catalog entries with their capabilities (reasoning levels, fast, ultrafast).
+    catalog?: CatalogModel[];
   }): Promise<Session> {
-    const gateway = startGateway(opts.models);
+    const gateway = startGateway(opts.models, opts.catalog);
     const args = opts.args ?? [];
     const tapePath = opts.tapePath ?? opts.run.tape;
     let tmux: Tmux | undefined;

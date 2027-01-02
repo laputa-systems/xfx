@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { FIXED_ENV, RESIZE, STDOUT, shellQuote, until, writeTape, type Checkpoint, type Run, type TapeFrame } from "./driver";
-import { XFX_MODEL, startChatGateway, type Gateway } from "./gateway";
+import { XFX_MODEL, startChatGateway, type CatalogModel, type Gateway } from "./gateway";
 import { normalizeCells, type Cells, type Substitution } from "./expect";
 
 /// Where XFX runs from: the pinned debug runtime pair + module cache under the
@@ -57,10 +57,48 @@ export type XfxMode = "ask" | "auto" | "full-access";
 /// - ask: FX asks a person about every action with no explicit rule; XFX's ask
 ///   mode prompts for every rule marked `ask` and denies unset keys.
 /// - auto: no rules, so XFX's auto defaults apply (read/edit run, the rest ask).
-export function xfxSettings(gateway: Gateway, mode: XfxMode, models: string[] = [XFX_MODEL]): object {
+/// `xfxProvider` picks the provider the case runs XFX on: the default `omlx` is a
+/// keyless loopback `openai-chat-completions` connection (`/v1/chat/completions`),
+/// and `gateway` a loopback AI Gateway connection (`vercel-ai-gateway`, FX's
+/// `/v4/ai/language-model` plus the `/coding-agent/v1/models` catalog) — the route
+/// whose catalog declares reasoning levels, Fast and Ultrafast mode.
+/// A context window of a gateway-route model follows FX's built-in sizes
+/// (`vercel_model_policy.contextWindowSize`): 256000 for openai/gpt-5 models, 1000000
+/// for anthropic Claude 4.6+ models.
+export function xfxSettings(
+  gateway: Gateway,
+  mode: XfxMode,
+  models: string[] = [XFX_MODEL],
+  xfxProvider: "omlx" | "gateway" = "omlx",
+  catalog?: CatalogModel[],
+): object {
   const permission =
     mode === "ask" ? { read: "ask", edit: "ask", shell: "ask", toolbox: "ask", subagent: "ask" } : {};
   const configured = models[0] ?? XFX_MODEL;
+  const contextOf = (id: string): number => {
+    const listed = catalog?.find((entry) => entry.id === id)?.context_window;
+    if (listed !== undefined) return listed;
+    if (id.startsWith("anthropic/")) return 1_000_000;
+    return 256_000;
+  };
+  const metadata = Object.fromEntries(models.map((id) => [id, { context_window: contextOf(id), max_output_tokens: 8192 }]));
+  if (xfxProvider === "gateway") {
+    return {
+      provider: "gateway",
+      auto_upgrade: false,
+      providers: {
+        gateway: {
+          protocol: "vercel-ai-gateway",
+          base_url: `${gateway.baseUrl}/v1`,
+          auth: { type: "none" },
+          model_metadata: metadata,
+        },
+      },
+      models: { gateway: configured },
+      tools: ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"],
+      permission,
+    };
+  }
   return {
     provider: "omlx",
     auto_upgrade: false,
@@ -69,7 +107,7 @@ export function xfxSettings(gateway: Gateway, mode: XfxMode, models: string[] = 
         protocol: "openai-chat-completions",
         base_url: `${gateway.baseUrl}/v1`,
         auth: { type: "none" },
-        model_metadata: Object.fromEntries(models.map((id) => [id, { context_window: 256000, max_output_tokens: 8192 }])),
+        model_metadata: metadata,
       },
     },
     models: { omlx: configured },
@@ -184,9 +222,13 @@ export class XfxSession {
     waitTimeoutMs?: number;
     /// The model catalog the case declares (the first is the configured model).
     models?: string[];
+    /// The catalog entries with their capabilities (reasoning levels, fast, ultrafast).
+    catalog?: CatalogModel[];
+    /// The provider the case runs XFX on: `omlx` chat-completions (default) or `gateway`.
+    xfxProvider?: "omlx" | "gateway";
   }): Promise<XfxSession> {
-    const models = opts.models ?? [XFX_MODEL];
-    const gateway = startChatGateway(models[0] ?? XFX_MODEL, models);
+    const models = opts.models ?? (opts.catalog !== undefined && opts.catalog.length > 0 ? opts.catalog.map((entry) => entry.id) : [XFX_MODEL]);
+    const gateway = startChatGateway(models[0] ?? XFX_MODEL, models, opts.catalog);
     const tapePath = opts.tapePath ?? opts.run.tape;
     const session = new XfxSession(
       opts.run,
@@ -201,7 +243,10 @@ export class XfxSession {
       opts.waitTimeoutMs ?? 4_000,
     );
     try {
-      writeFileSync(join(opts.run.fxHome, "settings.json"), `${JSON.stringify(xfxSettings(gateway, opts.mode, models))}\n`);
+      writeFileSync(
+        join(opts.run.fxHome, "settings.json"),
+        `${JSON.stringify(xfxSettings(gateway, opts.mode, models, opts.xfxProvider ?? "omlx", opts.catalog))}\n`,
+      );
       const env: Record<string, string> = {
         PATH: FIXED_ENV.PATH,
         LANG: FIXED_ENV.LANG,

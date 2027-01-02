@@ -257,7 +257,7 @@ proc read_pipe_until(fd: Int, collected: Str, needle: Str, attempts: Int) -> Res
 proc drive_tui(root: Path, modules: Str, home: Path, work: Path, session_id: Str) -> Result[Str, Error] {
   let xsh = root / ".work/tmp/xsh/target/debug/xsh"
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let command = f"cd '{work}' && env -i {env} '{xsh}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low --resume {session_id} 2>{home}/tui.err; echo tui=$? > '{home}/status.txt'"
+  let command = f"cd '{work}' && env -i {env} '{xsh}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --resume {session_id} 2>{home}/tui.err; echo tui=$? > '{home}/status.txt'"
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
@@ -370,7 +370,7 @@ test auto_compaction_compaction_only_session_resumes_in_tui_and_acp {
     write_settings(home, 9, 131072, {auto: false})
     let xsh = root / ".work/tmp/xsh/target/debug/xsh"
     let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-    let command = f"cd '{work}' && env -i {env} '{xsh}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low --resume {session_id} 2>{home}/tui.err; echo tui=$? > '{home}/status.txt'"
+    let command = f"cd '{work}' && env -i {env} '{xsh}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --resume {session_id} 2>{home}/tui.err; echo tui=$? > '{home}/status.txt'"
     let pty = unix.open_pty()?
     defer unix.close_fd(pty.master)
     defer unix.close_fd(pty.replica)

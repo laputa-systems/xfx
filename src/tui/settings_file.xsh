@@ -28,6 +28,7 @@ export type Values = {
   rex_session_rename: Bool,
   sound_level: Str,
   fast_mode: Bool,
+  ultrafast_mode: Bool,
   effort: Str?,
   permission_mode: Str?,
   theme: Str?,
@@ -141,6 +142,30 @@ export pure cycle_sound(current: Str, delta: Int) -> Str {
   options[next]
 }
 
+## Save a model pick, or a speed change, as FX's `finishPickerChoiceFrom` and `/fast` do in
+## one patch: the provider's model under `models` and the provider itself, the chosen
+## `effort` (null to leave it as it is), `fast_mode` and `ultrafast_mode`, and FX's
+## `fast_mode_model_bound` (a patch that names the model and fast mode binds them).
+export proc set_model_pick(home: Path, provider: Str, model: Str, effort: Str?, fast_mode: Bool, ultrafast_mode: Bool) -> Result[Unit, Error] {
+  var changes: List[Change] = [
+    Change(path: ["models", provider], value: model),
+    Change(path: ["provider"], value: provider),
+    Change(path: ["fast_mode"], value: fast_mode),
+    Change(path: ["ultrafast_mode"], value: ultrafast_mode),
+    Change(path: ["fast_mode_model_bound"], value: true),
+  ]
+  if let chosen = effort {
+    changes += [Change(path: ["effort"], value: chosen)]
+  }
+  update(home, changes)
+}
+
+## Save the reasoning effort setting (`auto` for the model's default, else the level name),
+## as FX's `putString(..., "effort", value.label())` writes it.
+export proc set_effort(home: Path, value: Str) -> Result[Unit, Error] {
+  set_str(home, ["effort"], value)
+}
+
 ## Save the permission mode; full access also records FX's `yolo_acknowledged`.
 export proc set_permission_mode(home: Path, mode: Str) -> Result[Unit, Error] {
   var changes: List[Change] = [Change(path: ["permission_mode"], value: mode)]
@@ -166,7 +191,7 @@ export proc load(home: Path) -> Values {
     statusline_context: true, statusline_session: false, statusline_workspace: false,
     slash_menu_categories: true, collapse_tool_calls: false, message_background: false,
     session_titles: true, prompt_history: true, rex_session_rename: true,
-    sound_level: "off", fast_mode: false, effort: null, permission_mode: null, theme: null, status_line: {},
+    sound_level: "off", fast_mode: false, ultrafast_mode: false, effort: null, permission_mode: null, theme: null, status_line: {},
   )
   let root = root_of(home) ?? { |_| return fallback }
   var models: Map[Str] = {}
@@ -198,6 +223,7 @@ export proc load(home: Path) -> Values {
     rex_session_rename: bool_at(root, ["rex_session_rename"], true),
     sound_level: sound_level(root),
     fast_mode: bool_at(root, ["fast_mode"], false),
+    ultrafast_mode: bool_at(root, ["ultrafast_mode"], false),
     effort: if effort is Str { if let Ok(text) = effort.require(Str) { text } else { null } } else { null },
     permission_mode: if permission is Str { if let Ok(text) = permission.require(Str) { text } else { null } } else { null },
     theme: if theme is Str { if let Ok(text) = theme.require(Str) { text } else { null } } else { null },

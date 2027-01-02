@@ -4,10 +4,10 @@
 // resumes. Each case runs FX 0.0.21 in a tmux pane against the loopback fake
 // gateway in gateway.ts.
 import { Buffer } from "node:buffer";
-import { chmodSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Run, Session } from "./driver";
-import { Reply, editFileCall, gate, readFileCall, shellCall, writeFileCall, type Part } from "./gateway";
+import { Reply, editFileCall, gate, readFileCall, shellCall, writeFileCall, type CatalogModel, type Part } from "./gateway";
 
 export type CaseContext = {
   s: Session;
@@ -74,6 +74,13 @@ export type CaseDef = {
   /// The model catalog the case's fake provider serves (FX's `/models` catalog and XFX's
   /// profile `model_metadata`); the first model is the configured one.
   models?: string[];
+  /// The catalog entries with the capabilities each model declares (reasoning effort
+  /// levels, Fast and Ultrafast mode), served to FX and XFX's gateway route at
+  /// `/coding-agent/v1/models`.
+  catalog?: CatalogModel[];
+  /// The provider XFX runs on for the case: the default `omlx` chat-completions
+  /// connection, or `gateway` (FX's AI Gateway route with the same loopback fake).
+  xfxProvider?: "omlx" | "gateway";
   /// Runs inside the case run directory before FX launches.
   setup?: (ctx: SetupContext) => void | Promise<void>;
   run(ctx: CaseContext): Promise<void>;
@@ -86,6 +93,30 @@ async function waitText(s: Session, text: string | RegExp): Promise<void> {
 
 async function cp(s: Session, name: string, quietMs?: number): Promise<void> {
   await s.checkpoint(name, quietMs);
+}
+
+/// The profile settings.json a case run wrote, parsed.
+function settingsOf(run: Run): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(run.fxHome, "settings.json"), "utf8")) as Record<string, unknown>;
+}
+
+/// The newest model-turn request body the fake gateway recorded (skipping title
+/// generation and safety-review side calls), parsed.
+function lastTurnBody(s: Session): Record<string, unknown> {
+  for (let index = s.gateway.bodies.length - 1; index >= 0; index -= 1) {
+    const raw = s.gateway.bodies[index]!;
+    if (raw.includes("Generate a short title") || raw.includes('"permission_decision"')) continue;
+    return JSON.parse(raw) as Record<string, unknown>;
+  }
+  throw new Error("no model turn request recorded by the gateway");
+}
+
+/// A nested object at `key`, or an empty record.
+function objectAt(value: Record<string, unknown> | undefined, key: string): Record<string, unknown> {
+  const found = value?.[key];
+  return found !== undefined && found !== null && typeof found === "object" && !Array.isArray(found)
+    ? (found as Record<string, unknown>)
+    : {};
 }
 
 const PROMPT_REPLY = "replies settle the turn";
@@ -1005,6 +1036,168 @@ export const cases: CaseDef[] = [
     },
   },
   // --- Pickers, settings, theme files and fork (XFX-2 pickers/theme/fork lane) ---------
+  // --- Model controls: reasoning effort, fast/ultrafast and catalog discovery ---------
+  {
+    id: "G13-model-picker-effort-persist",
+    row: "G",
+    title: "/model picks a model with reasoning levels, the effort column picks high, and the next turn sends it",
+    cols: 100,
+    rows: 30,
+    models: ["openai/gpt-5", "openai/gpt-5-mini"],
+    catalog: [
+      { id: "openai/gpt-5", reasoning: ["low", "medium", "high", "xhigh"] },
+      { id: "openai/gpt-5-mini", reasoning: ["low", "medium", "high"] },
+    ],
+    xfxProvider: "gateway",
+    async run({ s, run }) {
+      await s.write("/model");
+      await s.write("\r");
+      await waitText(s, "Provider catalog");
+      await cp(s, "picker");
+      await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "picker-second-model");
+      await s.write("\r");
+      await s.settle(300);
+      await cp(s, "effort-column");
+      await s.write("\x1b[B");
+      await s.write("\x1b[B");
+      await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "effort-column-high");
+      await s.write("\r");
+      await waitText(s, "Switched to openai/gpt-5-mini (effort: high, speed: normal)");
+      await cp(s, "picked");
+      const saved = settingsOf(run);
+      if (saved.effort !== "high") throw new Error(`settings effort after the pick: ${JSON.stringify(saved.effort)}`);
+      if (objectAt(saved, "models").gateway !== "openai/gpt-5-mini") throw new Error(`settings models.gateway: ${JSON.stringify(objectAt(saved, "models"))}`);
+      if (saved.fast_mode_model_bound !== true) throw new Error(`settings fast_mode_model_bound: ${JSON.stringify(saved.fast_mode_model_bound)}`);
+      s.gateway.queue(new Reply([{ text: "PICKED_REPLY" }]));
+      await s.submit("after the pick");
+      await waitText(s, "PICKED_REPLY");
+      await cp(s, "turn-after-pick");
+      const turn = lastTurnBody(s);
+      if (turn.reasoning !== "high") throw new Error(`request reasoning after the pick: ${JSON.stringify(turn.reasoning)}`);
+    },
+  },
+  {
+    id: "G14-effort-command",
+    row: "G",
+    title: "/effort lists the model's levels, sets one, reports an unknown one and returns to default",
+    cols: 100,
+    rows: 30,
+    models: ["openai/gpt-5"],
+    catalog: [{ id: "openai/gpt-5", reasoning: ["low", "medium", "high", "xhigh"] }],
+    xfxProvider: "gateway",
+    async run({ s, run }) {
+      await s.write("/effort");
+      await s.write("\r");
+      await waitText(s, "Effort 5");
+      await cp(s, "effort-menu");
+      await s.write("\x1b[B");
+      await s.write("\x1b[B");
+      await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "effort-menu-high");
+      await s.write("\r");
+      await waitText(s, "Reasoning effort set to high for openai/gpt-5");
+      await cp(s, "effort-set");
+      if (settingsOf(run).effort !== "high") throw new Error(`settings effort after /effort high: ${JSON.stringify(settingsOf(run).effort)}`);
+      await s.write("/effort default");
+      await s.write("\r");
+      await waitText(s, "Reasoning effort set to default for openai/gpt-5");
+      await cp(s, "effort-default");
+      if (settingsOf(run).effort !== "auto") throw new Error(`settings effort after /effort default: ${JSON.stringify(settingsOf(run).effort)}`);
+      await s.write("/effort bogus");
+      await s.write("\r");
+      await waitText(s, "bogus is not available for openai/gpt-5");
+      await cp(s, "effort-unknown");
+    },
+  },
+  {
+    id: "G15-fast-mode-settings",
+    row: "G",
+    title: "/settings Fast mode and /ultrafast turn the speed on, the statusline marks it and the request carries it",
+    cols: 100,
+    rows: 30,
+    models: ["openai/gpt-5"],
+    catalog: [{ id: "openai/gpt-5", reasoning: ["low", "medium", "high"], fast: true, ultrafast: true }],
+    xfxProvider: "gateway",
+    async run({ s, run }) {
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      for (let step = 0; step < 8; step += 1) await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "fast-row");
+      await s.write("\x1b[C");
+      await waitText(s, "fast: on");
+      await cp(s, "fast-on");
+      // The launch's model came from FX_MODEL (a process override), so Fast mode applies
+      // to this run but is not saved (`session_commands.savesModeChange`).
+      if ("fast_mode" in settingsOf(run)) throw new Error(`settings fast_mode after the override-run toggle: ${JSON.stringify(settingsOf(run).fast_mode)}`);
+      await s.write("\x1b[B");
+      await s.settle(150);
+      await s.write("\x1b[C");
+      await waitText(s, "ultrafast: requested on");
+      await cp(s, "ultrafast-on");
+      await s.write("\x1b");
+      await s.settle();
+      await cp(s, "ultrafast-on-closed");
+      s.gateway.queue(new Reply([{ text: "ULTRAFAST_REPLY" }]));
+      await s.submit("with ultrafast");
+      await waitText(s, "ULTRAFAST_REPLY");
+      await cp(s, "turn-ultrafast");
+      const ultrafastTurn = lastTurnBody(s);
+      const ultraOptions = objectAt(ultrafastTurn, "providerOptions");
+      if (objectAt(ultraOptions, "openai").serviceTier !== "ultrafast") {
+        throw new Error(`ultrafast request providerOptions.openai.serviceTier: ${JSON.stringify(ultraOptions)}`);
+      }
+      if (JSON.stringify(objectAt(ultraOptions, "gateway").only) !== JSON.stringify(["openai"])) {
+        throw new Error(`ultrafast request providerOptions.gateway.only: ${JSON.stringify(objectAt(ultraOptions, "gateway"))}`);
+      }
+      if (objectAt(ultraOptions, "gateway").speed !== undefined) throw new Error("ultrafast request also asked for fast speed");
+      await s.write("/fast on");
+      await s.write("\r");
+      await waitText(s, "fast: on");
+      await cp(s, "fast-on-again");
+      s.gateway.queue(new Reply([{ text: "FAST_REPLY" }]));
+      await s.submit("with fast");
+      await waitText(s, "FAST_REPLY");
+      await cp(s, "turn-fast");
+      const fastTurn = lastTurnBody(s);
+      const fastOptions = objectAt(fastTurn, "providerOptions");
+      if (objectAt(fastOptions, "gateway").speed !== "fast") {
+        throw new Error(`fast request providerOptions.gateway.speed: ${JSON.stringify(fastOptions)}`);
+      }
+      if (objectAt(fastOptions, "openai").serviceTier !== undefined) throw new Error("fast request also asked for the ultrafast tier");
+    },
+  },
+  {
+    id: "G16-provider-catalog",
+    row: "G",
+    title: "/model lists the models the provider catalog serves and picks one only the server lists",
+    cols: 100,
+    rows: 30,
+    models: ["openai/gpt-5"],
+    catalog: [{ id: "openai/gpt-5", reasoning: ["low", "medium", "high", "xhigh"] }, { id: "openai/gpt-5-mini" }],
+    xfxProvider: "gateway",
+    async run({ s, run }) {
+      await s.write("/model");
+      await s.write("\r");
+      await waitText(s, "Provider catalog");
+      await cp(s, "catalog-models");
+      await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "catalog-second-model");
+      await s.write("\r");
+      await waitText(s, "Switched to openai/gpt-5-mini (effort: default, speed: normal)");
+      await cp(s, "picked-discovered-model");
+      if (objectAt(settingsOf(run), "models").gateway !== "openai/gpt-5-mini") {
+        throw new Error(`settings models.gateway after picking the discovered model: ${JSON.stringify(objectAt(settingsOf(run), "models"))}`);
+      }
+    },
+  },
   {
     id: "G10-picker-applies-model",
     row: "G",

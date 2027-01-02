@@ -40,6 +40,8 @@ export type Config = {
   rules: permission.Scope,
   extra_tools: List[Any],
   auth_path: Str? = null,
+  fast_mode: Bool = false,
+  ultrafast_mode: Bool = false,
 }
 
 ## One tool call supplied by a provider reply.
@@ -133,19 +135,20 @@ export proc config_of(cmd: identity.Ask, session: Str, workspace: Str, schemas: 
     effort: identity.effort_name(cmd.effort), timeout_ms: cmd.timeout_ms, steps: cmd.steps,
     interactive: cmd.mode == .Acp or cmd.mode == .Interactive, system:, tools: cmd.tools, policy: cmd.policy,
     permission_mode: cmd.permission_mode, rules: cmd.rules, extra_tools: schemas, auth_path: cmd.auth_path,
+    fast_mode: cmd.fast_mode, ultrafast_mode: cmd.ultrafast_mode,
   ))
 }
 
 ## Rebuild the validated Ask record an executor uses for provider exchange.
 export proc ask_of(config: Config) -> Result[identity.Ask, Error] {
   let route = identity.route_of_name(config.route)?
-  let effort = identity.effort_of(config.effort)?
+  let effort = identity.effort_of_any(config.effort)?
   Ok(identity.Ask(
     home: p"", provider: config.provider, route:, url: config.url, model: config.model, effort:, prompt: "",
     mode: if config.interactive { .Acp } else { .Text }, resume: null, save: false, steps: config.steps,
     timeout: time.millis(config.timeout_ms), timeout_ms: config.timeout_ms, rules: config.rules, policy: config.policy,
     permission_mode: config.permission_mode, workspace: config.workspace, mcp_limit: 8, system: config.system,
-    tools: config.tools, auth_path: config.auth_path,
+    tools: config.tools, auth_path: config.auth_path, fast_mode: config.fast_mode, ultrafast_mode: config.ultrafast_mode,
   ))
 }
 

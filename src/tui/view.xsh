@@ -38,6 +38,11 @@ export type Chrome = {
   theme_palette: commands.Palette? = null,
   collapse_tool_calls: Bool = false,
   message_background: Bool = false,
+  # FX's Fast and Ultrafast statusline marks (`⚡︎`, yellow for Ultrafast) and whether the
+  # terminal takes truecolor (`render.zig` `ultrafastMarkerStyle`).
+  fast_indicator: Bool = false,
+  ultrafast_indicator: Bool = false,
+  truecolor: Bool = true,
 }
 
 ## One painted frame: rows from the top of the screen, the composer cursor (0-based) and
@@ -644,8 +649,23 @@ pure workspace_identity(label: Str, branch: Str, budget: Int) -> Str {
   "…" + suffix_cells(label, budget - 1)
 }
 
-# The statusline text composed within limit: mode label, model, effort, session title,
-# context, cache hit, auto-compaction, session usage and workspace identity, in FX's order.
+# Append one status segment, with FX's `appendStatusSegment`: separated by ` · ` only when
+# the row already holds something (a dropped mode label leaves the model at column 0).
+pure segment(row: style.Row, text: Str, st: style.Style) -> style.Row {
+  return style.append(row, text, st) when row.is_empty()
+  style.append(row, " · " + text, st)
+}
+
+# The Fast/Ultrafast mark style: FX's yellow truecolor when the terminal takes truecolor,
+# the 256-colour fallback otherwise (`render.zig` `ultrafastMarkerStyle`).
+pure ultrafast_style(chrome: Chrome) -> style.Style {
+  return style.colour_hex("#ffcc00") when chrome.truecolor
+  style.colour(220)
+}
+
+# The statusline text composed within limit: mode label, model, effort, speed mark, session
+# title, context, cache hit, auto-compaction, session usage and workspace identity, in FX's
+# order (`render.zig` `buildHintLine` / `appendSessionStatusSegments`).
 pure status_left(view: screen.Screen, chrome: Chrome, limit: Int, palette: commands.Palette) -> style.Row {
   let dim = palette.statusline
   let label = pmode.mode_label(chrome.mode)
@@ -654,9 +674,16 @@ pure status_left(view: screen.Screen, chrome: Chrome, limit: Int, palette: comma
   if style.cells(label) + 3 + style.cells(model_label) <= limit {
     row = if chrome.mode is pmode.Ask { style.span(label, dim) } else { style.span(label, palette.accent) }
   }
-  row = style.append(row, f" · {model_label}", dim)
+  row = segment(row, model_label, dim)
   if let effort = chrome.effort {
-    row = style.append(row, f" · {effort}", dim)
+    row = segment(row, effort, dim)
+  }
+  if chrome.ultrafast_indicator {
+    # FX writes the separator in the statusline style and colours only the mark.
+    if !row.is_empty() { row = style.append(row, " · ", dim) }
+    row = style.append(row, "⚡︎", ultrafast_style(chrome))
+  } else if chrome.fast_indicator {
+    row = segment(row, "⚡︎", dim)
   }
   if chrome.statusline_session and !chrome.session_title.is_empty() {
     row = style.append(row, " · " + tui.cell_clip(chrome.session_title, SESSION_TITLE_CELLS), dim)

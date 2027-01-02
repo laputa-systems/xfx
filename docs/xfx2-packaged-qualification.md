@@ -472,3 +472,24 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   see [roadmap.md](roadmap.md) (2027-01-02 packaged XD delegation entry).
   Archives built before this change do not satisfy the new install check and
   must be rebuilt; publication of a release tag stays owner-gated.
+
+- **Manifest digest since the model controls lane (2027-01-03).** The macOS
+  reference `tests/fx-parity/manifest.json` gained `G13-model-picker-effort-persist`,
+  `G14-effort-command`, `G15-fast-mode-settings` and `G16-provider-catalog`
+  (recorded from the same FX binary `dd461d7f…`; see
+  [xfx2-fx-capture.md](xfx2-fx-capture.md)), merged with the fork-detail,
+  nav/settings, restored-rows and panels lanes, so its SHA-256 is now
+  `b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21`
+  (65 cases, 199 checkpoints; main's 61 cases / 178 checkpoints were
+  `dd5eeca3…`). The compare subset of the four new cases plus
+  `G05-settings-overlay`, `G06-model-picker`, `G10-picker-applies-model`,
+  `M01`–`M06` and `G01-boot-idle-80x24` passes exact on this host
+  (`--accepted dev/parity/accepted.json --wait-ms 30000`);
+  `dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid. The
+  Linux manifests (`tests/fx-parity-linux-x86_64` `943ea5d0…` and
+  `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the original 46
+  cases and lack the four model-control cases too; they will be re-recorded
+  on Linux later by the captain, and a packaged qualification re-run is
+  needed after that.
+
+- **Final merged manifest (2027-01-02, after the model controls lane).** With the pickers, fork, nav/settings, restored-history, panels and model-controls lanes merged, the macOS reference `tests/fx-parity/manifest.json` holds 65 cases / 199 checkpoints (SHA-256 `b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21`): the original 46 plus G10–G12, T12, T16, T14, T15, G17–G20, T13, S10–S12 and G13–G16. The Linux reference sets (`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) were re-recorded on the Linux hosts for the same cases, so all three sets hold 65 cases / 199 checkpoints; `dev/parity/accepted.json` (`770bb9d7…`) is unchanged. Archives built before this manifest are stale for qualification: rebuild the three archives at the merged main and re-run `dev/parity/qualify.sh` on each target.

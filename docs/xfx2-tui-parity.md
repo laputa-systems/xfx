@@ -124,8 +124,16 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
 
 - Mode label leads: `ask` in `fg=245`, `auto` and `full access` in `fg=252`,
   then ` · ` + the compact model label (`openai/gpt-5` → `gpt-5`, Claude ids
-  as `opus 4-7`) in `fg=245`, and the effort label when the model metadata
-  declares reasoning effort levels and the effort is not `low`.
+  as `opus 4-7`) in `fg=245`, then in FX's order (`render.zig`
+  `appendSessionStatusSegments`): the effort label when the model declares
+  reasoning effort levels and the effort in use is not the model's default
+  (`effectiveEffort`'s level, so a saved level the model lacks shows the level
+  it fits to), the Fast/Ultrafast mark `⚡︎` (`fg=245` for Fast, truecolor
+  `#ffcc00` or `fg=220` for Ultrafast, the separator before it in the
+  statusline colour), the session title, and the metric segments. The mode
+  label gives way first when the row is narrow (the model then starts at
+  column 0 with no leading separator), and the Fast mark is measured as two
+  cells like FX's `display_width` counts `⚡︎` (`src/tui/style.xsh` `cells`).
 - The saved `status_line` toggles drive the optional segments as FX's do
   (`render.zig` `appendSessionStatusSegments` and `app_render_runtime.zig`
   `buildStatuslineItems`): `status_line.session` (default off) appends the
@@ -606,10 +614,17 @@ classification.
   `advanceSelectionWithin` does). Reasoning effort, Fast mode and Ultrafast
   mode are shown with their current value but do not change on Left/Right yet
   (their controls belong to the model-controls lane).
-- **/model** (G06, G10): `models   < All >`, the profile's model rows (the
-  configured model, then the other model ids `providers.<provider>.model_metadata`
-  declares, sorted — XFX has no live provider catalog), blank, `  Provider
-  catalog: models from profile settings.`. Enter picks the highlighted model:
+- **/model** (G06, G10, G13, G16): `models   < All >`, the provider catalog's
+  model rows — the profile's declared models in settings order, then any model
+  only the provider lists (see "Model controls" below) — blank, `  Provider
+  catalog: models from profile settings.`. Enter on a model with reasoning
+  levels opens the inline **effort column** under `/model <id> ` (rows
+  `default` and the model's levels at the composer's cell column, the
+  highlighted one bold, the statusline previewing the picked model and level);
+  a model with no levels but a speed opens the **speed column** (`normal`,
+  `fast`, `ultrafast`) under `/model <id> default `; Enter on the effort row of
+  a model with a speed advances to the speed column, otherwise it commits. A
+  model with neither applies directly:
   it saves `models.<provider>` and `provider` in `settings.json`, updates the
   statusline model and context window from the model's metadata, and shows FX's
   announcement `» Switched to <model> (effort: default, speed: normal)` and,
@@ -799,23 +814,26 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   `.git/HEAD` directly and handles worktree `gitdir:` files and a repository
   above the workspace, but not packed refs or a detached HEAD length other than
   12 hex characters.
-- **Settings rows without their effect**: `/settings` Left/Right still leaves
-  Reasoning effort, Fast mode and Ultrafast mode unchanged (their controls are
-  the model-controls lane); every other row now changes and saves its setting
-  (see "Functional settings rows" for the effect each row has, including the
-  rows whose FX effect is only an audible cue or a Rex-tab rename). Choosing
-  the Model row replaces the settings overlay with the `/model` picker and
-  closes it on Enter where FX keeps the settings overlay open with a nested
-  model list. The `/settings` category tabs only cycle with Tab (the rows are
-  not filtered by the tab) and typing does not search the rows; the `←→ change`
-  values are the effect XFX carries.
-- **/model**: the picker lists the profile's configured model and the model ids
-  its `model_metadata` declares (there is no provider catalog fetch), and
-  choosing a model with reasoning-effort levels or speed modes does not open
-  FX's effort/fast option columns; the choice applies directly. A switch after
-  committed turns continues in a fork of the session under the new model
-  rather than keeping the source journal open, and the saved `models` map is
-  read back at the next launch only through `models.<provider>`.
+- **Model controls**: the `/model` picker columns filter by case-insensitive
+  characters in order where FX's `fuzzy_match` ranks by tier (exact, prefix,
+  substring, words, letters in order); the provider catalog is listed in the
+  profile's declared order and then the server's order, without FX's
+  `compareModelCatalogEntries` tier/provider ranking; `/model <query>` with an
+  argument still opens the picker instead of resolving the query directly; an
+  Esc in the inline effort/speed column clears the composer instead of
+  restoring the stashed draft; `/provider` (FX's credential sign-in picker)
+  and the Token Pass model handling are not implemented; the unconfirmed
+  Ultrafast warning row (`Ultrafast was requested, but Gateway did not confirm
+  it was served…`) is not shown when a gateway reply carries no confirmed
+  `serviceTier`; a launch `--effort` level a model does not list is not
+  checked against the catalog with FX's notice. The `/settings` overlay's
+  Model row replaces the overlay with the `/model` picker and closes it on
+  Enter where FX keeps the settings overlay open with a nested model list; the
+  `/settings` category tabs only cycle with Tab (the rows are not filtered by
+  the tab) and typing does not search the rows. A model switch after committed
+  turns continues in a fork of the session under the new model rather than
+  keeping the source journal open, and the saved `models` map is read back at
+  the next launch only through `models.<provider>`.
 - **Theme files**: the native `colors`/`syntax` slot schema is parsed and
   validated with FX's error wording; the renderer paints the slots it has
   (`statusline`, `dim`, `divider`, `hint`, `user_card_marker`, `accent` /
@@ -992,6 +1010,96 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   global settings (scope=global)` (G20); the value has no runtime effect until
   a Rex integration exists, and is documented here as such rather than left
   silently inert.
+## Model controls: reasoning effort, Fast/Ultrafast and the provider catalog (XFX-2 model controls lane)
+
+`src/tui/catalog.xsh` holds the provider model catalog the TUI lists and the capability
+rules FX applies to a model (`src/core/config/model_capabilities.zig`,
+`src/core/gateway/model_catalog.zig`):
+
+- **Catalog sources.** The profile's declared models come first, in `model_metadata` key
+  order (`json.declared_keys` on the settings text keeps the written order), each with
+  the reasoning levels its `reasoning_efforts` object lists (also its key order) and its
+  `context_window`. The provider's own list is merged in: on the AI Gateway route
+  (`vercel-ai-gateway`) the gateway catalog `GET <base_url origin>/coding-agent/v1/models`
+  (FX's `models_path`; entries carry `reasoning_options[].values` for levels, a
+  `fast_options` toggle or `pricing` for Fast mode, and an OpenAI-priced
+  `pricing.service_tiers.ultrafast` for Ultrafast mode), and on a configured connection
+  with `fetch_models: true` the OpenAI-style `GET <base_url>/models` id list
+  (`{data:[{id}]}` or a bare array, deduplicated in the server's order), appended after
+  the declared models as FX's `load_models` does. A failed or refused request leaves the
+  declared models (FX's `ConfiguredCatalog` fallback), so the picker still opens.
+- **Capabilities.** Levels drive `/effort`, the `/model` effort column, the settings
+  Reasoning effort row and the statusline effort label through FX's `effectiveEffortIn`:
+  the saved wish when the model lists it, else the highest listed level at or below it
+  on FX's ladder `none<minimal<low<medium<high<xhigh<max`, else the lowest listed level,
+  else the model's default (no effort sent). Fast mode is offered only for a model whose
+  catalog entry declares it, so never on a configured chat-completions connection (as in
+  FX); Ultrafast only on the gateway route for an `openai/` model whose entry is priced
+  for the tier (`ultrafastSupported`). A `-fast` model shows the Fast mark always and a
+  pick's speed reads `fast`. On the gateway route a model with no declared context window
+  takes FX's built-in size (`vercel_model_policy.contextWindowSize`: OpenAI GPT-5+ 256K,
+  the o-series 200K, other OpenAI ids 128K, Anthropic Opus/Sonnet/Fable 4.6+ 1M and
+  other Anthropic ids 200K, xAI 131072, Google 1M).
+- **Wire.** `identity.Effort` gains `Auto` (FX's `auto`/`adaptive`/`default`: no effort
+  sent on the gateway and subscription routes; the chat-completions route keeps XFX's
+  `low` default) and `Named(level)` for a level a catalog declares. A saved `effort`
+  setting or turn config parses through `effort_of_any`; CLI flags stay strict
+  (`unknown --effort`). `identity.Ask` and `step.Config` carry `fast_mode` and
+  `ultrafast_mode` (`step.ask_of` round-trips them for replay). The AI Gateway request
+  body now carries FX's fields: top-level `reasoning` only for a named effort,
+  `providerOptions.gateway.speed = "fast"` for Fast mode, and for Ultrafast
+  `providerOptions.gateway.only = ["openai"]` with
+  `providerOptions.openai.serviceTier = "ultrafast"` (and no `speed`); `providerOptions`
+  is omitted when neither mode is on. Chat Completions keeps `reasoning_effort` (the
+  level, or `low` for auto); the subscription route names `reasoning.effort` only when
+  the effort is not automatic.
+- **`/effort`** (G14). With no argument it opens FX's effort menu: `Effort N  <model>`,
+  a blank row, then `  default  current` and the model's levels with `current` on the
+  effort in use (at indent + widest label + 2), the selected row bold `fg=255`, the
+  hint `↑↓ navigate     enter use     esc close`. A model that declares no levels shows
+  the status note `effort: <model> has no levels to choose from`. Enter applies the
+  selected row, saves `effort` (`default` saves `auto`) and announces
+  `» Reasoning effort set to <level> for <model>` (FX's `selectEffort`; no extra saved
+  line when the write succeeds). `/effort <level>` applies a listed level, or shows FX's
+  note: `effort: <level> is not available for <model>; levels: default, …` for a level
+  the model lacks, and `effort: levels for <model>: default, …` for a word that is not a
+  level name.
+- **`/model`'s effort and speed columns** (G13). Enter in the `/model` overlay on a
+  model with reasoning levels closes the overlay, writes `/model <id> ` into the
+  composer and opens the inline effort column: `default` and the model's levels at the
+  composer's cell column, the selected row bold, no header or hint row (six rows
+  reserved as FX's `max_model_picker_rows`, unused rows blank between the column and the
+  bottom divider); Up/Down move, PageUp/PageDown page the rows (FX's picker page
+  step), typing filters by the tail of the composer text, Esc closes; a key the column
+  does not use (Ctrl+O and other shortcuts) closes it and keeps its own meaning. The
+  statusline previews the picked model and the highlighted level. Enter on an effort
+  row of a model with a speed advances to the speed column (`normal`, `fast`,
+  `ultrafast`) under `/model <id> <effort> `; otherwise it commits the pick as FX's
+  `finishPickerChoiceFrom` does: the model, effort (the saved wish is kept when the
+  person did not move off the highlighted level, FX's `untouched_effort`), Fast and
+  Ultrafast state apply, save in one patch (`models.<provider>`, `provider`, `effort`,
+  `fast_mode`, `ultrafast_mode`, `fast_mode_model_bound: true`) and announce
+  `» Switched to <model> (effort: <effective level>, speed: <normal|fast|ultrafast>)`; a
+  model with no levels and no speed applies directly. When the launch model came from a
+  process override (`FX_MODEL`, `--model`, `--provider`) the picker's save adds FX's
+  `» model picker: saved to global settings (scope=global); fresh sessions here use
+  higher-precedence model=process_override` line.
+- **Fast and Ultrafast modes** (G15). `/fast [on|off]` toggles or sets Fast mode with
+  FX's status note `fast: on|off` (a model without Fast mode:
+  `fast: This model does not come with a fast mode.`; anything else: `✗ usage: /fast
+  [on|off]`). The settings overlay's Fast mode and Ultrafast mode rows offer `off`/`on`
+  when the model supports the mode or it is on, and Left/Right toggles them. Fast on
+  turns Ultrafast off and Ultrafast on turns Fast off; Ultrafast shows FX's note
+  `ultrafast: requested on|off`. Both apply to the run at once and save
+  `fast_mode`/`ultrafast_mode` (with the bound flag) only when the launch model is not a
+  process override (FX's `savesModeChange`). The statusline shows `⚡︎` after the model
+  and effort, `fg=245` for Fast and truecolor `#ffcc00` (or `fg=220` without truecolor)
+  for Ultrafast. The fake gateway confirms the tier a request asked for in its finish
+  event's `providerMetadata.gateway.serviceTier`, so FX's unconfirmed-Ultrafast warning
+  row is not triggered.
+- **Settings and persistence.** `src/tui/settings_file.xsh` gains `ultrafast_mode` in
+  `Values`, `set_model_pick` (the picker/speed patch above, unknown keys kept) and
+  `set_effort` (`auto` or the level name).
 
 ## Harness changes (dev/parity, not the comparison)
 
@@ -1039,6 +1147,25 @@ a flag overrides it (`identity.service_permission_mode`, matching FX's
   (↑8 ↓20)` → `… · 0s (…)`, recap kept): FX's restored summary shows the
   stored turn duration, which varies from run to run.
 
+- `cases.ts` / `gateway.ts` / drivers (model controls lane): a case may name each
+  catalog model's capabilities (`catalog`: reasoning levels, Fast, Ultrafast),
+  which the fake serves as AI Gateway catalog entries at
+  `/coding-agent/v1/models` (FX and XFX's gateway route) and echoes in
+  `/v1/models`; a case may also run XFX on a loopback AI Gateway connection
+  (`xfxProvider: "gateway"`: profile `provider: "gateway"`,
+  `protocol: "vercel-ai-gateway"`, loopback `base_url`) whose chat endpoint is
+  `/v4/ai/language-model`, the same fake and protocol FX runs on. The gateway
+  route's reply echoes the tier a request asked for in its finish event
+  (`providerMetadata.gateway.serviceTier`), so FX's unconfirmed-Ultrafast warning
+  does not depend on how fast the host is. The new cases assert on
+  `settings.json` and the recorded request bodies inside the case script (the
+  same assertions run during the FX recording and the XFX compare): the pick's
+  saved `effort`/`models.<provider>`/`fast_mode_model_bound`, the override run's
+  unsaved `fast_mode`, and the gateway body's `reasoning`,
+  `providerOptions.gateway.speed`/`only` and `providerOptions.openai.serviceTier`.
+  No wait or key overrides were added.
+
+
 ## Reproduce
 
 ```sh
@@ -1049,8 +1176,10 @@ PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
   --only G01-boot-idle-80x24,G02-boot-idle-160x40,M01-full-access-idle,M02-yolo-alias-idle,M03-ask-idle,M04-auto-idle,M05-permissions-switching,M06-shift-tab-mode-cycle,C01-compose-wrap-edit-multiline,C02-bracketed-paste,C03-prompt-history-recall,C04-external-editor,T10-wide-narrow-reflow,T11-quit-ctrl-c-restore
 PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
   --only G10-picker-applies-model,G11-settings-toggle-persists,G12-theme-from-file,T12-fork-enter
+PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
+  --only G13-model-picker-effort-persist,G14-effort-command,G15-fast-mode-settings,G16-provider-catalog
 XSH_MODULE_PATH="$PWD/src:$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a" \
-  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh tests/tui-pickers.xsh tests/tui-permissions.xsh tests/tui-session.xsh tests/tui-qualification.xsh
+  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh tests/tui-pickers.xsh tests/tui-permissions.xsh tests/tui-session.xsh tests/tui-qualification.xsh tests/tui-model-controls.xsh
 ```
 
 `tests/tui.xsh` unit-tests the style, composer, screen, view and terminal

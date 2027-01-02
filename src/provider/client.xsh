@@ -76,11 +76,38 @@ proc responses_request(cmd: identity.Ask, messages: List[Any], tools: List[Any])
   fail "unsupported effort for the subscription route" if effort_name == "max"
   let translated = responses_input(messages)?
   let schemas = [responses_tool(tool)? for tool in tools]
-  var body: Map[Any] = {model: cmd.model, input: translated.input, store: false, stream: true, reasoning: {effort: effort_name}}
+  var body: Map[Any] = {model: cmd.model, input: translated.input, store: false, stream: true}
+  # FX names the effort only when it is not the model's default (`auto`).
+  if effort_name != "auto" { body["reasoning"] = {effort: effort_name} }
   if !translated.instructions.is_empty() { body["instructions"] = translated.instructions }
   if !schemas.is_empty() { body["tools"] = schemas }
   let headers = [Header(name: "Content-Type", value: "application/json")]
   Ok(Request(headers, json.encode(body)?))
+}
+
+# The effort XFX sends on Chat Completions: the chosen level, or XFX's default `low`
+# for FX's `auto` (which sends no effort on routes that omit the field).
+proc chat_effort(effort: identity.Effort) -> Str {
+  let name = identity.effort_name(effort)
+  return "low" when name == "auto"
+  name
+}
+
+# The AI Gateway route's request body: FX's v4 gateway shape (`prompt`, `tools`,
+# `reasoning`, `providerOptions`). Fast mode asks for `providerOptions.gateway.speed`
+# and Ultrafast for `providerOptions.gateway.only` plus the OpenAI `serviceTier`,
+# as FX's `vercel_protocol.writeProviderOptions` writes them.
+proc gateway_body(cmd: identity.Ask, prompt: List[Any]) -> Map[Any] {
+  let effort = identity.effort_name(cmd.effort)
+  var options: Map[Any] = {}
+  if effort != "auto" { options["reasoning"] = effort }
+  options["prompt"] = prompt
+  if cmd.ultrafast_mode {
+    options["providerOptions"] = {gateway: {only: ["openai"]}, openai: {serviceTier: "ultrafast"}}
+  } else if cmd.fast_mode {
+    options["providerOptions"] = {gateway: {speed: "fast"}}
+  }
+  options
 }
 
 proc broker_authorization() -> Result[Header, Error] {
@@ -141,22 +168,21 @@ export proc request(cmd: identity.Ask, messages: List[Any], session: Str, extra_
   for extra in extra_tools { tools += [extra] }
   return responses_request(cmd, messages, tools) when cmd.route == .Responses
   if cmd.route == .Gateway {
-    let prompt = collect {
-      for message in messages {
-        let line = message.require(Plain)?
-        yield {role: line.role, content: [{type: "text", text: line.content}]}
-      }
+    var prompt: List[Any] = []
+    for message in messages {
+      let line = message.require(Plain)?
+      prompt += [{role: line.role, content: [{type: "text", text: line.content}]}]
     }
     let extra: Map[Str] = {"ai-gateway-protocol-version": "0.0.1", "ai-language-model-specification-version": "4", "ai-language-model-streaming": "true", "ai-language-model-id": cmd.model, "x-session-id": session, "x-session-affinity": session}
     for {key, value} in extra {
       headers += [Header(name: key, value:)]
     }
-    return Ok(Request(headers:, body: json.encode({prompt, providerOptions: {gateway: {}}})?))
+    return Ok(Request(headers:, body: json.encode(gateway_body(cmd, prompt))?))
   }
-  let common = {model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning_effort: identity.effort_name(cmd.effort)}
+  let common = {model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning_effort: chat_effort(cmd.effort)}
   if cmd.route == .Router {
     let provider = {zdr: true, data_collection: "deny", require_parameters: true, allow_fallbacks: false, max_price: {prompt: "0.15", completion: "0.60"}}
-    let body = json.encode({model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning: {effort: identity.effort_name(cmd.effort)}, provider})?
+    let body = json.encode({model: cmd.model, stream: true, stream_options: {include_usage: true}, messages, tools, reasoning: {effort: chat_effort(cmd.effort)}, provider})?
     return Ok(Request(headers:, body:))
   }
   Ok(Request(headers:, body: json.encode(common)?))

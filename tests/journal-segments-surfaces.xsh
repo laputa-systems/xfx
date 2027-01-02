@@ -441,7 +441,7 @@ proc map_of_request(body: Str) -> Result[List[Any], Error] {
 proc drive_tui_resume(master: Int, replica: Int, tty_name: Str, home: Path, work: Path, runtime: Path, root: Path, modules: Str, session_id: Str, committed_before: store.Committed, summary_label: Str) {
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low --resume {session_id} 2>{home}/child.err"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --resume {session_id} 2>{home}/child.err"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'"])
   let _child = unix.spawn_with_tty(command, tty: tty_name)?
   # The restored statusline leaves compaction request tokens out of its totals.

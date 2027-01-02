@@ -220,7 +220,7 @@ proc drive_navigation(master: Int, replica: Int, tty_name: Str, home: Path, fx_h
   let saved = unix.tty_attrs(replica)?
   assert saved.echo and !saved.raw
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model 2>{home}/child.err"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{work}' && {tui}; echo tui=$? > '{home}/status.txt'"])
   let _child = unix.spawn_with_tty(command, tty: tty_name)?
   var text = ""

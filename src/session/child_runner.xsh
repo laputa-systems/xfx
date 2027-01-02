@@ -16,7 +16,7 @@ use turn.runtime
 
 proc child_ask(job: child.ChildJob, home: Path, id: Str) -> Result[identity.Ask, Error] {
   let route = identity.route_of_name(job.route)?
-  let effort = identity.effort_of(job.effort)?
+  let effort = identity.effort_of_any(job.effort)?
   let mode = child.mode_of(job.surface)
   Ok(identity.Ask(
     home:, provider: job.provider, route:, url: job.url, model: job.model, effort:, prompt: job.prompt, mode:,

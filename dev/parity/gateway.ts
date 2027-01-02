@@ -9,6 +9,72 @@ export const FAKE_MODEL = "openai/gpt-5";
 export const XFX_MODEL = "openai/gpt-5";
 const TITLE_GENERATION_MARKER = "Generate a short title";
 
+/// One model the fake provider's catalog lists. FX reads it from the AI Gateway
+/// catalog (`/coding-agent/v1/models`): `reasoning` becomes `reasoning_options` values,
+/// `fast` a `fast_options` toggle, and `ultrafast` the OpenAI `pricing.service_tiers.ultrafast`
+/// prices FX's Ultrafast rule requires. XFX reads the same catalog on its gateway route
+/// (`vercel-ai-gateway`), and its `/v1/models` id list on a configured provider.
+export type CatalogModel = {
+  id: string;
+  /// Reasoning effort levels in catalog order (FX `reasoning_options[].values`).
+  reasoning?: string[];
+  /// FX `supports_fast_mode`: a `fast_options` toggle.
+  fast?: boolean;
+  /// FX `supports_ultrafast_mode`: owned by openai and priced `service_tiers.ultrafast`.
+  ultrafast?: boolean;
+  context_window?: number;
+  max_tokens?: number;
+  tags?: string[];
+  owned_by?: string;
+  type?: string;
+};
+
+/// The AI Gateway catalog entry JSON for one model: the fields FX's
+/// `parseModelCatalogEntry` reads for reasoning levels, Fast mode, Ultrafast mode and
+/// context window.
+export function gatewayCatalogEntry(model: CatalogModel): object {
+  const owned_by = model.owned_by ?? model.id.split("/")[0] ?? "";
+  const entry: Record<string, unknown> = {
+    id: model.id,
+    type: model.type ?? "language",
+    owned_by,
+    tags: model.tags ?? ["tool-use"],
+  };
+  if (model.reasoning !== undefined && model.reasoning.length > 0) {
+    entry.reasoning_options = [{ type: "effort", values: model.reasoning }];
+  }
+  if (model.fast === true) entry.fast_options = [{ type: "toggle" }];
+  if (model.ultrafast === true) {
+    entry.pricing = { service_tiers: { ultrafast: { input: "0.00006", output: "0.0003" } } };
+  }
+  if (model.context_window !== undefined) entry.context_window = model.context_window;
+  if (model.max_tokens !== undefined) entry.max_tokens = model.max_tokens;
+  return entry;
+}
+
+function catalogOf(models: readonly string[], catalog?: readonly CatalogModel[]): CatalogModel[] {
+  if (catalog !== undefined && catalog.length > 0) return [...catalog];
+  return models.map((id) => ({ id }));
+}
+
+function catalogIds(models: readonly string[], catalog?: readonly CatalogModel[]): string[] {
+  return catalogOf(models, catalog).map((entry) => entry.id);
+}
+
+/// The Gateway service tier a request asked for, as the fake gateway confirms it in the
+/// finish event: `ultrafast` for an Ultrafast request (`providerOptions.openai.serviceTier`),
+/// `priority` for Fast mode (`providerOptions.gateway.speed`), neither otherwise.
+export function requestedTier(body: string): string | undefined {
+  try {
+    const parsed = JSON.parse(body) as { providerOptions?: { openai?: { serviceTier?: unknown }; gateway?: { speed?: unknown } } };
+    if (parsed.providerOptions?.openai?.serviceTier === "ultrafast") return "ultrafast";
+    if (parsed.providerOptions?.gateway?.speed === "fast") return "priority";
+  } catch {
+    // a non-JSON request asked for no tier
+  }
+  return undefined;
+}
+
 export type Part =
   | { text: string }
   | { tool: { id: string; name: string; input: object } }
@@ -136,7 +202,11 @@ export class Reply {
     );
   }
 
-  response(): Response {
+  /// The gateway route's event stream. `serviceTier` is the tier the gateway confirms in
+  /// the finish event's `providerMetadata.gateway.serviceTier` (FX's `parseSseServiceTier`):
+  /// the tier the request asked for, so a request that asked for Ultrafast is confirmed
+  /// as served and FX does not warn that it went unconfirmed.
+  response(serviceTier?: string): Response {
     const parts = this.parts;
     const keepaliveMs = this.keepaliveMs;
     const reply = this;
@@ -184,6 +254,7 @@ export class Reply {
                   ? { unified: "tool-calls", raw: "tool-calls" }
                   : { unified: "stop", raw: "stop" },
                 usage: { inputTokens: { total: 3 }, outputTokens: { total: 5 } },
+                ...(serviceTier !== undefined ? { providerMetadata: { gateway: { serviceTier } } } : {}),
               }),
             );
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
@@ -333,37 +404,54 @@ function chatPermissionDecision(model: string): Response {
 /// same `clear` classifier reply FX's capture gateway serves and counted as a
 /// classifier request.
 /// `models` is the catalog the fake serves at `/models`; the chat replies use `model`.
-export function startChatGateway(model = XFX_MODEL, models: string[] = [model]): Gateway {
+export function startChatGateway(model = XFX_MODEL, models: string[] = [model], catalog?: CatalogModel[]): Gateway {
   // Each streamed reply echoes the model the request named, as a real provider does:
   // XFX refuses a chunk whose model differs from the requested one.
-  const replies: Array<(requested: string) => Response> = [];
+  // A reply served on the gateway route's `/v4/ai/language-model` uses FX's gateway
+  // event stream (`Reply.response`), the chat route's `/v1/chat/completions` the
+  // OpenAI chat-completions stream (`Reply.chatResponse`).
+  const replies: Array<(requested: string, gateway: boolean, body: string) => Response> = [];
   const bodies: string[] = [];
   let classifiers = 0;
+  const entries = catalogOf(models, catalog);
+  const ids = entries.map((entry) => entry.id);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
     fetch(req) {
       const url = new URL(req.url);
+      // The AI Gateway model catalog FX and XFX's gateway route read.
+      if (url.pathname === "/coding-agent/v1/models") {
+        return Response.json({ object: "list", data: entries.map(gatewayCatalogEntry) });
+      }
+      // The configured provider's OpenAI-style model list (`fetch_models`).
       if (url.pathname.endsWith("/models")) {
-        return Response.json({ data: models.map((id) => ({ id, type: "language", tags: ["tool-use"] })) });
+        return Response.json({ data: ids.map((id) => ({ id, type: "language", tags: ["tool-use"] })) });
       }
       if (req.method !== "POST") return new Response("not found", { status: 404 });
+      const gatewayRoute = url.pathname === "/v4/ai/language-model";
+      if (!gatewayRoute && url.pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 });
       return (async () => {
         const body = await req.text();
         bodies.push(body);
         let requested = model;
-        try {
-          const named = (JSON.parse(body) as { model?: unknown }).model;
-          if (typeof named === "string" && named.length > 0) requested = named;
-        } catch {
-          // a non-JSON request keeps the configured model
+        if (gatewayRoute) {
+          const header = req.headers.get("ai-language-model-id");
+          if (header !== null && header.length > 0) requested = header;
+        } else {
+          try {
+            const named = (JSON.parse(body) as { model?: unknown }).model;
+            if (typeof named === "string" && named.length > 0) requested = named;
+          } catch {
+            // a non-JSON request keeps the configured model
+          }
         }
         if (body.includes('"permission_decision"')) {
           classifiers += 1;
           return chatPermissionDecision(requested);
         }
-        if (body.includes(TITLE_GENERATION_MARKER)) return chatFinishOnly(requested);
+        if (body.includes(TITLE_GENERATION_MARKER)) return gatewayRoute ? finishOnly() : chatFinishOnly(requested);
         const next = replies.shift();
         if (!next) {
           return new Response(JSON.stringify({ error: { message: "unexpected request" } }), {
@@ -371,7 +459,7 @@ export function startChatGateway(model = XFX_MODEL, models: string[] = [model]):
             headers: { "content-type": "application/json" },
           });
         }
-        return next(requested);
+        return next(requested, gatewayRoute, body);
       })();
     },
   });
@@ -380,10 +468,10 @@ export function startChatGateway(model = XFX_MODEL, models: string[] = [model]):
     baseUrl,
     chatUrl: `${baseUrl}/v1/chat/completions`,
     queue(reply) {
-      replies.push((requested) => reply.chatResponse(requested));
+      replies.push((requested, gatewayRoute, body) => (gatewayRoute ? reply.response(requestedTier(body)) : reply.chatResponse(requested)));
     },
     queueResponse(response) {
-      replies.push(response);
+      replies.push(() => response());
     },
     requestCount() {
       return bodies.length - classifiers;
@@ -399,11 +487,14 @@ export function startChatGateway(model = XFX_MODEL, models: string[] = [model]):
 }
 
 /// `models` is the provider catalog FX fetches at `/coding-agent/v1/models`; the streamed
-/// replies use the first of them.
-export function startGateway(models: string[] = [FAKE_MODEL]): Gateway {
-  const replies: Array<() => Response> = [];
+/// replies use the first of them. `catalog` names each model's capabilities (reasoning
+/// levels, Fast and Ultrafast mode) the catalog entry carries; without it every model is
+/// listed with `tool-use` alone.
+export function startGateway(models: string[] = [FAKE_MODEL], catalog?: CatalogModel[]): Gateway {
+  const replies: Array<(body: string) => Response> = [];
   const bodies: string[] = [];
   let classifiers = 0;
+  const entries = catalogOf(models, catalog);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -411,7 +502,10 @@ export function startGateway(models: string[] = [FAKE_MODEL]): Gateway {
     fetch(req) {
       const url = new URL(req.url);
       if (url.pathname === "/coding-agent/v1/models") {
-        return Response.json({ data: models.map((id) => ({ id, type: "language", tags: ["tool-use"] })) });
+        return Response.json({ object: "list", data: entries.map(gatewayCatalogEntry) });
+      }
+      if (url.pathname.endsWith("/models")) {
+        return Response.json({ data: entries.map((entry) => ({ id: entry.id, type: "language", tags: ["tool-use"] })) });
       }
       if (req.method !== "POST") return new Response("not found", { status: 404 });
       return (async () => {
@@ -424,7 +518,7 @@ export function startGateway(models: string[] = [FAKE_MODEL]): Gateway {
         if (body.includes(TITLE_GENERATION_MARKER)) return finishOnly();
         const next = replies.shift();
         if (!next) return new Response("unexpected request", { status: 500 });
-        return next();
+        return next(body);
       })();
     },
   });
@@ -433,7 +527,7 @@ export function startGateway(models: string[] = [FAKE_MODEL]): Gateway {
     baseUrl,
     chatUrl: `${baseUrl}/v4/ai/language-model`,
     queue(reply) {
-      replies.push(() => reply.response());
+      replies.push((body) => reply.response(requestedTier(body)));
     },
     queueResponse(response) {
       replies.push(response);

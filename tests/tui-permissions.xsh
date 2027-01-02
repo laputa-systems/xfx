@@ -400,7 +400,7 @@ proc drive_default_full_access(home: Path, runtime: Path, root: Path, modules: S
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
-  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model --effort low"), tty: pty.name)?
+  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model"), tty: pty.name)?
   var text = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("do work\r"))?
   text = read_until(pty.master, text, "in15 · ↓5", 600)?
@@ -424,7 +424,7 @@ proc drive_resumed_full_access(home: Path, runtime: Path, root: Path, modules: S
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
-  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, f"--resume {parent_id} --provider omlx --model local-model --effort low"), tty: pty.name)?
+  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, f"--resume {parent_id} --provider omlx --model local-model"), tty: pty.name)?
   var restored = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
   # The restored transcript is larger than a live one, so its statusline can arrive in a
   # later read than the readiness needle; wait for the usage totals it carries.
@@ -507,7 +507,7 @@ proc drive_ask_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
-  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--ask --provider omlx --model local-model --effort low"), tty: pty.name)?
+  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--ask --provider omlx --model local-model"), tty: pty.name)?
   var text = read_ready(pty.master, "ask · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("first\r"))?
   text = read_until(pty.master, text, "Permission needed · Choose one", 600)?
@@ -578,7 +578,7 @@ proc drive_auto_mode(home: Path, runtime: Path, root: Path, modules: Str) {
   let pty = unix.open_pty()?
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
-  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--auto --provider omlx --model local-model --effort low"), tty: pty.name)?
+  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--auto --provider omlx --model local-model"), tty: pty.name)?
   var text = read_ready(pty.master, "auto · local-model · ?/131k · auto80%", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("auto work\r"))?
   text = read_until(pty.master, text, "Permission needed · Choose one", 600)?
@@ -661,7 +661,7 @@ proc drive_permissions_switch(home: Path, runtime: Path, root: Path, modules: St
   defer unix.close_fd(pty.master)
   defer unix.close_fd(pty.replica)
   let _ = unix.set_window_size(rows: 40, cols: 140, fd: pty.replica)?
-  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model --effort low"), tty: pty.name)?
+  let _child = unix.spawn_with_tty(launch_command(runtime, root, home, modules, "--provider omlx --model local-model"), tty: pty.name)?
   var text = read_ready(pty.master, "full access · local-model · ?/131k", 400)?
   let _ = unix.write_fd(pty.master, bytes.from_text("first\r"))?
   text = read_until(pty.master, text, "in15 · ↓5", 600)?

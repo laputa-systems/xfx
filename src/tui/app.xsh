@@ -12,6 +12,8 @@ use session.compact
 use session.store
 use skills.load as skills
 use time
+use tui
+use tui.catalog
 use tui.commands as tui_commands
 use tui.editor
 use tui.fixtures as tui_fixtures
@@ -168,7 +170,7 @@ proc new_events(path: Path, seen: Int) -> EventBatch {
   EventBatch(events:, seen: count)
 }
 
-proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, system: Str, mode: pmode.Mode) -> Result[identity.Ask, Error] {
+proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, system: Str, mode: pmode.Mode, effort: identity.Effort, fast_mode: Bool, ultrafast_mode: Bool) -> Result[identity.Ask, Error] {
   let policy = cfg.permission
   var rules = permission.decode(policy.get("read") ?? "deny")
   var tools = cfg.tools
@@ -179,10 +181,10 @@ proc make_ask(cfg: identity.AcpConfig, workspace: Str, id: Str, text: Str, syste
     tools = [@tools, "ask_user_question"]
   }
   Ok(identity.Ask(
-    home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort: cfg.effort,
+    home: cfg.home, provider: cfg.provider, route: cfg.route, url: cfg.url, model: cfg.model, effort:,
     prompt: text, mode: .Interactive, resume: id, save: true, steps: cfg.steps, timeout: cfg.deadline_ms * 1ms, timeout_ms: cfg.deadline_ms,
     rules:, policy:, permission_mode: mode, workspace:, mcp_limit: cfg.mcp_limit, system:, tools:, auth_path: cfg.auth_path,
-    subagent: cfg.subagent, compaction: cfg.compaction,
+    subagent: cfg.subagent, compaction: cfg.compaction, fast_mode:, ultrafast_mode:,
   ))
 }
 
@@ -214,37 +216,146 @@ proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
 
-proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, palette: tui_commands.Palette, workspace: Str, model: Str, context_window: Int?, settings: settings_file.Values, session_title: Str, branch: Str) -> view.Chrome {
-  var effort = null
-  if cfg.effort_levels {
-    let name = identity.effort_name(cfg.effort)
-    if name != "low" { effort = name }
+# What the session's model controls hold: the provider catalog, the chosen model, the
+# saved effort wish (empty for the model's own default) and the speed modes.
+type ModelState = {
+  catalog: catalog.Catalog,
+  route: Str,
+  model: Str,
+  wish: Str,
+  fast_mode: Bool,
+  ultrafast_mode: Bool,
+  context_window: Int?,
+}
+
+# The catalog entries the profile's `model_metadata` declares, in settings order: the
+# starting catalog the provider's own list is merged into.
+proc declared_models(cfg: identity.AcpConfig) -> List[catalog.Model] {
+  [catalog.Model(id: meta.id, levels: meta.levels, fast: false, ultrafast: false, context_window: meta.context_window) for meta in cfg.model_metadata]
+}
+
+# Whether the terminal takes truecolor, as FX's `truecolorSupportedForValues` decides it:
+# COLORTERM names it, and TERM_PROGRAM=Apple_Terminal does not.
+proc terminal_truecolor() -> Bool {
+  let colorterm = (e"COLORTERM" ?? "").lower()
+  if "truecolor" in colorterm or "24bit" in colorterm { return true }
+  return false when (e"TERM_PROGRAM" ?? "") == "Apple_Terminal"
+  true
+}
+
+# The context window `id` has in the catalog, else `fallback`.
+proc window_for(cat: catalog.Catalog, id: Str, fallback: Int?) -> Int? {
+  let found = catalog.model_for(cat, id).context_window
+  return found when found != null
+  fallback
+}
+
+# The row the /model picker starts on: the current model's row, else 0 (FX's
+# `picker_columns.highlightRow` with the model in use).
+proc model_row(models: List[Str], id: Str) -> Int {
+  for index in range(models.len()) {
+    if models[index] == id { return index }
   }
+  0
+}
+
+# The label the statusline and the settings row show for a model's effort: the level the
+# model runs at (`effectiveEffort`), or `default`.
+proc effort_label_of(cat: catalog.Catalog, model: Str, wish: Str) -> Str {
+  let info = catalog.model_for(cat, model)
+  return "default" when info.levels.is_empty()
+  catalog.effort_label(info.levels, wish)
+}
+
+# The effort a turn's request carries. A model that declares levels runs at the level
+# `effectiveEffort` fits the wish to (or `auto`, no effort). A model that declares none
+# sends no effort on the gateway route, as FX's `resolveProviderOptionsForCapabilities`
+# does; XFX's own chat-completions routes keep sending the saved level, and `auto` for
+# XFX's `low` default.
+proc turn_effort(route: Str, cat: catalog.Catalog, model: Str, wish: Str) -> identity.Effort {
+  let info = catalog.model_for(cat, model)
+  if !info.levels.is_empty() {
+    let label = catalog.effort_label(info.levels, wish)
+    return identity.Auto when label == "default"
+    if let Ok(found) = identity.effort_of_any(label) { return found }
+    return identity.Auto
+  }
+  return identity.Auto when route == "gateway" or catalog.is_default(wish)
+  if let Ok(found) = identity.effort_of_any(wish) { return found }
+  identity.Auto
+}
+
+# The statusline and the settings overlay show the picked model and the highlighted level
+# while the /model picker's inline columns are open (FX's picker previews).
+proc preview_level(levels: List[Str], rows: List[Str], selected: Int) -> Str {
+  return "default" when rows.is_empty()
+  let row = rows[selected % rows.len()]
+  catalog.effort_choice(levels, row)
+}
+
+proc chrome_now(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, palette: tui_commands.Palette, workspace: Str, ms: ModelState, settings: settings_file.Values, session_title: Str, branch: Str, ov: overlay.State, panel_ctx: overlay.Context) -> view.Chrome {
+  var shown_model = ms.model
+  var shown_window = ms.context_window
+  var info = catalog.model_for(ms.catalog, ms.model)
+  var shown_effort = catalog.effort_label(info.levels, ms.wish)
+  var shown_fast = catalog.fast_mark(info, ms.fast_mode)
+  var shown_ultrafast = catalog.ultrafast_mark(ms.route, info, ms.ultrafast_mode)
+  if ov.surface is overlay.ModelEffort or ov.surface is overlay.ModelSpeed {
+    shown_model = panel_ctx.picker_model
+    shown_window = window_for(ms.catalog, shown_model, null)
+    info = catalog.model_for(ms.catalog, shown_model)
+    if ov.surface is overlay.ModelEffort {
+      let rows = overlay.filter_rows(catalog.effort_rows(info.levels), ov.query)
+      shown_effort = preview_level(info.levels, rows, ov.selected)
+      shown_fast = catalog.fast_mark(info, ms.fast_mode)
+      shown_ultrafast = catalog.ultrafast_mark(ms.route, info, ms.ultrafast_mode)
+    } else {
+      shown_effort = catalog.effort_label(info.levels, panel_ctx.picker_effort)
+      let rows = overlay.filter_rows(panel_ctx.picker_speeds, ov.query)
+      let row = if rows.is_empty() { "normal" } else { rows[ov.selected % rows.len()] }
+      shown_fast = catalog.intrinsic_fast(info.id) or (info.fast and row == "fast")
+      shown_ultrafast = row == "ultrafast" and catalog.ultra_supported(ms.route, info)
+    }
+  }
+  var effort: Str? = null
+  if shown_effort != "default" and !shown_effort.is_empty() { effort = shown_effort }
   view.Chrome(
-    mode:, model:, context_window:, effort:, theme:, workspace:,
+    mode:, model: shown_model, context_window: shown_window, effort:, theme:, workspace:,
     statusline_context: settings.statusline_context, statusline_session: settings.statusline_session,
     statusline_workspace: settings.statusline_workspace, session_title:, git_branch: branch,
     theme_palette: palette, collapse_tool_calls: settings.collapse_tool_calls,
     message_background: settings.message_background,
+    fast_indicator: shown_fast, ultrafast_indicator: shown_ultrafast, truecolor: terminal_truecolor(),
   )
 }
 
-# The /settings overlay's 15 rows from the profile settings and the run's model, effort and
-# permission mode.
-proc setting_rows(settings: settings_file.Values, model: Str, effort: Str, mode: pmode.Mode) -> List[tui_commands.Setting] {
+# The /settings overlay's 15 rows from the profile settings and the run's model, effort,
+# model capabilities and permission mode.
+proc setting_rows(settings: settings_file.Values, model: Str, effort: Str, levels: List[Str], fast_supported: Bool, ultrafast_supported: Bool, fast_mode: Bool, ultrafast_mode: Bool, mode: pmode.Mode) -> List[tui_commands.Setting] {
   tui_commands.settings(tui_commands.SettingValues(
-    model:, effort:, fast_mode: settings.fast_mode, ultrafast_mode: false, permission_mode: pmode.mode_label(mode),
+    model:, effort:, fast_mode:, ultrafast_mode:, permission_mode: pmode.mode_label(mode),
     statusline_context: settings.statusline_context, statusline_session: settings.statusline_session,
     statusline_workspace: settings.statusline_workspace, slash_menu_categories: settings.slash_menu_categories,
     collapse_tool_calls: settings.collapse_tool_calls, message_background: settings.message_background,
     session_titles: settings.session_titles, prompt_history: settings.prompt_history,
     rex_session_rename: settings.rex_session_rename, sound_level: settings.sound_level,
+    effort_levels: levels, fast_supported:, ultrafast_supported:,
   ))
 }
 
-# Refresh the overlay context's derived panels after a setting, model, theme or mode change.
-proc sync_panel(panel_ctx: overlay.Context, settings: settings_file.Values, model: Str, effort: Str, mode: pmode.Mode, theme: Str, themes: List[tui_commands.Theme], models: List[Str]) -> overlay.Context {
-  {...panel_ctx, model: model, mode_label: pmode.mode_label(mode), theme: theme, themes: themes, settings: setting_rows(settings, model, effort, mode), models: models, slash_categories: settings.slash_menu_categories}
+# Refresh the overlay context's derived panels after a setting, model, effort, speed, theme
+# or mode change: the catalog-derived capability fields, the settings rows and the models.
+proc refresh_panel(panel_ctx: overlay.Context, settings: settings_file.Values, cat: catalog.Catalog, route: Str, model: Str, wish: Str, fast_mode: Bool, ultrafast_mode: Bool, context_window: Int?, mode: pmode.Mode, theme: Str, themes: List[tui_commands.Theme]) -> overlay.Context {
+  let info = catalog.model_for(cat, model)
+  let ultra = catalog.ultra_supported(route, info)
+  let label = catalog.effort_label(info.levels, wish)
+  {...panel_ctx,
+    model: model, mode_label: pmode.mode_label(mode), theme: theme, themes: themes,
+    models: catalog.model_ids(cat), catalog_note: cat.note,
+    effort_levels: info.levels, effort_wish: wish, fast_supported: info.fast, ultrafast_supported: ultra,
+    settings: setting_rows(settings, model, label, info.levels, info.fast, ultra, fast_mode, ultrafast_mode, mode),
+    slash_categories: settings.slash_menu_categories,
+  }
 }
 
 # What `/theme <name>` does: the theme and palette to apply, or the wording FX prints when
@@ -803,18 +914,21 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var review_screen = false
   var session_ready = false
   var settings = settings_file.load(cfg.settings_home)
+  let route = identity.route_name(cfg.route)
+  var cat = catalog.load(route, cfg.provider_endpoint, cfg.fetch_models, declared_models(cfg))
   var model = cfg.model
-  var context_window = cfg.context_window
+  var wish = cfg.effort_setting ?? ""
+  var fast_mode = settings.fast_mode
+  var ultrafast_mode = settings.ultrafast_mode
+  var context_window = window_for(cat, model, cfg.context_window)
   var theme = "fx"
   var palette = tui_commands.default_palette()
   var theme_choices = tui_themes.catalog(cfg.settings_home)
-  var models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
+  var models = catalog.model_ids(cat)
   let workspace_branch = workspace_id.identity(workspace).branch
-  var effort_label = "default"
-  if cfg.effort_levels {
-    let name = identity.effort_name(cfg.effort)
-    if name != "low" { effort_label = name }
-  }
+  var effort_label = effort_label_of(cat, model, wish)
+  var picker_untouched = false
+  var picker_untouched_level = ""
   # The saved `theme` setting applies at launch when it loads, as FX's does; a theme that
   # does not load leaves fx's own colours.
   if let saved_theme = settings.theme {
@@ -824,7 +938,8 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
   }
   var ov = overlay.State()
-  var panel_ctx = overlay.Context(model: model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", build: identity.VERSION, theme:, themes: theme_choices, settings: setting_rows(settings, model, effort_label, mode), models: models, slash_categories: settings.slash_menu_categories)
+  var panel_ctx = overlay.Context(model: model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", build: identity.VERSION, theme:, themes: theme_choices)
+  panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
   var session_title = ""
   var title_attempted = false
   var compact_started = 0
@@ -901,7 +1016,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var pager = Pager(active: false, offset: 0, follow: true, max_offset: 0)
   var turn_calls: List[view.CallInfo] = restored_calls(state.entries)
   let user_home = fp"{e"HOME"?}"
-  let first_paint = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+  let first_paint = paint(size, state, composer, chrome_now(cfg, mode, theme, palette, workspace, ModelState(catalog: cat, route:, model:, wish:, fast_mode:, ultrafast_mode:, context_window:), settings, session_title, workspace_branch, ov, panel_ctx), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
   view_scroll = first_paint.scroll_top
   paint_rows = first_paint.rows
   pager = {...pager, offset: first_paint.offset, max_offset: first_paint.max_offset}
@@ -915,7 +1030,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
-      let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+      let painted = paint(size, state, composer, chrome_now(cfg, mode, theme, palette, workspace, ModelState(catalog: cat, route:, model:, wish:, fast_mode:, ultrafast_mode:, context_window:), settings, session_title, workspace_branch, ov, panel_ctx), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
       view_scroll = painted.scroll_top
       paint_rows = painted.rows
       pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}
@@ -924,7 +1039,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
 
   if children.awaits_trust(cfg.home, workspace) {
     state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+    let painted = paint(size, state, composer, chrome_now(cfg, mode, theme, palette, workspace, ModelState(catalog: cat, route:, model:, wish:, fast_mode:, ultrafast_mode:, context_window:), settings, session_title, workspace_branch, ov, panel_ctx), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
     view_scroll = painted.scroll_top
     paint_rows = painted.rows
     pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}
@@ -1408,9 +1523,76 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             }
           } else if row == 6 {
             if delta > 0 {
-              models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
-              panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
-              ov = overlay.State(surface: overlay.Model)
+              models = catalog.model_ids(cat)
+              panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
+              ov = overlay.State(surface: overlay.Model, selected: model_row(models, model))
+            }
+          } else if row == 7 {
+            # Reasoning effort: ←→ steps through `default` and the levels the model lists,
+            # saves the level and shows FX's saved line (`selectEffortFromSettings`).
+            let levels = panel_ctx.effort_levels
+            let options = catalog.effort_rows(levels)
+            let offered = levels.len() > 0 or effort_label != "default"
+            if offered {
+              let count = options.len()
+              let current = catalog.effort_row(levels, wish)
+              var next = current + delta
+              while next < 0 { next += count }
+              while next >= count { next -= count }
+              let chosen = options[next]
+              let saved = if chosen == "default" { "auto" } else { chosen }
+              wish = catalog.effort_choice(levels, chosen)
+              effort_label = effort_label_of(cat, model, wish)
+              match settings_file.set_effort(cfg.settings_home, saved) {
+                Ok(_) => { settings = {...settings, effort: saved} }
+                Err(cause) => { state = screen.apply(state, .ShowSystem("effort", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+              }
+              state = screen.apply(state, .ShowSystem("effort", "saved to global settings (scope=global)"))
+            }
+          } else if row == 8 {
+            # Fast mode: ←→ toggles off/on when the model offers it; turning it on also
+            # turns Ultrafast off (`setFastMode`).
+            let info = catalog.model_for(cat, model)
+            if info.fast or fast_mode {
+              let next = !fast_mode
+              if !next or catalog.fast_available(info) {
+                fast_mode = next
+                if next { ultrafast_mode = false }
+                if !cfg.model_override {
+                  match settings_file.set_model_pick(cfg.settings_home, cfg.provider, model, null, fast_mode, ultrafast_mode) {
+                    Ok(_) => {}
+                    Err(cause) => { state = screen.apply(state, .ShowSystem("fast", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                  }
+                }
+                settings = {...settings, fast_mode: fast_mode, ultrafast_mode: ultrafast_mode}
+                let word = if fast_mode { "on" } else { "off" }
+                state = screen.apply(state, .ShowNote(f"fast: {word}"))
+              } else {
+                state = screen.apply(state, .ShowNote("fast: This model does not come with a fast mode."))
+              }
+            }
+          } else if row == 9 {
+            # Ultrafast mode: ←→ toggles off/on when the model and route offer it; turning
+            # it on also turns Fast mode off (`setUltrafastMode`).
+            let info = catalog.model_for(cat, model)
+            let supported = catalog.ultra_supported(route, info)
+            if supported or ultrafast_mode {
+              let next = !ultrafast_mode
+              if !next or supported {
+                ultrafast_mode = next
+                if next { fast_mode = false }
+                if !cfg.model_override {
+                  match settings_file.set_model_pick(cfg.settings_home, cfg.provider, model, null, fast_mode, ultrafast_mode) {
+                    Ok(_) => {}
+                    Err(cause) => { state = screen.apply(state, .ShowSystem("ultrafast", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                  }
+                }
+                settings = {...settings, fast_mode: fast_mode, ultrafast_mode: ultrafast_mode}
+                let word = if ultrafast_mode { "on" } else { "off" }
+                state = screen.apply(state, .ShowNote(f"ultrafast: requested {word}"))
+              } else {
+                state = screen.apply(state, .ShowSystem("ultrafast", "This model does not come with an Ultrafast mode."))
+              }
             }
           } else if row == 10 {
             let next = if delta > 0 { pmode.mode_cycle(mode) } else { pmode.mode_cycle(pmode.mode_cycle(mode)) }
@@ -1422,9 +1604,166 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
           }
         }
-        panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+        panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
         dirty = true
         continue
+      }
+      # The /model picker's inline columns (the effort column and the speed column) own
+      # Up/Down, Enter, Esc and edit the composer text they hang off, as FX's inline
+      # `model_stage` picker does: Enter on an effort row opens the speed column when the
+      # model has a speed to pick, else commits the pick.
+      if ov.surface is overlay.ModelEffort or ov.surface is overlay.ModelSpeed {
+        let stage_words = if ov.surface is overlay.ModelSpeed { 3 } else { 2 }
+        let editing = key is input.Insert(_) or key is input.Backspace or key is input.Delete or key is input.Left or key is input.Right or key is input.Home or key is input.End
+        var handled = true
+        if key is input.Up or key is input.Down {
+          let move = if key is input.Up { -1 } else { 1 }
+          ov = overlay_step(ov, move, panel_ctx)
+          picker_untouched = false
+        } else if key is input.PageUp or key is input.PageDown {
+          # FX pages an open picker (T14); the inline column pages its rows like a list.
+          let step = page_rows(size.rows)
+          let move = if key is input.PageUp { 0 - step } else { step }
+          ov = overlay_step(ov, move, panel_ctx)
+          picker_untouched = false
+        } else if key is input.Escape {
+          ov = overlay.State()
+          composer = input.replace(composer, "")
+        } else if key is input.Enter {
+          var commit = false
+          var picked_model = ""
+          var picked_wish = wish
+          var picked_fast = fast_mode
+          var picked_ultra = ultrafast_mode
+          let levels = panel_ctx.picker_levels
+          if ov.surface is overlay.ModelEffort {
+            let rows = overlay.filter_rows(catalog.effort_rows(levels), ov.query)
+            if !rows.is_empty() {
+              let row = rows[ov.selected % rows.len()]
+              let untouched = picker_untouched and row == picker_untouched_level
+              let saved_wish = if untouched { catalog.effective_effort(levels, wish) } else { catalog.effort_choice(levels, row) }
+              let info = catalog.model_for(cat, panel_ctx.picker_model)
+              if catalog.fast_available(info) or catalog.ultra_supported(route, info) {
+                # the speed column opens: `/model <model> <effort> ` (`submitModelPicker` .effort)
+                picker_untouched = untouched
+                picker_untouched_level = row
+                let text = f"/model {panel_ctx.picker_model} {row} "
+                composer = input.replace(composer, text)
+                let speeds = catalog.speed_rows(route, info)
+                let in_use = catalog.speed_label(route, info, fast_mode, ultrafast_mode)
+                var speed_index = 0
+                for index in range(speeds.len()) {
+                  if speeds[index] == in_use { speed_index = index }
+                }
+                panel_ctx = {...panel_ctx, picker_model: panel_ctx.picker_model, picker_levels: levels, picker_speeds: speeds, picker_column: 2 + tui.cell_width(text), picker_effort: saved_wish}
+                ov = overlay.State(surface: overlay.ModelSpeed, selected: speed_index, query: "")
+              } else {
+                commit = true
+                picked_model = panel_ctx.picker_model
+                picked_wish = saved_wish
+                picked_fast = info.fast and fast_mode
+                picked_ultra = false
+              }
+            }
+          } else {
+            let rows = overlay.filter_rows(panel_ctx.picker_speeds, ov.query)
+            if !rows.is_empty() {
+              let row = rows[ov.selected % rows.len()]
+              let untouched = picker_untouched and picker_untouched_level == panel_ctx.picker_effort
+              let info = catalog.model_for(cat, panel_ctx.picker_model)
+              let saved_wish = if untouched { catalog.effective_effort(info.levels, wish) } else { panel_ctx.picker_effort }
+              commit = true
+              picked_model = panel_ctx.picker_model
+              picked_wish = saved_wish
+              picked_fast = row == "fast"
+              picked_ultra = row == "ultrafast"
+            }
+          }
+          if commit {
+            let info = catalog.model_for(cat, picked_model)
+            let previous = model
+            let runs_at = catalog.effort_label(info.levels, picked_wish)
+            let speed = catalog.speed_label(route, info, picked_fast, picked_ultra)
+            model = picked_model
+            context_window = window_for(cat, picked_model, null)
+            if !info.levels.is_empty() { wish = picked_wish }
+            fast_mode = picked_fast
+            ultrafast_mode = picked_ultra
+            effort_label = effort_label_of(cat, model, wish)
+            ov = overlay.State()
+            composer = input.replace(composer, "")
+            let save_effort: Str? = if info.levels.is_empty() { null } else if picked_wish.is_empty() { "auto" } else { picked_wish }
+            var write_error = ""
+            match settings_file.set_model_pick(cfg.settings_home, cfg.provider, model, save_effort, fast_mode, ultrafast_mode) {
+              Ok(_) => {}
+              Err(cause) => { write_error = cause.message }
+            }
+            var updated_models = settings.models
+            updated_models[cfg.provider] = model
+            settings = {...settings, provider: cfg.provider, models: updated_models, fast_mode: fast_mode, ultrafast_mode: ultrafast_mode}
+            if let chosen = save_effort { settings = {...settings, effort: chosen} }
+            # XFX binds a session journal to its model, so a switch with committed turns
+            # continues the conversation in a copy of the session under the new model.
+            if session_ready and previous != model {
+              let turns = committed_turns(cfg.home, session_id)
+              if turns > 0 {
+                match random.secure_bytes(16) {
+                  Ok(fresh_bytes) => {
+                    let fresh = fresh_bytes.hex()
+                    let source_store = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: previous)
+                    match store.fork(cfg.home, source_store, turns, fresh, session_title, model) {
+                      Ok(_) => {
+                        session_id = fresh
+                        panel_ctx = {...panel_ctx, session_id: fresh, session_saved: true, turns: turns}
+                      }
+                      Err(cause) => {
+                        state = screen.apply(state, .ShowSystem("model picker", f"could not continue the session under {model}: {clip_text(cause.message, 120)}"))
+                      }
+                    }
+                  }
+                  Err(_) => {}
+                }
+              }
+            }
+            state = screen.apply(state, .ShowSystem("", f"Switched to {model} (effort: {runs_at}, speed: {speed})"))
+            if !write_error.is_empty() {
+              state = screen.apply(state, .ShowSystem("model picker", f"failed to save settings: {clip_text(write_error, 120)}"))
+            } else if cfg.model_override {
+              state = screen.apply(state, .ShowSystem("model picker", "saved to global settings (scope=global); fresh sessions here use higher-precedence model=process_override"))
+            }
+            models = catalog.model_ids(cat)
+            panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
+          }
+        } else if editing {
+          if key is input.Insert(_) {
+            match key {
+              input.Insert(value) => { composer = input.insert(composer, value) }
+              else => {}
+            }
+          } else {
+            composer = input.apply(composer, key)
+          }
+          # the column's query is the composer's tail after the model (and effort) words
+          let line = composer.text
+          let words = line.split(" ")
+          if !line.starts_with("/model ") or words.len() <= stage_words {
+            ov = overlay.State()
+          } else {
+            let tail = words[stage_words..words.len()].join(" ")
+            ov = {...ov, query: tail, selected: 0, window_start: 0}
+            picker_untouched = false
+          }
+        } else {
+          # keys the column does not use (Tab, Ctrl+O and other shortcuts) close the column
+          # and keep their own meaning.
+          ov = overlay.State()
+          handled = false
+        }
+        if handled {
+          dirty = true
+          continue
+        }
+        dirty = true
       }
       # FX's fork question holds the keys until answered: Enter or `y` brings the source's
       # subagents into the fork, `n` or Esc forks without them, and other keys are dropped
@@ -1533,22 +1872,69 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                 }
               }
+            } else if ov.surface is overlay.Effort {
+              let rows = overlay.filter_rows(catalog.effort_rows(panel_ctx.effort_levels), ov.query)
+              if !rows.is_empty() {
+                let row = rows[ov.selected % rows.len()]
+                let levels = panel_ctx.effort_levels
+                ov = overlay.State()
+                wish = catalog.effort_choice(levels, row)
+                effort_label = effort_label_of(cat, model, wish)
+                let saved = if row == "default" { "auto" } else { row }
+                match settings_file.set_effort(cfg.settings_home, saved) {
+                  Ok(_) => { settings = {...settings, effort: saved} }
+                  Err(cause) => { state = screen.apply(state, .ShowSystem("effort", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                }
+                state = screen.apply(state, .ShowSystem("", f"Reasoning effort set to {row} for {model}"))
+              }
             } else if ov.surface is overlay.Model {
               let list = panel_ctx.models
               if !list.is_empty() {
                 let picked = list[ov.selected % list.len()]
+                let info = catalog.model_for(cat, picked)
+                let speed_offered = catalog.fast_available(info) or catalog.ultra_supported(route, info)
+                if !info.levels.is_empty() {
+                  # FX opens the inline effort column: the composer holds `/model <id> ` and
+                  # the column lists `default` and the model's levels (`beginModelPickerOptions`).
+                  ov = overlay.State()
+                  let text = f"/model {picked} "
+                  composer = input.replace(composer, text)
+                  picker_untouched = true
+                  picker_untouched_level = catalog.effort_label(info.levels, wish)
+                  panel_ctx = {...panel_ctx, picker_model: picked, picker_levels: info.levels, picker_column: 2 + tui.cell_width(text)}
+                  ov = overlay.State(surface: overlay.ModelEffort, selected: catalog.effort_row(info.levels, wish), query: "")
+                } else if speed_offered {
+                  # A model with no levels but a speed to pick opens the speed column at once.
+                  ov = overlay.State()
+                  let text = f"/model {picked} default "
+                  composer = input.replace(composer, text)
+                  picker_untouched = true
+                  picker_untouched_level = "default"
+                  let speeds = catalog.speed_rows(route, info)
+                  let in_use = catalog.speed_label(route, info, fast_mode, ultrafast_mode)
+                  var speed_index = 0
+                  for index in range(speeds.len()) {
+                    if speeds[index] == in_use { speed_index = index }
+                  }
+                  panel_ctx = {...panel_ctx, picker_model: picked, picker_levels: info.levels, picker_speeds: speeds, picker_column: 2 + tui.cell_width(text), picker_effort: ""}
+                  ov = overlay.State(surface: overlay.ModelSpeed, selected: speed_index, query: "")
+                } else {
                 ov = overlay.State()
                 let previous = model
                 model = picked
-                context_window = settings_file.context_window(cfg.settings_home, cfg.provider, model)
+                context_window = window_for(cat, picked, null)
+                let next_fast = info.fast and fast_mode
+                let next_ultra = false
+                fast_mode = next_fast
+                ultrafast_mode = next_ultra
                 var write_error = ""
-                match settings_file.set_model(cfg.settings_home, cfg.provider, model) {
+                match settings_file.set_model_pick(cfg.settings_home, cfg.provider, model, null, fast_mode, ultrafast_mode) {
                   Ok(_) => {}
                   Err(cause) => { write_error = cause.message }
                 }
                 var updated_models = settings.models
                 updated_models[cfg.provider] = model
-                settings = {...settings, provider: cfg.provider, models: updated_models}
+                settings = {...settings, provider: cfg.provider, models: updated_models, fast_mode: fast_mode, ultrafast_mode: ultrafast_mode}
                 # XFX binds a session journal to its model, so a switch with committed turns
                 # continues the conversation in a copy of the session under the new model.
                 if session_ready and previous != model {
@@ -1579,14 +1965,18 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     }
                   }
                 }
-                state = screen.apply(state, .ShowSystem("", f"Switched to {model} (effort: {effort_label}, speed: normal)"))
+                effort_label = effort_label_of(cat, model, wish)
+                let runs_at = catalog.effort_label(info.levels, wish)
+                let speed = catalog.speed_label(route, info, fast_mode, ultrafast_mode)
+                state = screen.apply(state, .ShowSystem("", f"Switched to {model} (effort: {runs_at}, speed: {speed})"))
                 if !write_error.is_empty() {
                   state = screen.apply(state, .ShowSystem("model picker", f"failed to save settings: {clip_text(write_error, 120)}"))
-                } else if (e"FX_MODEL" ?? "").trim() != "" {
+                } else if cfg.model_override {
                   state = screen.apply(state, .ShowSystem("model picker", "saved to global settings (scope=global); fresh sessions here use higher-precedence model=process_override"))
                 }
-                models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
-                panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                models = catalog.model_ids(cat)
+                panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
+                }
               }
             } else if ov.surface is overlay.ThemeList {
               let items = panel_ctx.themes
@@ -1621,7 +2011,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     Err(cause) => { state = screen.apply(state, .ShowSystem("theme", f"failed to save settings: {clip_text(cause.message, 120)}")) }
                   }
                 }
-                panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
               }
             } else if ov.surface is overlay.Fork {
               let prompts = panel_ctx.fork_prompts
@@ -1721,7 +2111,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                       Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(next)} }
                       Err(cause) => { state = screen.apply(state, .ShowSystem("permissions", f"failed to save settings: {clip_text(cause.message, 120)}")) }
                     }
-                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
                     state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
                   }
                   Reset => {
@@ -1730,7 +2120,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                       Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(pmode.Ask)} }
                       Err(cause) => { state = screen.apply(state, .ShowSystem("permissions", f"failed to save settings: {clip_text(cause.message, 120)}")) }
                     }
-                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
                     state = screen.apply(state, .ShowNote("permissions: permissions reset to ask, session grants cleared"))
                   }
                   Usage => {
@@ -1821,17 +2211,77 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   tui_commands.SettingsMenu => {
                     settings = settings_file.load(cfg.settings_home)
                     theme_choices = tui_themes.catalog(cfg.settings_home)
-                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
                     ov = overlay.State(surface: overlay.Settings)
                   }
                   tui_commands.ModelPicker => {
-                    models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
-                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
-                    ov = overlay.State(surface: overlay.Model)
+                    models = catalog.model_ids(cat)
+                    panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
+                    ov = overlay.State(surface: overlay.Model, selected: model_row(models, model))
+                  }
+                  tui_commands.EffortCommand(rest) => {
+                    let info = catalog.model_for(cat, model)
+                    let levels = info.levels
+                    let argument = rest.trim()
+                    if levels.is_empty() {
+                      # FX's writeNoEffortLevelsNotice
+                      state = screen.apply(state, .ShowNote(f"effort: {model} has no levels to choose from"))
+                    } else if argument.is_empty() {
+                      ov = overlay.State(surface: overlay.Effort, selected: catalog.effort_row(levels, wish))
+                    } else {
+                      # FX's ReasoningEffort.parse: auto/adaptive/default are the model's
+                      # default, any valid level name is a level, any other word is not.
+                      let named = catalog.valid_level(argument)
+                      let is_default = catalog.is_default(argument)
+                      let row = if is_default { "default" } else { argument }
+                      let chosen = catalog.effort_choice(levels, row)
+                      if is_default or (named and !chosen.is_empty()) {
+                        wish = chosen
+                        effort_label = effort_label_of(cat, model, wish)
+                        let saved = if is_default { "auto" } else { argument }
+                        match settings_file.set_effort(cfg.settings_home, saved) {
+                          Ok(_) => { settings = {...settings, effort: saved} }
+                          Err(cause) => { state = screen.apply(state, .ShowSystem("effort", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                        }
+                        state = screen.apply(state, .ShowSystem("", f"Reasoning effort set to {row} for {model}"))
+                      } else {
+                        let offered = catalog.effort_rows(levels).join(", ")
+                        let message = if named { f"{argument} is not available for {model}; levels: {offered}" } else { f"levels for {model}: {offered}" }
+                        state = screen.apply(state, .ShowNote("effort: " + message))
+                      }
+                    }
+                  }
+                  tui_commands.FastCommand(rest) => {
+                    let word = rest.trim().lower()
+                    if word == "" or word == "on" or word == "off" {
+                      let next = if word == "on" { true } else if word == "off" { false } else { !fast_mode }
+                      let info = catalog.model_for(cat, model)
+                      let available = catalog.fast_available(info)
+                      if next == fast_mode or !next or available {
+                        fast_mode = next
+                        if fast_mode { ultrafast_mode = false }
+                        if !cfg.model_override {
+                          match settings_file.set_model_pick(cfg.settings_home, cfg.provider, model, null, fast_mode, ultrafast_mode) {
+                            Ok(_) => {
+                              var updated_models = settings.models
+                              updated_models[cfg.provider] = model
+                              settings = {...settings, fast_mode: fast_mode, ultrafast_mode: ultrafast_mode, models: updated_models}
+                            }
+                            Err(cause) => { state = screen.apply(state, .ShowSystem("fast", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                          }
+                        }
+                        let label = if fast_mode { "on" } else { "off" }
+                        state = screen.apply(state, .ShowNote(f"fast: {label}"))
+                      } else {
+                        state = screen.apply(state, .ShowNote("fast: This model does not come with a fast mode."))
+                      }
+                    } else {
+                      state = screen.apply(state, .ShowFailed("usage: /fast [on|off]"))
+                    }
                   }
                   tui_commands.ThemeArgList => {
                     theme_choices = tui_themes.catalog(cfg.settings_home)
-                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
                     composer = input.replace(composer, "/theme ")
                     ov = overlay.State(surface: overlay.ThemeList, selected: tui_commands.theme_row(theme_choices, theme), query: "/theme")
                   }
@@ -1847,7 +2297,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                         Ok(_) => { settings = {...settings, theme: theme} }
                         Err(cause) => { state = screen.apply(state, .ShowSystem("theme", f"failed to save settings: {clip_text(cause.message, 120)}")) }
                       }
-                      panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                      panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
                     }
                   }
                   tui_commands.AgentsMenu => { ov = overlay.State(surface: overlay.Agents) }
@@ -1999,7 +2449,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(mode)} }
             Err(_) => {}
           }
-          panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+          panel_ctx = refresh_panel(panel_ctx, settings, cat, route, model, wish, fast_mode, ultrafast_mode, context_window, mode, theme, theme_choices)
           state = screen.apply(state, .ShowNote(""))
           exit_armed = false
           dirty = true
@@ -2112,7 +2562,10 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
       }
       if session_ready {
-        match make_ask({...cfg, model: model}, workspace, session_id, text, context_text, mode) {
+        let ask_effort = turn_effort(route, cat, model, wish)
+        let ask_fast = catalog.fast_mark(catalog.model_for(cat, model), fast_mode)
+        let ask_ultrafast = catalog.ultrafast_mark(route, catalog.model_for(cat, model), ultrafast_mode)
+        match make_ask({...cfg, model: model, effort: ask_effort}, workspace, session_id, text, context_text, mode, ask_effort, ask_fast, ask_ultrafast) {
           Ok(ask) => {
             turn_seq += 1
             turn_started = time.monotonic() ?? 0
@@ -2190,7 +2643,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       dirty = true
     }
     if dirty {
-      let painted = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
+      let painted = paint(size, state, composer, chrome_now(cfg, mode, theme, palette, workspace, ModelState(catalog: cat, route:, model:, wish:, fast_mode:, ultrafast_mode:, context_window:), settings, session_title, workspace_branch, ov, panel_ctx), exit_armed, ov, panel_ctx, view_scroll, paint_rows, pager, turn_calls)
       view_scroll = painted.scroll_top
       paint_rows = painted.rows
       pager = {...pager, offset: painted.offset, max_offset: painted.max_offset}

@@ -447,15 +447,39 @@ PASS, 51 checkpoints); the restored-history lane ran T13 plus eight regressions
 (9 PASS, 24 checkpoints); the panels lane ran S04, S05, S10–S12 (5 PASS, 15
 checkpoints). A full 61-case compare on the merged tree is re-run by the captain
 with the packaged qualification. The compare also lets `--wait-ms` raise the XFX
-launch readiness wait, for a loaded host. The Linux manifests
+launch readiness wait, for a loaded host.
+
+**Later additions (model controls lane, 2027-01-03):** the macOS manifest now
+holds **65 cases / 199 checkpoints** (SHA-256
+`b73cd7ab399bcb533a3b62ff8fbbfd0e7b0489fbee9f84e4979bed175436bb21`): the 61
+above plus `G13-model-picker-effort-persist` (6 checkpoints),
+`G14-effort-command` (5), `G15-fast-mode-settings` (7) and
+`G16-provider-catalog` (3); all four PASS exact in the compare (both the
+cases' screen cells and their own `settings.json` and gateway-request
+assertions), and the earlier cases are unchanged: `--only` the four new ids
+plus `G05-settings-overlay,G06-model-picker,G10-picker-applies-model,M01–M06`
+and `G01-boot-idle-80x24` passes with `--accepted dev/parity/accepted.json
+--wait-ms 30000`, and the accepted manifest (`770bb9d7…`) is unchanged and
+valid because the new cases pass exactly. XFX runs the four on a loopback AI
+Gateway connection (`xfxProvider: "gateway"` in the case: profile `provider:
+"gateway"`, `protocol: "vercel-ai-gateway"`, loopback `base_url`), the same
+fake and `/v4/ai/language-model` protocol FX uses, so both programs read the
+same `/coding-agent/v1/models` catalog (entries with `reasoning_options`,
+`fast_options` and the OpenAI-priced `service_tiers.ultrafast`) and send the
+same `reasoning`/`providerOptions` fields. The fake's finish event echoes the
+tier a request asked for (`providerMetadata.gateway.serviceTier`), so FX's
+unconfirmed-Ultrafast warning does not depend on host timing. No wait or key
+overrides were added. Capture details for the four new cases are in
+[xfx2-fx-capture.md](xfx2-fx-capture.md).
+
+The Linux manifests
 (`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
 hold the original 46 cases until they are re-recorded on Linux; a
 `--reference` Linux compare of the new ids reports them missing there. The
 manifest's SHA-256 changed with the new cases (recorded in
-[xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)); the
-accepted-differences manifest `dev/parity/accepted.json` is unchanged and
-valid because the new cases pass exactly. Capture details for the four new
-cases are in [xfx2-fx-capture.md](xfx2-fx-capture.md).
+[xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)). Capture
+details for the earlier four cases are in
+[xfx2-fx-capture.md](xfx2-fx-capture.md).
 
 **Fork detail lane (2027-01-03).** The macOS manifest `tests/fx-parity/` now
 holds **51 cases / 130 checkpoints** (SHA-256

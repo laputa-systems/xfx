@@ -10,11 +10,12 @@
 ##! `fork_menu_presentation.zig`) and the /permissions and /status info
 ##! panels (`info_panel_presentation.zig`).
 use tui
+use tui.catalog
 use tui.commands
 use tui.style
 
 ## Which surface owns the footer's panel area.
-export enum Surface { None, Slash, ThemeList, Help, Settings, Model, Agents, Skills, Mcp, Permissions, StatusInfo, Resume, Fork }
+export enum Surface { None, Slash, ThemeList, Help, Settings, Model, Agents, Skills, Mcp, Permissions, StatusInfo, Resume, Fork, Effort, ModelEffort, ModelSpeed }
 
 ## One listed session row of the /resume picker: title and right-hand cluster.
 export type SessionItem = {title: Str, detail: Str}
@@ -38,7 +39,23 @@ export type Context = {
   themes: List[commands.Theme] = [],
   settings: List[commands.Setting] = [],
   models: List[Str] = [],
+  catalog_note: Str = catalog.PROFILE_NOTE,
   slash_categories: Bool = true,
+  # The current model's reasoning effort levels and the effort wish in use (empty for the
+  # model's own default), as the /effort menu and the settings row show them.
+  effort_levels: List[Str] = [],
+  effort_wish: Str = "",
+  # The current model's Fast and Ultrafast support (the settings rows' off/on options).
+  fast_supported: Bool = false,
+  ultrafast_supported: Bool = false,
+  # The /model picker's inline columns: the model picked, the cell column the column
+  # starts at, the picked model's levels and the speed labels it offers.
+  picker_model: Str = "",
+  picker_column: Int = 0,
+  picker_levels: List[Str] = [],
+  picker_speeds: List[Str] = [],
+  # The effort wish the speed column's statusline preview shows.
+  picker_effort: Str = "",
 }
 
 ## What the open surface shows and which row it selects; `question` is FX's fork question:
@@ -454,10 +471,130 @@ pure model_panel(state: State, ctx: Context, palette: commands.Palette, width: I
     }
   }
   rows += [style.empty_row()]
-  var note = style.append(style.empty_row(), "  ", palette.dim)
-  note = style.append(note, ellipsize("Provider catalog: models from profile settings.", width - 2), palette.dim)
-  rows += [note]
+  if !ctx.catalog_note.is_empty() {
+    var note = style.append(style.empty_row(), "  ", palette.dim)
+    note = style.append(note, ellipsize(ctx.catalog_note, width - 2), palette.dim)
+    rows += [note]
+  }
   Panel(rows:, hint: "↑↓ navigate     enter use     esc close", composer: true)
+}
+
+## The rows a picker column lists for its query: a typed query keeps the rows whose label
+## holds the query's characters in order, case-insensitively (FX's fuzzy matcher keeps the
+## same order; its ranking and word tiers are not modelled).
+export pure filter_rows(rows: List[Str], query: Str) -> List[Str] {
+  let wanted = query.trim().lower()
+  return rows when wanted.is_empty()
+  var out: List[Str] = []
+  for row in rows {
+    if matches_in_order(row.lower(), wanted) { out += [row] }
+  }
+  out
+}
+
+pure matches_in_order(text: Str, query: Str) -> Bool {
+  var at = 0
+  let total = text.count_chars()
+  for index in range(query.count_chars()) {
+    let ch = query[index..index + 1]
+    var found = false
+    loop {
+      break when at >= total
+      let candidate = text[at..at + 1]
+      at += 1
+      if candidate == ch {
+        found = true
+        break
+      }
+    }
+    return false unless found
+  }
+  true
+}
+
+# The /effort menu: `Effort N  <model>`, then `default` and the model's levels with the one
+# in use marked `current` (FX's `effort_menu_presentation.zig`). The composer text filters it.
+pure effort_panel(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel {
+  let all = catalog.effort_rows(ctx.effort_levels)
+  let items = filter_rows(all, state.query)
+  var rows: List[List[style.Span]] = []
+  let title = f"Effort {all.len()}"
+  var header = style.append(style.empty_row(), ellipsize(title, width), palette.selected)
+  let title_width = style.cells(title)
+  if !ctx.model.is_empty() and title_width + 2 < width {
+    header = style.append(header, "  ", style.plain())
+    header = style.append(header, ellipsize(ctx.model, width - title_width - 2), palette.dim)
+  }
+  rows += [header]
+  rows += [style.empty_row()]
+  if items.is_empty() {
+    rows += [style.span(ellipsize("No levels found.", width), palette.dim)]
+    return Panel(rows:, hint: "↑↓ navigate     enter use     esc close", composer: true)
+  }
+  let indent = if width > 2 { 2 } else { 0 }
+  let widest = max_len(items)
+  let marker_col = indent + widest + 2
+  let current = catalog.effort_row(ctx.effort_levels, ctx.effort_wish)
+  let selected = state.selected % items.len()
+  # FX caps an inline list picker at six rows (`max_model_picker_rows`); a longer list
+  # scrolls with the highlight.
+  let visible = if items.len() < 6 { items.len() } else { 6 }
+  let start = window_start(state.window_start, items.len(), selected, visible)
+  for offset in range(visible) {
+    let index = start + offset
+    let label = items[index]
+    let is_selected = index == selected
+    var row = style.append(style.empty_row(), " ".repeat(indent) ?? "", style.plain())
+    row = style.append(row, ellipsize(label, width - indent), if is_selected { palette.selected } else { palette.dim })
+    if row_index(all, label) == current and marker_col + 7 <= width {
+      row = pad_to(row, marker_col)
+      row = style.append(row, "current", palette.dim)
+    }
+    rows += [row]
+  }
+  Panel(rows:, hint: "↑↓ navigate     enter use     esc close", composer: true)
+}
+
+pure row_index(rows: List[Str], label: Str) -> Int {
+  for index in range(rows.len()) {
+    if rows[index] == label { return index }
+  }
+  0
+}
+
+# The /model picker's inline columns: an effort column (`default` and the picked model's
+# levels) or a speed column (`normal`, `fast`, `ultrafast`), drawn at the composer cell
+# column right of the text with no header or hint row (FX's `composePickerOptionRow`).
+pure model_stage_panel(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel {
+  let choices = if state.surface is ModelSpeed { ctx.picker_speeds } else { catalog.effort_rows(ctx.picker_levels) }
+  let what = if state.surface is ModelSpeed { "mode" } else { "effort" }
+  let items = filter_rows(choices, state.query)
+  let col = if ctx.picker_column < width { ctx.picker_column } else { 0 }
+  if items.is_empty() {
+    var empty_row = style.empty_row()
+    empty_row = pad_to(empty_row, col)
+    empty_row = style.append(empty_row, ellipsize(f"no matching {what}", width - col), palette.dim)
+    return Panel(rows: [empty_row], hint: "", composer: true)
+  }
+  # FX reserves six rows for an inline model-stage column (`max_model_picker_rows`):
+  # unused rows are blank between the column and the bottom divider.
+  let room = if height > 12 { 6 } else if height > 7 { height - 7 } else { 1 }
+  let visible_cap = if room > 6 { 6 } else { room }
+  let visible = if items.len() < visible_cap { items.len() } else { visible_cap }
+  let selected = state.selected % items.len()
+  let start = window_start(state.window_start, items.len(), selected, visible)
+  var rows: List[List[style.Span]] = []
+  for offset in range(visible) {
+    let index = start + offset
+    var row = style.empty_row()
+    row = pad_to(row, col)
+    row = style.append(row, ellipsize(items[index], width - col), if index == selected { palette.selected } else { palette.dim })
+    rows += [row]
+  }
+  while rows.len() < visible_cap {
+    rows += [style.empty_row()]
+  }
+  Panel(rows:, hint: "", composer: true)
 }
 
 # The /agents menu: the local agent row and its state words.
@@ -742,6 +879,9 @@ export pure item_count(state: State, ctx: Context) -> Int {
     Fork => ctx.fork_prompts.len() + 1
     Permissions => 0
     StatusInfo => 0
+    Effort => filter_rows(catalog.effort_rows(ctx.effort_levels), state.query).len()
+    ModelEffort => filter_rows(catalog.effort_rows(ctx.picker_levels), state.query).len()
+    ModelSpeed => filter_rows(ctx.picker_speeds, state.query).len()
   }
 }
 
@@ -768,5 +908,8 @@ export pure render(state: State, ctx: Context, palette: commands.Palette, width:
     Fork => fork_panel(state, ctx, palette, width)
     Permissions => permissions_panel(state, ctx, palette, width)
     StatusInfo => status_panel(state, ctx, palette, width)
+    Effort => effort_panel(state, ctx, palette, width, height)
+    ModelEffort => model_stage_panel(state, ctx, palette, width, height)
+    ModelSpeed => model_stage_panel(state, ctx, palette, width, height)
   }
 }

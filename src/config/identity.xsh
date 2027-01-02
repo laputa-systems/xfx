@@ -7,8 +7,9 @@ use session.store
 
 ## Local keyless proxies plus the loopback broker route for the ChatGPT subscription provider.
 export enum Route { Local, Go, Router, Gateway, Configured, Responses, Stencil }
-## Accepted effort levels.
-export enum Effort { Low, Medium, High, ExtraHigh, Maximum }
+## Accepted effort levels: `Auto` (the model's own default, which sends no effort), the
+## named levels XFX's CLI accepts, and any level name a provider catalog declares (`Named`).
+export enum Effort { Auto, Low, Medium, High, ExtraHigh, Maximum, Named(Str) }
 ## Safe descriptions for rejected command arguments.
 export error InputError = Invalid(message: Str)
 
@@ -20,17 +21,23 @@ export const TOOLS = ["read_file", "write_file", "edit_file", "shell", "toolbox"
 ## Render the effort at the provider boundary.
 export pure effort_name(effort: Effort) -> Str {
   match effort {
+    Auto => "auto"
     Low => "low"
     Medium => "medium"
     High => "high"
     ExtraHigh => "xhigh"
     Maximum => "max"
+    Named(name) => name
   }
 }
 
-## Parse one supported effort name.
+## Parse one supported effort name; `auto`, `adaptive` and `default` are FX's
+## names for the model's own default.
 export proc effort_of(name: Str) -> Result[Effort, Error] {
   match name {
+    "auto" => Ok(Auto)
+    "adaptive" => Ok(Auto)
+    "default" => Ok(Auto)
     "low" => Ok(Low)
     "medium" => Ok(Medium)
     "high" => Ok(High)
@@ -38,6 +45,15 @@ export proc effort_of(name: Str) -> Result[Effort, Error] {
     "max" => Ok(Maximum)
     else => Err(InputError.Invalid("unknown --effort"))
   }
+}
+
+## Parse an effort name saved in settings or a turn config: the names `effort_of` takes,
+## plus any level name a provider catalog may declare (FX's `ReasoningEffort.Name`:
+## letters, digits, `-`, `_` and `.`, at most 64 bytes).
+export proc effort_of_any(name: Str) -> Result[Effort, Error] {
+  if let Ok(known) = effort_of(name) { return Ok(known) }
+  return Err(InputError.Invalid("invalid effort")) unless rx"^[A-Za-z0-9._-]{1,64}$".matches(name)
+  Ok(Named(name))
 }
 
 ## Projection of a completed turn.
@@ -74,6 +90,10 @@ export type Ask = {
   auth_path: Str? = null,
   subagent: Subagent? = null,
   compaction: Compaction = DEFAULT_COMPACTION,
+  # FX's Fast and Ultrafast speed modes, sent on the route that carries them
+  # (the AI Gateway route: `providerOptions.gateway.speed` / `serviceTier`).
+  fast_mode: Bool = false,
+  ultrafast_mode: Bool = false,
 }
 
 ## One pinned child route target: provider, its route and connection, and the pinned model and effort.
@@ -81,6 +101,9 @@ export type SubagentRoute = {provider: Str, route: Str, url: Str, model: Str, ef
 
 ## Pinned child model and effort with step and time budget and optional ordered fallback routes.
 export type Subagent = {model: Str, effort: Effort, steps: Int, timeout_ms: Int, routes: List[SubagentRoute] = []}
+
+## One model a connection's `model_metadata` declares.
+export type ModelMetadata = {id: Str, levels: List[Str], context_window: Int?}
 
 ## Validated ACP server settings.
 export type AcpConfig = {
@@ -105,7 +128,24 @@ export type AcpConfig = {
   resume: Str? = null,
   compaction: Compaction = DEFAULT_COMPACTION,
   context_window: Int? = null,
-  effort_levels: Bool = false,
+  # The reasoning effort levels the current model declares, in settings order.
+  effort_levels: List[Str] = [],
+  # The effort the session chose: the `effort` setting (null when absent or `auto`),
+  # else the explicit `--effort` level.
+  effort_setting: Str? = null,
+  # Whether the run's own `--model`, `--provider` or `FX_MODEL` chose the model
+  # (FX's `runsProcessModel`): `/fast` and `/ultrafast` then apply, but do not save.
+  model_override: Bool = false,
+  # The saved `fast_mode` and `ultrafast_mode` settings.
+  fast_mode: Bool = false,
+  ultrafast_mode: Bool = false,
+  # The selected connection's endpoint and its `fetch_models` switch.
+  provider_endpoint: Str = "",
+  fetch_models: Bool = false,
+  # Every model the connection's `model_metadata` declares, in settings order, with
+  # the reasoning levels and context window each declares.
+  # (The TUI's provider catalog starts from these and merges the provider's own list.)
+  model_metadata: List[ModelMetadata] = [],
   continue_session: Bool = false,
 }
 
@@ -295,10 +335,18 @@ proc session_home(profile: Str, profile_home: Path) -> Path {
   profile_home
 }
 
-proc load_raw(home: Path) -> Result[Map[Any], Error] {
+proc load_text(home: Path) -> Result[Str, Error] {
   let root = fs.open_root(home)?
   let file = root.read_regular(p"settings.json", max_bytes: 65536)?
-  json.decode(file.data as Str)?.require()
+  Ok(file.data as Str)
+}
+
+proc load_raw(home: Path) -> Result[Map[Any], Error] {
+  json.decode(load_text(home)?)?.require()
+}
+
+proc flag_of(raw: Map[Any], key: Str) -> Bool {
+  if let Ok(flag) = (raw.get(key) ?? null).require(Bool) { flag } else { false }
 }
 
 proc raw_map(raw: Map[Any], key: Str) -> Result[Map[Any], Error] {
@@ -366,11 +414,22 @@ export proc home_of(profile: Str) -> Result[Path, Error] {
   Ok(home)
 }
 
-proc effort_text_of(raw: Map[Any], explicit: Str?) -> Result[Str, Error] {
-  if let requested = explicit { return Ok(requested) }
-  return Ok("low") when "effort" not in raw
+# The effort a command runs at: the explicit flag's level, else the profile's `effort`
+# setting (FX's model default `auto` when it has none), parsed as a saved name.
+proc effort_of_settings(raw: Map[Any], explicit: Str?) -> Result[Effort, Error] {
+  if let requested = explicit { return effort_of(requested) }
+  return Ok(Auto) when "effort" not in raw
   guard let configured = (raw.get("effort") ?? null).require(Str) else { return Err(InputError.Invalid("invalid effort")) }
-  Ok(configured)
+  effort_of_any(configured)
+}
+
+# The `effort` setting as the TUI names the session's wish: null when absent or FX's
+# `auto` (which shows as `default`), else the saved level name.
+proc effort_wish_of(raw: Map[Any]) -> Str? {
+  guard "effort" in raw else { return null }
+  guard let text = (raw.get("effort") ?? null).require(Str) else { return null }
+  return null when text in ["auto", "adaptive", "default"]
+  text
 }
 
 proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Target, Error] {
@@ -411,7 +470,9 @@ proc model_of(raw: Map[Any], provider: Str, requested: Str?, override: Bool = fa
 
 proc approval(model: Str, effort: Effort, route: Route, credential_file: Bool) -> Result[Unit, Error] {
   let pinned = route == Router or (route == Gateway and credential_file)
-  return Err(InputError.Invalid("unapproved --model or --effort")) when pinned and (model != "deepseek/deepseek-v4.1-flash-1214" or effort not in [Low, High, Maximum])
+  # The pin constrains a named effort; FX's default `auto` (no effort sent) is allowed.
+  let effort_ok = effort in [Low, High, Maximum] or effort is Auto
+  return Err(InputError.Invalid("unapproved --model or --effort")) when pinned and (model != "deepseek/deepseek-v4.1-flash-1214" or !effort_ok)
   Ok(())
 }
 
@@ -475,16 +536,32 @@ proc subagent_of(raw: Map[Any], provider: Str, route: Route, parent_model: Str, 
   Ok(Subagent(model:, effort:, steps:, timeout_ms:, routes:))
 }
 
-# Whether the selected model's metadata declares reasoning effort levels.
-proc effort_levels_of(raw: Map[Any], provider: Str, model: Str) -> Result[Bool, Error] {
-  guard let providers = (raw.get("providers") ?? null).require(Map[Any]) else { return Ok(false) }
-  guard let connection = (providers.get(provider) ?? null).require(Map[Any]) else { return Ok(false) }
-  guard let metadata = (connection.get("model_metadata") ?? null).require(Map[Any]) else { return Ok(false) }
-  return Ok(false) unless model in metadata
-  guard let fields = (metadata.get(model) ?? null).require(Map[Any]) else { return Ok(false) }
-  return Ok(false) unless "reasoning_efforts" in fields
-  guard let levels = (fields.get("reasoning_efforts") ?? null).require(Map[Any]) else { return Err(InputError.Invalid("invalid model_metadata reasoning_efforts")) }
-  Ok(!levels.is_empty())
+# The reasoning effort levels one `model_metadata` entry declares, as the object keys of
+# `reasoning_efforts` in the settings file's order (FX's `reasoning_efforts` order).
+# An absent or malformed entry declares none, as FX's configured provider validates the
+# same shape only on its own parse path.
+proc levels_at(text: Str, path: List[Union[Str, Int]]) -> List[Str] {
+  match json.declared_keys(text, path) {
+    Ok(keys) => keys
+    Err(_) => []
+  }
+}
+
+# The declared reasoning levels of `model` on `provider`, in settings order.
+proc effort_levels_of(text: Str, provider: Str, model: Str) -> List[Str] {
+  levels_at(text, ["providers", provider, "model_metadata", model, "reasoning_efforts"])
+}
+
+# Every `model_metadata` entry `provider` declares, in settings order, with its reasoning
+# levels and context window: the declared half of the TUI's provider catalog.
+proc model_metadata_of(raw: Map[Any], text: Str, provider: Str) -> Result[List[ModelMetadata], Error] {
+  var out: List[ModelMetadata] = []
+  for id in levels_at(text, ["providers", provider, "model_metadata"]) {
+    let levels = levels_at(text, ["providers", provider, "model_metadata", id, "reasoning_efforts"])
+    let window = context_window_of(raw, provider, id)?
+    out += [ModelMetadata(id:, levels:, context_window: window)]
+  }
+  Ok(out)
 }
 
 proc context_window_of(raw: Map[Any], provider: Str, model: Str) -> Result[Int?, Error] {
@@ -592,7 +669,7 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   }
   let model = model_of(raw, provider, requested, from_env)?
   let explicit_effort: Str? = if "--effort" in options { options["--effort"] } else { null }
-  let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
+  let effort = effort_of_settings(raw, explicit_effort)?
   approval(model, effort, route, target.auth_path != null)?
   let mode = if "--stream-events" in options { Events } else if "--json" in options { Json } else { Text }
   var limit_text = "2000"
@@ -712,7 +789,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   }
   let model = model_of(raw, provider, requested_model, from_env_model)?
   let explicit_effort: Str? = if "--effort" in values { values["--effort"] } else { null }
-  let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
+  let effort = effort_of_settings(raw, explicit_effort)?
   approval(model, effort, route, target.auth_path != null)?
   var limit = 2000
   if "max_agent_steps" in raw {
@@ -739,8 +816,14 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   let subagent = subagent_of(raw, provider, route, model, effort, target)?
   let compaction = compaction_of(raw, provider, model)?
   let context_window = context_window_of(raw, provider, model)?
-  let effort_levels = effort_levels_of(raw, provider, model)?
-  Ok(AcpConfig(home:, settings_home: profile_home, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:, continue_session:))
+  let text = load_text(profile_home)?
+  let effort_levels = effort_levels_of(text, provider, model)
+  let model_metadata = model_metadata_of(raw, text, provider)?
+  let effort_setting = if explicit_effort != null and !(effort is Auto) { effort_name(effort) } else { effort_wish_of(raw) }
+  let model_override = from_env_model or "--model" in values or "--provider" in values or env_override("FX_PROVIDER") != null
+  let connection = (raw_map(raw, "providers")?.get(provider) ?? null).require(Map[Any])?
+  let fetch_models = flag_of(connection, "fetch_models")
+  Ok(AcpConfig(home:, settings_home: profile_home, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:, effort_setting:, model_override:, fast_mode: flag_of(raw, "fast_mode"), ultrafast_mode: flag_of(raw, "ultrafast_mode"), provider_endpoint: target.endpoint, fetch_models:, model_metadata:, continue_session:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

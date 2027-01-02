@@ -841,6 +841,8 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
         // `--wait-ms` raises the launch readiness wait with the text waits.
         readyTimeoutMs: Math.max(15_000, opts.waitMs),
         models: def.models,
+        catalog: def.catalog,
+        xfxProvider: def.xfxProvider,
       });
       const adapter = session as unknown as Parameters<CaseDef["run"]>[0]["s"];
       await def.run({ s: adapter, run, writeFile });

@@ -276,7 +276,7 @@ export pure apply(screen: Screen, event: Event) -> Screen {
   match event {
     Submitted(text) => {
       let tokens = Tokens(inputs: prompt_tokens(text), outputs_settled: 0, estimate: 0)
-      {...screen, entries: push(screen.entries, Prompt(text)), usage: {...screen.usage, known: true}, scroll: 0, busy: true, permission: null, note: "", pending: prompt_tokens(text), activity: Activity(phase: "working", seconds: 0, blink: true), tokens: tokens, interrupt_armed: false, question: null, rejection: null, waiting: null, steer_pending: false, stream_open: false, turn_calls: []}
+      {...screen, entries: push(screen.entries, Prompt(text)), usage: {...screen.usage, known: true}, scroll: 0, busy: true, permission: null, pending: prompt_tokens(text), activity: Activity(phase: "working", seconds: 0, blink: true), tokens: tokens, interrupt_armed: false, question: null, rejection: null, waiting: null, steer_pending: false, stream_open: false, turn_calls: []}
     }
     Replied(text) => {
       {...screen, entries: push(screen.entries, Reply(text)), busy: true}

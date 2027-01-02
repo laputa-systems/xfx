@@ -263,6 +263,7 @@ async function captureCase(def: CaseDef, attempt: number, scratch: string, bin: 
     settings: def.settings,
     env: { ...setupEnv },
     models: def.models,
+    catalog: def.catalog,
   });
   try {
     await def.run({ s: session, run, writeFile });

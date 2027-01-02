@@ -85,8 +85,29 @@ export pure span(text: Str, style: Style) -> Row {
 }
 
 ## The terminal cell width of one line of text; control characters and newlines are not layout.
+## A variation-selector-15 pair keeps FX's width for a wide base: FX's `display_width`
+## counts `⚡︎` (U+26A1 U+FE0E, the Fast and Ultrafast statusline mark) as two cells, as the
+## terminal engine does, where unicode-width narrows it to one.
 export pure cells(text: Str) -> Int {
-  tui.cell_width(text)
+  tui.cell_width(text) + count_wide_vs15(text)
+}
+
+pure count_wide_vs15(text: Str) -> Int {
+  let needle = "⚡︎"
+  return 0 when !(needle in text)
+  var count = 0
+  var at = 0
+  let total = text.count_chars()
+  let size = needle.count_chars()
+  while at + size <= total {
+    if text[at..at + size] == needle {
+      count += 1
+      at += size
+      continue
+    }
+    at += 1
+  }
+  count
 }
 
 ## Append text with a style, merging with the previous span when the style matches.

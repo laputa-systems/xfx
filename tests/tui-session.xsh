@@ -199,7 +199,7 @@ proc drive_session(master: Int, replica: Int, tty_name: Str, home: Path, runtime
   assert saved.echo and !saved.raw
   (home / "report.xsh").write("let a = unix.tty_attrs(0)?\nprint f\"raw={a.raw} echo={a.echo}\"\n")
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --ask --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --ask --provider omlx --model local-model 2>{home}/child.err"
   let report = f"env -i HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' '{runtime}' '{home}/report.xsh' > '{home}/tty.txt' 2>&1"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
@@ -296,7 +296,7 @@ proc drive_editor_session(master: Int, replica: Int, tty_name: Str, home: Path, 
   let editor = home / "editor.sh"
   editor.write("#!/bin/sh\nstty -a > \"$HOME/editor-stty.txt\" 2>&1\nprintf '%s edited\\n' \"$(cat \"$1\")\" > \"$1\"\n", mode: 0o755)
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' VISUAL='{editor}' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model 2>{home}/child.err"
   let report = f"env -i HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' '{runtime}' '{home}/report.xsh' > '{home}/tty.txt' 2>&1"
   let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'; {report}"])
   let child = unix.spawn_with_tty(command, tty: tty_name)?
@@ -418,7 +418,7 @@ proc serve_resume_two_launches(listener: TcpListener) {
 
 proc drive_resume_launches(home: Path, work: Path, runtime: Path, root: Path, modules: Str) {
   let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
-  let base_tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model --effort low"
+  let base_tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --provider omlx --model local-model"
   let pty_one = unix.open_pty()?
   defer unix.close_fd(pty_one.master)
   defer unix.close_fd(pty_one.replica)
