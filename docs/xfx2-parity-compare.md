@@ -339,8 +339,11 @@ read ending inside a UTF-8 character lost the chunk) is fixed in
 `3a15d1c1609357cad4e905657caa46913e6d001b39039ed32fee634716ebdfae`): the 46
 above plus `G10-picker-applies-model` (3 checkpoints), `G11-settings-toggle-persists`
 (5), `G12-theme-from-file` (3) and `T12-fork-enter` (6); all four PASS exact
-in the compare and the 46 earlier cases are unchanged (45 PASS + 1 ACCEPTED
-F07 with `--accepted dev/parity/accepted.json`). The Linux manifests
+in the compare and the 46 earlier cases are unchanged: the full run on the
+rebased tree gives 50 cases = 49 PASS + 1 ACCEPTED (F07) and 122 checkpoints =
+121 PASS + 1 accepted with `--accepted dev/parity/accepted.json` (the
+accepted manifest is unchanged; 3 applicable, 3 used, 0 unused). The compare
+also lets `--wait-ms` raise the XFX launch readiness wait, for a loaded host. The Linux manifests
 (`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
 hold the original 46 cases until they are re-recorded on Linux; a
 `--reference` Linux compare of the new ids reports them missing there. The

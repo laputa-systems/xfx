@@ -378,7 +378,11 @@ M06) identical. Every case passes except F07, which differs only at the
 `/status` value rows (Auth, Step limit, Build).
 
 Pickers/theme/fork lane (4 cases, 17 checkpoints, macOS manifest now 50 cases /
-122 checkpoints):
+122 checkpoints). Full run on the rebased tree with
+`bun dev/parity/compare.ts --check --accepted dev/parity/accepted.json`
+(`a4ab451` + the lane): **50 cases = 49 PASS + 1 ACCEPTED (F07), 0
+DIFF/MISSING/TIMEOUT/ERROR; 122 checkpoints = 121 PASS + 1 accepted**; both
+negative controls detected; splits C01/C02/M06 identical:
 
 | Case (checkpoints) | Result |
 | --- | --- |
