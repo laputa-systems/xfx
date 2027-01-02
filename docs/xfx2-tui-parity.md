@@ -377,6 +377,16 @@ Full 46-case run on the merged tree (`bun dev/parity/compare.ts --check`):
 M06) identical. Every case passes except F07, which differs only at the
 `/status` value rows (Auth, Step limit, Build).
 
+Pickers/theme/fork lane (4 cases, 17 checkpoints, macOS manifest now 50 cases /
+122 checkpoints):
+
+| Case (checkpoints) | Result |
+| --- | --- |
+| G10-picker-applies-model (3) | PASS |
+| G11-settings-toggle-persists (5) | PASS |
+| G12-theme-from-file (3) | PASS |
+| T12-fork-enter (6) | PASS |
+
 The `in5`/`in3` difference was FX's session title-generation request: for a new
 session FX asks the model once for a title (`session_title_generation.zig`; the
 fake gateway answers `finishOnly` with 2 input tokens and no text) and its
