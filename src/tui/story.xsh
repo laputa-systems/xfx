@@ -550,7 +550,7 @@ pure plural(n: Int, one: Str, many: Str) -> Str {
 
 ## The rows of one tool group at the terminal width: a lone call is its own header row, and a
 ## group of calls gets a story header with `├`/`└` child rows.
-export pure group_rows(calls: List[screen.ToolCall], width: Int, workspace: Str, palette: commands.Palette) -> List[List[style.Span]] {
+export pure group_rows(calls: List[screen.ToolCall], width: Int, workspace: Str, palette: commands.Palette, collapsed: Bool = false) -> List[List[style.Span]] {
   let rows = project(calls)
   if rows.is_empty() { return [] }
   var out: List[List[style.Span]] = []
@@ -602,6 +602,7 @@ export pure group_rows(calls: List[screen.ToolCall], width: Int, workspace: Str,
   header = style.append(header, " ", style.plain())
   header = style.append(header, head[2..head.count_chars()], palette.tool_detail)
   out += [style.clipped(header, width)]
+  return out when collapsed
   for index in range(rows.len()) {
     let parts = row_parts(rows[index], workspace, palette)
     let lead = if index + 1 == rows.len() { "└ " } else { "├ " }

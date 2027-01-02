@@ -149,24 +149,51 @@ export pure help_items(category: Str) -> List[SlashCommand] {
   }
 }
 
-## The 15 settings rows /settings lists, with a fresh profile's values.
-export pure settings(model: Str, mode: Str) -> List[Setting] {
+## The settings values the /settings overlay shows: the profile's settings as read back
+## (`settings_file.Values`) plus the run's model, effort and permission mode.
+export type SettingValues = {
+  model: Str,
+  effort: Str,
+  fast_mode: Bool,
+  ultrafast_mode: Bool,
+  permission_mode: Str,
+  statusline_context: Bool,
+  statusline_session: Bool,
+  statusline_workspace: Bool,
+  slash_menu_categories: Bool,
+  collapse_tool_calls: Bool,
+  message_background: Bool,
+  session_titles: Bool,
+  prompt_history: Bool,
+  rex_session_rename: Bool,
+  sound_level: Str,
+}
+
+pure on_off(flag: Bool) -> Str {
+  if flag { "on" } else { "off" }
+}
+
+## The 15 settings rows /settings lists, with the current value of each (`settings_catalog`
+## `settingId` rows and value lists).
+export pure settings(values: SettingValues) -> List[Setting] {
+  let fast_options: List[Str] = if values.fast_mode { ["off", "on"] } else { ["off"] }
+  let ultrafast_options: List[Str] = if values.ultrafast_mode { ["off", "on"] } else { ["off"] }
   [
-    Setting(label: "Status line context", options: ["off", "on"], value: "on"),
-    Setting(label: "Status line session", options: ["off", "on"], value: "off"),
-    Setting(label: "Status line workspace", options: ["off", "on"], value: "off"),
-    Setting(label: "Slash menu categories", options: ["off", "on"], value: "on"),
-    Setting(label: "Collapse tool calls", options: ["off", "on"], value: "off"),
-    Setting(label: "Message background", options: ["off", "on"], value: "off"),
-    Setting(label: "Model", options: [], value: model),
-    Setting(label: "Reasoning effort", options: [], value: "default"),
-    Setting(label: "Fast mode", options: ["off"], value: "off"),
-    Setting(label: "Ultrafast mode", options: ["off"], value: "off"),
-    Setting(label: "Permission mode", options: ["ask", "auto", "full access"], value: mode),
-    Setting(label: "Session titles", options: ["off", "on"], value: "on"),
-    Setting(label: "Sound level", options: ["off", "on", "max"], value: "off"),
-    Setting(label: "Prompt history", options: ["off", "on"], value: "on"),
-    Setting(label: "Rex session names", options: ["off", "on"], value: "on"),
+    Setting(label: "Status line context", options: ["off", "on"], value: on_off(values.statusline_context)),
+    Setting(label: "Status line session", options: ["off", "on"], value: on_off(values.statusline_session)),
+    Setting(label: "Status line workspace", options: ["off", "on"], value: on_off(values.statusline_workspace)),
+    Setting(label: "Slash menu categories", options: ["off", "on"], value: on_off(values.slash_menu_categories)),
+    Setting(label: "Collapse tool calls", options: ["off", "on"], value: on_off(values.collapse_tool_calls)),
+    Setting(label: "Message background", options: ["off", "on"], value: on_off(values.message_background)),
+    Setting(label: "Model", options: [], value: values.model),
+    Setting(label: "Reasoning effort", options: [], value: values.effort),
+    Setting(label: "Fast mode", options: fast_options, value: on_off(values.fast_mode)),
+    Setting(label: "Ultrafast mode", options: ultrafast_options, value: on_off(values.ultrafast_mode)),
+    Setting(label: "Permission mode", options: ["ask", "auto", "full access"], value: values.permission_mode),
+    Setting(label: "Session titles", options: ["off", "on"], value: on_off(values.session_titles)),
+    Setting(label: "Sound level", options: ["off", "on", "max"], value: values.sound_level),
+    Setting(label: "Prompt history", options: ["off", "on"], value: on_off(values.prompt_history)),
+    Setting(label: "Rex session names", options: ["off", "on"], value: on_off(values.rex_session_rename)),
   ]
 }
 
@@ -329,27 +356,17 @@ export pure action(text: Str) -> Action {
   }
 }
 
-## Whether a theme name is one /theme accepts.
-export pure theme_exists(name: Str) -> Bool {
-  for item in themes() {
-    if item.name == name { return true }
-  }
-  false
-}
-
-## The /theme list index of a theme name; unknown names select fx.
-export pure theme_index(name: Str) -> Int {
-  let items = themes()
+## The /theme list row that names a theme; an unknown name selects fx's own colours.
+export pure theme_row(items: List[Theme], name: Str) -> Int {
   for index in range(items.len()) {
     if items[index].name == name { return index }
   }
   1
 }
 
-## The /theme list index of the first theme whose name contains the query.
-export pure theme_match(query: Str) -> Int {
+## The /theme list row the first theme whose name or description contains the query.
+export pure theme_match(items: List[Theme], query: Str) -> Int {
   let lowered = query.trim().lower()
-  let items = themes()
   for index in range(items.len()) {
     if lowered.is_empty() or lowered in items[index].name.lower() or lowered in items[index].description.lower() { return index }
   }

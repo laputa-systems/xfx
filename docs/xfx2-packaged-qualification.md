@@ -369,3 +369,18 @@ python3 dev/parity/fxtape.py slice <xfx tape> <frame> -o .work/tmp/cut.fxtape
   the reproducible inputs recorded above.
 - No `src/` change was needed; the packaged launcher, runtime and modules
   behaved as shipped.
+- **Manifest digest since the pickers/theme/fork lane (2027-01-02).** The
+  macOS reference `tests/fx-parity/manifest.json` gained the four cases
+  `G10-picker-applies-model`, `G11-settings-toggle-persists`,
+  `G12-theme-from-file` and `T12-fork-enter` (recorded from the same FX binary
+  `dd461d7f…`; see [xfx2-fx-capture.md](xfx2-fx-capture.md)), so its SHA-256 is
+  now `3a15d1c1609357cad4e905657caa46913e6d001b39039ed32fee634716ebdfae`
+  (50 cases, 122 checkpoints) instead of `40467968…` (46 cases, 105
+  checkpoints); the compare on this host has 49 exact PASS cases and the one
+  `ACCEPTED` F07 case (122 checkpoints: 121 PASS + 1 accepted).
+  `dev/parity/accepted.json` (`770bb9d7…`) is unchanged and still valid
+  because the four new cases pass exactly and F07's accepted lines are
+  untouched. The Linux manifests (`tests/fx-parity-linux-x86_64`
+  `943ea5d0…` and `tests/fx-parity-linux-aarch64` `0e6aab0e…`) still hold the
+  original 46 cases and lack the new four until they are re-recorded on
+  Linux; a packaged qualification re-run is needed then.

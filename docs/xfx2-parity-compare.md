@@ -234,6 +234,14 @@ Side effects:
   after the case; its `tool_calls` (tool name, committed flag, and the
   arguments/result text and status `observe` exposes) are recorded in the
   report and cross-checked through the workspace effects.
+- **Model catalog per case** (pickers lane) — a case may declare `models`
+  (the provider catalog its fake serves): the FX gateway lists it at
+  `/coding-agent/v1/models` and the XFX chat gateway at `/v1/models`, and
+  XFX's profile `model_metadata` declares every listed model so both pickers
+  show the same rows. The XFX chat fake echoes the requested model in every
+  stream chunk, so a case that switches models (G10) gets a consistent
+  stream under the new model. XFX runs with `FX_MODEL` set as FX does, so
+  `/model`'s `model=process_override` notice compares.
 - **Terminal** — exit status and tmux's restored terminal modes after exit
   (`wrap_flag`, `cursor_flag`, `alternate_on`, ..., `pane_key_mode`) against
   `expected.terminal`.
@@ -325,6 +333,26 @@ read ending inside a UTF-8 character lost the chunk) is fixed in
 `src/tui/`.
 
 ## Current inventory (2027-01-01, main `cdbef77`, FX manifest 46 cases / 105 checkpoints)
+
+**Later additions (pickers/theme/fork lane, 2027-01-02):** the macOS manifest
+`tests/fx-parity/` now holds **50 cases / 122 checkpoints** (SHA-256
+`3a15d1c1609357cad4e905657caa46913e6d001b39039ed32fee634716ebdfae`): the 46
+above plus `G10-picker-applies-model` (3 checkpoints), `G11-settings-toggle-persists`
+(5), `G12-theme-from-file` (3) and `T12-fork-enter` (6); all four PASS exact
+in the compare and the 46 earlier cases are unchanged (45 PASS + 1 ACCEPTED
+F07 with `--accepted dev/parity/accepted.json`). The Linux manifests
+(`tests/fx-parity-linux-x86_64/`, `tests/fx-parity-linux-aarch64/`) still
+hold the original 46 cases until they are re-recorded on Linux; a
+`--reference` Linux compare of the new ids reports them missing there. The
+manifest's SHA-256 changed with the new cases (recorded in
+[xfx2-packaged-qualification.md](xfx2-packaged-qualification.md)); the
+accepted-differences manifest `dev/parity/accepted.json` is unchanged and
+valid because the new cases pass exactly. Capture details for the four new
+cases are in [xfx2-fx-capture.md](xfx2-fx-capture.md).
+
+The snapshot below is the 2027-01-01 inventory at main `cdbef77` (recorded
+before the screen/title/streaming lanes); it is kept as the record of the
+starting point, not the current result.
 
 Command: `dev/parity/compare.sh` (exit 1). **46 cases: 0 PASS, 15 DIFF, 31
 MISSING, 0 TIMEOUT, 0 ERROR. Checkpoints: 35 compared, 0 passed, 35 diff, 70

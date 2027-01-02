@@ -86,7 +86,13 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
   idle screen is welcome, blank, `┃` at row 2, blank, statusline at row 4, and
   a turn adds prompt, reply and summary blocks above it. The footer moves down
   as the transcript grows; when the transcript plus footer exceeds the screen
-  the footer stays on the last rows and the transcript scrolls above it.
+  the footer stays on the last rows and the transcript scrolls above it. The
+  rows left out at the top stay out as the view's scroll offset between frames,
+  as FX's scrollback does: after an overlay that made the transcript overflow
+  closes, a taller frame still starts at that offset (G11's closed settings
+  screen begins at the notice, the welcome header scrolled away), new output
+  scrolls the offset further to keep the tail visible, and a wholesale
+  transcript replacement (`/new`, `/clear`, resume, fork) resets it.
 - **Composer**: `┃` in `fg=255` at column 0, a space, then the draft text from
   column 2 on each visual row. An empty visual row shows only `┃`. The draft
   wraps at `cols - 2` by words within each logical line (Ctrl+J newlines),
@@ -106,6 +112,20 @@ Row numbers are 0-based; rules from `src/ui/footer/paint_plan.zig`
   then ` · ` + the compact model label (`openai/gpt-5` → `gpt-5`, Claude ids
   as `opus 4-7`) in `fg=245`, and the effort label when the model metadata
   declares reasoning effort levels and the effort is not `low`.
+- The saved `status_line` toggles drive the optional segments as FX's do
+  (`render.zig` `appendSessionStatusSegments` and `app_render_runtime.zig`
+  `buildStatuslineItems`): `status_line.session` (default off) appends the
+  session title (capped at 32 cells) after the model and effort;
+  `status_line.context` (default on) gates the context segment (`?/256k`,
+  `0k/256k 0%`) and the `auto80%` auto-compaction percent together; with it
+  off the statusline after a turn reads `auto · gpt-5 · CH? · in5 · ↓5 ·
+  cost?`;
+  `status_line.workspace` (default off) appends the workspace identity last:
+  the workspace path, followed by ` (branch)` when the workspace is in a Git
+  repository (`statusline_identity.zig`, `render.zig`
+  `composeWorkspaceIdentity`), clipped to the remaining cells with a leading
+  `…` on the path tail and a trailing one on the branch, and dropped whole
+  when fewer than four cells remain.
 - Context: `{used/1000}k/{total/1000}k {pct}%` after a turn's provider inputs
   are known, `?/{total/1000}k` while `context_used` is 0 and
   `model_metadata.context_window` is set (`?/256k`).
@@ -384,22 +404,64 @@ classification.
   category column drops below 16 cells), the selected row in bold `fg=255`, the
   others `fg=245`, `  ↓ N more` when items follow, divider, hint `↑↓ navigate
   enter use     esc close`. Esc closes the menu and keeps the typed text.
-- **/theme argument list** (G07): `/theme` plus Enter keeps `/theme ` in the
-  composer and lists the six themes under the argument column (col 9,
-  description col 20) with `· current` on the active one; the hint row is the
-  statusline. `/theme geist` and `/theme fx` apply the palette (truecolor slots
-  from FX's shipped `*-dark.json` themes); the right-hand note reads `theme:
-  <name>`.
+- **/theme argument list** (G07, G12): `/theme` plus Enter keeps `/theme ` in
+  the composer and lists the themes under the argument column (col 9,
+  description col 20) with `· current` on the active one: `off`, `fx`, the
+  shipped themes, then the files in `<settings home>/themes` sorted by name
+  (`src/tui/themes.xsh`; FX's `themes/catalog.zig`). A theme file lists as
+  `your file, dark`/`your file, light`, or `your file is not valid JSON` /
+  `your file is not a theme fx can read` / `your file has a name fx keeps for
+  its own values` / `your file has a name /theme can't take`; a file named
+  after a shipped theme replaces its row. The list shows five rows plus
+  `↓ N more` at 30 rows (FX's six-row list cap `max_model_picker_rows`), and a
+  typed argument is the theme named on Enter (an exact or matched completion
+  otherwise). `/theme geist`, `/theme fx`, `/theme off` and `/theme <file>`
+  apply the palette (truecolor slots from FX's shipped `*-dark.json` themes or
+  the file's `colors` slots, `src/core/shared/theme.zig` `parseNative`), save
+  `theme` in `settings.json`, and the right-hand note reads `theme: <name>`.
+  A file that does not load shows FX's failure notice and keeps the current
+  theme: `✗ $FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine ·
+  fix the file, or pick another with /theme`; a name with no theme shows `✗ no
+  theme named <name>; choose off, fx, light, dark, geist, …`; a light-only file
+  says it is not a dark theme and fx shows its own colours. The saved `theme`
+  applies at the next launch when it loads.
 - **/help** (G04): `Commands N  [All]  General  Session  …` header packed with
   `…` when it overflows, rows `  /help           show available slash commands`
   with the description column at the widest command plus four, Tab cycles the
   category tabs, Esc closes.
-- **/settings** (G05): `Settings 15  [All]  Interface  Agent  Notifications
-  Advanced`, the 15 rows with their options and the current one bold (values at
-  the widest label plus four), hint `↑↓ navigate     tab category     ←→ change
-  esc close`.
-- **/model** (G06): `models   < All >`, the configured model row, blank,
-  `  Provider catalog: models from profile settings.`.
+- **/settings** (G05, G11): `Settings 15  [All]  Interface  Agent
+  Notifications  Advanced`, the 15 rows with their options and the current one
+  bold (values at the widest label plus four), hint `↑↓ navigate     tab
+  category     ←→ change     esc close`. The rows read the profile's
+  `settings.json` with FX's fresh-profile defaults (`src/tui/settings_file.xsh`).
+  Left/Right changes and saves the status line rows (context/session/workspace
+  → `status_line.<name>`), Slash menu categories (off hides the category
+  column in the slash completion menu, FX's `include_metadata`), Collapse tool
+  calls (the tool story header stays and its child rows are dropped), Session
+  titles (no title request is sent) and Permission mode (`permission_mode`,
+  plus `yolo_acknowledged: true` for full access); the Model row opens the
+  `/model` picker. Right on a status line row shows FX's note `statusline:
+  <name>: on|off` and a `» statusline: saved to global settings
+  (scope=global)` line; the other toggles add their own `» slash menu
+  categories: saved…` / `» collapse tool calls: saved…` / `» session titles:
+  saved…` line and the permission row the standard `permissions: mode set to …`
+  note. Rows whose effect XFX does not have are shown with their current value
+  but do not change on Left/Right: Message background (XFX draws no message
+  fill), Reasoning effort, Fast mode, Ultrafast mode, Sound level, Prompt
+  history (XFX keeps composer history in memory for the run) and Rex session
+  names (see "What remains").
+- **/model** (G06, G10): `models   < All >`, the profile's model rows (the
+  configured model, then the other model ids `providers.<provider>.model_metadata`
+  declares, sorted — XFX has no live provider catalog), blank, `  Provider
+  catalog: models from profile settings.`. Enter picks the highlighted model:
+  it saves `models.<provider>` and `provider` in `settings.json`, updates the
+  statusline model and context window from the model's metadata, and shows FX's
+  announcement `» Switched to <model> (effort: default, speed: normal)` and,
+  when `FX_MODEL` is set, `» model picker: saved to global settings
+  (scope=global); fresh sessions here use higher-precedence
+  model=process_override`. Later turns and restarts use the new model; a
+  session with committed turns is continued in a copy under the new model,
+  because an XFX journal is bound to one model (see "Fork").
 - **/agents**, **/skills**, **/mcp** (G08): `  Agents 1` with the local
   `main  new session  idle  gpt-5` row; `skills   < All >` with `  no skills.` /
   `  add one to ~/.fx/skills.`; `MCP servers` with `  no MCP servers.` /
@@ -419,8 +481,25 @@ classification.
 - **/resume** (T06, F01, G09): `Sessions N  [Current workspace]  All
   workspaces`, rows `<title>    <workspace> · <age> · <N> turn`, `  No sessions
   found.` when empty; Tab switches scope, Enter resumes.
-- **/fork** (T08): `Fork N  Select a prompt to fork before`, numbered prompt
-  rows, blank, `     Fork at this exact point` (selected by default).
+- **/fork** (T08, T12): `Fork N  Select a prompt to fork before`, numbered
+  prompt rows, blank, `     Fork at this exact point` (selected by default).
+  The prompts are the stored session's turns (`store.fork_prompts`, each
+  turn's user message; the transcript's prompts before any turn exists). Enter
+  forks with `store.fork`: a new 32-hex session holds the source's committed
+  journal records up to that point (sealed segments and active segment replayed
+  under fresh sequence numbers, split like any session at `MAX_LOG`), the
+  source's model, provider and workspace, and a `title.json` whose title is
+  marked ` (fork)`; the source journal is not touched. A row before prompt `i`
+  (`at = i - 1` selected, FX's `before_turn`) copies the turns before that
+  prompt and puts the prompt text back in the composer; `Fork at this exact
+  point` copies every committed turn. A compaction record stays with the
+  source: the fork's history is the copied turns' own messages, so a fork of a
+  compacted session starts with the full conversation it forked. The screen
+  becomes FX's: the fork's restored transcript, then `» session forked: <title>
+  (fork)`, the raw block `Resume the original session with:` / `fx --resume
+  <source id>`, and the composer. `/fork` while a turn runs answers `/fork is available once the
+  current turn finishes`; `/resume`'s picker lists the other sessions without
+  the one on screen, as FX's does (`sessions.picker_page` skips `current`).
 
 ## Slash commands
 
@@ -441,6 +520,10 @@ some context. Press Esc to cancel.` and `✓ Context compacted (0s)`). `/compact
 runs the compaction without adding its tokens to the shown session totals and
 forgets the context size (`?/256k`) until the next turn. `/new` resets the
 transcript, usage and title silently; the next prompt starts a new session.
+`/permissions <mode>` and `Shift+Tab` also save `permission_mode` (full access
+adds `yolo_acknowledged: true`) and the next launch starts in that mode unless
+a flag overrides it (`identity.service_permission_mode`, matching FX's
+`settings.json` `permission_mode` read); `/permissions reset` saves `ask`.
 
 ## Session titles, `-c`, resume and FX v1 fixtures
 
@@ -483,21 +566,103 @@ transcript, usage and title silently; the next prompt starts a new session.
   transcript entries through the older `ToolStart`/`ToolEnd` rows rather than
   the live story projection, and FX's full-screen file-change approval review,
   freeform typing in the question `Other` option and multi-question question
-  batches are not implemented; the scrollback model for transcripts larger
-  than the screen is minimal.
-- **Statusline toggles** (`/statusline context|session|workspace`) and the
-  workspace identity segment (`render.zig` `composeWorkspaceIdentity`), git
-  branch, workspace path clipping; `/status` differs from FX's frozen F07
-  screen at the Auth, Step limit and Build rows (see above).
-- **`/model` and `/settings` write paths**: the pickers show the configured
-  model and a fresh profile's settings; changing values from them is not
-  wired in yet. `/theme` switches the six built-in themes; user theme files
-  under `~/.fx/themes` are not scanned.
-- **Fork**: `/fork` opens FX's menu and Enter on it is not exercised by the
-  capture; forking from the menu is not implemented.
+  batches are not implemented; the transcript scroll offset (above) covers
+  overflow and its persistence, but PageUp/PageDown and FX's full-transcript
+  paging screen are not wired to it.
+- **Statusline**: the `/statusline [context|session|workspace]` command itself
+  is not implemented (the `/settings` rows change and save the same
+  `status_line` keys); `/status` differs from FX's frozen F07 screen at the
+  Auth, Step limit and Build rows (see above). The workspace identity reads
+  `.git/HEAD` directly and handles worktree `gitdir:` files and a repository
+  above the workspace, but not packed refs or a detached HEAD length other than
+  12 hex characters.
+- **Settings rows without their effect**: `/settings` Left/Right does not change
+  Message background (no message fill in XFX), Reasoning effort, Fast mode,
+  Ultrafast mode, Sound level, Prompt history (composer history is per-run) or
+  Rex session names; those rows show their `settings.json` value and stay
+  unchanged. Choosing the Model row replaces the settings overlay with the
+  `/model` picker and closes it on Enter where FX keeps the settings overlay
+  open with a nested model list. The `/settings` category tabs only cycle with
+  Tab (the rows are not filtered by the tab) and typing does not search the
+  rows; the `←→ change` values are the effect XFX carries.
+- **/model**: the picker lists the profile's configured model and the model ids
+  its `model_metadata` declares (there is no provider catalog fetch), and
+  choosing a model with reasoning-effort levels or speed modes does not open
+  FX's effort/fast option columns; the choice applies directly. A switch after
+  committed turns continues in a fork of the session under the new model
+  rather than keeping the source journal open, and the saved `models` map is
+  read back at the next launch only through `models.<provider>`.
+- **Theme files**: the native `colors`/`syntax` slot schema is parsed and
+  validated with FX's error wording; the renderer paints the slots it has
+  (`statusline`, `dim`, `divider`, `hint`, `user_card_marker`, `accent` /
+  `permission_auto`, `selected_completion`, `system_notice_label`,
+  `system_notice_text`, `warning`, `green`, `red`), while diff, agent, syntax,
+  `background` and `foreground` slots parse but are not painted. VS Code
+  (`tokenColors`) theme files, the `light`/`dark` reserved values, `-light`-
+  sibling files and mod theme folders are not implemented; a file whose type is
+  `light` reports `not a dark theme`.
+- **Fork**: FX's subagent-copy question, the pinned fork point, instance opens
+  and retention are not implemented; a fork copies the committed records and
+  the title's token counts as they stand at Enter. A fork's continuation after
+  a model switch uses the fork copy as described under `/model`.
 - **Recording fidelity of the reference**: FX's recorder stops before its
   shutdown writes, so the frozen FX tape's final `autowrap` mode differs from
   FX's own live post-exit terminal state (T11).
+
+## Settings writes, theme files and forks (XFX-2 pickers lane)
+
+- **`src/tui/settings_file.xsh`** is the one typed settings updater the pickers
+  and switches use. It re-reads `<settings home>/settings.json` (an absent file
+  reads as `{}`), applies the named keys into the decoded object with nested
+  paths created as needed, leaves every other key — including unknown ones —
+  as it was, and replaces the file atomically with mode 0600
+  (`FsRoot.write_atomic`), as FX's settings store does
+  (`src/core/config/settings_store.zig` `applyUserPatchToRoot` /
+  `durableReplaceVerifiedWithRename`). A file that is not JSON fails the write
+  and is left alone. `load` reads the TUI-visible keys with FX's fresh-profile
+  defaults (`settings_catalog.zig` `Snapshot`): `status_line.context` true,
+  `session` and `workspace` false, `slash_menu_categories` true,
+  `collapse_tool_calls` false, `message_background` false, `session_titles`
+  true, `prompt_history.enabled` true, `rex_session_rename` true, the sound
+  switches to `off`/`on`/`max`/`custom` (`notificationLevel`), and `theme`,
+  `permission_mode`, `effort` as saved.
+- **`src/tui/themes.xsh`** scans `<settings home>/themes/*.json` in name order,
+  validates names (`validThemeName`: 1–64 letters, digits, `-`, `_`, `.`, not
+  `.`/`..`) and reserved names (`off`, `fx`, `light`, `dark`), parses the native
+  schema (`type`, `name`, `background`, `colors`, `syntax`; slot values are
+  `#rgb`/`#rrggbb` or `{fg, bg, bold, italic}`, single-colour slots take one
+  colour, `syntax` may be `false`), reports FX's first parse error
+  (`colors.divider "red" is not a color: use "#RGB", "#RRGGBB", or {"fg", "bg",
+  "bold", "italic"}`), maps the palette slots the renderer paints onto
+  `commands.Palette` (with `accent` following `permission_auto` when the file
+  sets only that), and builds FX's `/theme` choices list and unknown-name
+  choices text.
+- **`src/tui/workspace.xsh`** reads the workspace identity for the statusline:
+  `.git` is a directory or a `gitdir:` file in the workspace or an ancestor;
+  `HEAD` names a branch (`ref: refs/heads/<name>`), or a detached commit
+  (`detached:<12 hex>`).
+- **`src/session/store.xsh`** adds `fork_prompts`, `fork_title` and `fork`:
+  `fork` replays the source's sealed and active segments, keeps the records up
+  to `keep_turns` committed turns (`turn_compacted` maps through `through_seq`),
+  writes fresh sequence numbers with the new session's identity header (rolling
+  at `MAX_LOG`), copies the source title's token counts into a new
+  `title.json` with the title marked ` (fork)`, and refuses an existing id.
+- **`src/config/identity.xsh`**: `FX_MODEL`, `FX_PROVIDER`, `FX_MAX_AGENT_STEPS`
+  and `FX_HOME` are read as FX reads them (`envOverrideText`: trimmed, blank is
+  unset); `FX_MODEL` is a process override that wins over the profile's
+  configured model, while `--model` still has to equal the configured model;
+  a TUI launch without an explicit mode flag starts in the saved
+  `permission_mode` when the profile sets one and in full access otherwise
+  (`service_permission_mode`, FX's settings precedence on a fresh profile).
+- **`src/tui/app.xsh`** wires the above: `/settings` Left/Right, the `/model`
+  picker's Enter, `/theme` (`PickTheme` and the argument list), the `/fork`
+  menu's Enter, `/permissions` and Shift+Tab saving the mode, the saved theme
+  applied at launch, the `status_line` toggles and session title in
+  `view.Chrome`, workspace identity in the statusline, and `collapsed` tool
+  rows (`story.group_rows` keeps the story header when Collapse tool calls is
+  on). `identity.AcpConfig` gains `settings_home` (the profile home) so the
+  stencil broker's separate state home still reads and writes the profile's
+  `settings.json` and themes.
 
 ## Harness changes (dev/parity, not the comparison)
 
@@ -529,6 +694,12 @@ transcript, usage and title silently; the next prompt starts a new session.
   checkpoint that follows takes its own quiet window, as FX's capture resize
   does, so a mid-turn resize checkpoint lands on the first repaint at the new
   size (T04) instead of a later blink frame.
+- `cases.ts` / `capture.ts` / `compare.ts` / `gateway.ts` / `driver.ts` /
+  `xfx_driver.ts` (pickers lane): a case may name the provider catalog its fake
+  serves (`models`); the FX gateway lists it at `/coding-agent/v1/models`, the
+  XFX chat gateway at `/v1/models`, and XFX's profile `model_metadata` declares
+  every listed model so both programs see the same model rows. No wait or key
+  overrides were added for the four new cases.
 
 ## Reproduce
 
@@ -538,12 +709,17 @@ PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
   --only S01-markdown-rendering,S02-coding-turn-full-access,S03-tool-error-and-shell-output,S04-approval-shell-ask,S05-question-tool,S06-streaming-partial,S07-provider-error,S08-retry-recovers,M07-auto-classifier-shell,T01-steer-mid-turn,T02-cancel-escape,T03-cancel-ctrl-c,T04-resize-mid-turn
 PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
   --only G01-boot-idle-80x24,G02-boot-idle-160x40,M01-full-access-idle,M02-yolo-alias-idle,M03-ask-idle,M04-auto-idle,M05-permissions-switching,M06-shift-tab-mode-cycle,C01-compose-wrap-edit-multiline,C02-bracketed-paste,C03-prompt-history-recall,C04-external-editor,T10-wide-narrow-reflow,T11-quit-ctrl-c-restore
+PATH=$HOME/.local/bin:$PATH bun dev/parity/compare.ts --check \
+  --only G10-picker-applies-model,G11-settings-toggle-persists,G12-theme-from-file,T12-fork-enter
 XSH_MODULE_PATH="$PWD/src:$PWD/.work/tmp/x3-modules-cache/buildlib-xsh/buildlib-96b70297eaa2ba6fdc7c624d2c014bb763d31a1e07cda55d948415126db3d16a" \
-  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh tests/tui-permissions.xsh tests/tui-session.xsh tests/tui-qualification.xsh
+  XSH_PREPARED_CACHE=off .work/tmp/xsh/target/debug/xsht test --jobs 2 tests/tui.xsh tests/tui-pickers.xsh tests/tui-permissions.xsh tests/tui-session.xsh tests/tui-qualification.xsh
 ```
 
 `tests/tui.xsh` unit-tests the style, composer, screen, view and terminal
-modules; `tests/tui-qualification.xsh`, `tui-permissions.xsh`,
+modules plus the settings updater, theme scanner/parser, workspace identity and
+`store.fork`; `tests/tui-pickers.xsh` drives `/settings`, `/model`, theme files
+and `/fork` over a PTY and checks `settings.json` (unknown keys kept), the
+provider requests' model and the fork's journal; `tests/tui-qualification.xsh`, `tui-permissions.xsh`,
 `tui-session.xsh`, `tui-navigation.xsh`, `tui-compaction.xsh`,
 `auto-compaction-surfaces.xsh` and `journal-segments-surfaces.xsh` drive the
 real TUI over a PTY with scripted loopback providers and were updated for the

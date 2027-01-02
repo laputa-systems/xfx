@@ -366,8 +366,10 @@ export class Session {
     settings?: object;
     env?: Record<string, string>;
     tapePath?: string;
+    /// The provider catalog the fake gateway serves (default `openai/gpt-5` alone).
+    models?: string[];
   }): Promise<Session> {
-    const gateway = startGateway();
+    const gateway = startGateway(opts.models);
     const args = opts.args ?? [];
     const tapePath = opts.tapePath ?? opts.run.tape;
     let tmux: Tmux | undefined;

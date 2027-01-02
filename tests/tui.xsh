@@ -1,9 +1,18 @@
+use fs
+use json
 use permission.mode as pmode
+use session.store as store
+use tui.commands as commands
 use tui.input
+use tui.overlay
 use tui.screen
+use tui.settings_file as settings_file
+use tui.story
 use tui.style
 use tui.term
+use tui.themes as themes
 use tui.view
+use tui.workspace as workspace
 
 proc chrome(mode: pmode.Mode) -> view.Chrome {
   view.Chrome(mode:, model: "openai/gpt-5", context_window: 256000, effort: null)
@@ -160,6 +169,35 @@ test tui_view_scrolls_transcript_when_it_overflows {
   assert style.row_text(frame.rows[7]) == "┃"
   assert style.row_text(frame.rows[9]).starts_with("auto · gpt-5")
   assert frame.cursor_row == 7
+}
+
+test tui_view_keeps_scrolled_transcript_after_room_returns {
+  var state = screen.empty()
+  state = screen.apply(state, .ShowSystem("k", "v"))
+  # 4 transcript rows (welcome, blank, notice, blank); 5 rows high leaves 2 for them.
+  let small = view.compose(state, "", 0, 80, 5, chrome(pmode.Auto), false)
+  assert small.scroll_top == 2, f"{small.scroll_top}"
+  assert style.row_text(small.rows[0]) == "» k: v"
+  # A taller frame keeps the offset: the welcome header stays above the view.
+  let tall = view.compose(state, "", 0, 80, 24, chrome(pmode.Auto), false, null, small.scroll_top)
+  assert tall.scroll_top == 2
+  assert style.row_text(tall.rows[0]) == "» k: v"
+  assert style.row_text(tall.rows[1]) == ""
+  assert style.row_text(tall.rows[2]) == "┃"
+  assert style.row_text(tall.rows[4]).starts_with("auto · gpt-5")
+  assert tall.cursor_row == 2
+  # Without the offset the whole transcript shows from row 0 again.
+  let fresh = view.compose(state, "", 0, 80, 24, chrome(pmode.Auto), false)
+  assert style.row_text(fresh.rows[0]).starts_with("𝒇x v0.0.21")
+  # New output still scrolls the tail into view.
+  for index in range(20) {
+    state = screen.apply(state, .ShowNotice(f"line {index}"))
+  }
+  let grown = view.compose(state, "", 0, 80, 10, chrome(pmode.Auto), false, null, 2)
+  assert grown.scroll_top > 2
+  assert style.row_text(grown.rows[7]) == "┃"
+  assert style.row_text(grown.rows[9]).starts_with("auto · gpt-5")
+  assert grown.cursor_row == 7
 }
 
 test tui_input_decodes_text_and_controls {
@@ -517,4 +555,267 @@ test tui_term_round_trip_on_a_pty {
   term.restore_raw(pty.replica, saved)
   let restored = unix.tty_attrs(pty.replica)?
   assert restored.raw == saved.raw and restored.echo == saved.echo
+}
+
+test tui_settings_file_updates_keep_unknown_keys_and_defaults {
+  tempdir home {
+    let fresh = settings_file.load(home)
+    assert fresh.statusline_context and !fresh.statusline_session and !fresh.statusline_workspace
+    assert fresh.slash_menu_categories and !fresh.collapse_tool_calls and !fresh.message_background
+    assert fresh.session_titles and fresh.prompt_history and fresh.rex_session_rename
+    assert fresh.sound_level == "off" and fresh.theme == null and fresh.permission_mode == null
+    let original = """{"provider":"omlx","providers":{"omlx":{"protocol":"openai-chat-completions"}},"models":{"omlx":"m1"},"unknown":{"nested":[1,2]},"status_line":{"context":true}}"""
+    (home / "settings.json").write(original)
+    settings_file.set_bool(home, ["status_line", "session"], true)?
+    settings_file.set_bool(home, ["prompt_history", "enabled"], false)?
+    settings_file.set_bool(home, ["slash_menu_categories"], false)?
+    settings_file.set_str(home, ["theme"], "mine")?
+    settings_file.set_model(home, "omlx", "m2")?
+    settings_file.set_permission_mode(home, "full-access")?
+    let text = (home / "settings.json").read_text()?
+    let decoded = json.decode(text)?.require(Map[Any])?
+    # Unknown keys and nested settings the pickers do not touch survive.
+    assert "unknown" in decoded, text
+    assert "providers" in decoded, text
+    let updated = settings_file.load(home)
+    assert updated.statusline_context and updated.statusline_session
+    assert !updated.prompt_history and !updated.slash_menu_categories
+    assert updated.theme == "mine" and updated.models["omlx"] == "m2"
+    assert updated.permission_mode == "full-access"
+    assert "\"yolo_acknowledged\":true" in text, text
+    # An absent file reads FX's defaults and the first update creates it.
+    let other = home / "other"
+    other.mkdir()
+    settings_file.set_bool(other, ["status_line", "workspace"], true)?
+    let created = (other / "settings.json").read_text()?
+    assert "workspace" in created, created
+    # A file that is not JSON fails without being replaced.
+    let corrupt = home / "corrupt"
+    corrupt.mkdir()
+    (corrupt / "settings.json").write("{ not json\n")
+    assert settings_file.set_bool(corrupt, ["status_line", "context"], false) is Err(_)
+    assert (corrupt / "settings.json").read_text()? == "{ not json\n"
+    # The window the profile's metadata declares, and its model list.
+    assert settings_file.context_window(home, "omlx", "m2") == null
+    assert settings_file.models_for(home, "omlx", "m2") == ["m2"]
+  }
+}
+
+test tui_themes_scan_parse_and_resolve {
+  tempdir home {
+    let dir = home / "themes"
+    dir.mkdir()
+    (dir / "mine.json").write("""{"type":"dark","colors":{"hint":"#ff00ff","divider":{"fg":"#0f0","bold":true},"permission_auto":"#00ff00"}}""")
+    (dir / "lighty.json").write("""{"type":"light","colors":{"hint":"#101010"}}""")
+    (dir / "broken.json").write("{ not json")
+    (dir / "bad.json").write("""{"type":"dark","colors":{"divider":"red"}}""")
+    (dir / "geist.json").write("""{"type":"dark"}""")
+    (dir / "off.json").write("""{}""")
+    (dir / "Two Words.json").write("""{}""")
+    let names = [item.name for item in themes.files(home)]
+    assert names == ["bad", "broken", "geist", "lighty", "mine", "off", "Two Words"], json.encode(names)?
+    let listed = themes.catalog(home)
+    let rows = [f"{item.name}={item.description}" for item in listed]
+    # A file named after a shipped theme replaces its row; files follow the built-ins.
+    assert rows[0] == "off=the terminal's own colors"
+    assert rows[1] == "fx=fx's own colors, the default"
+    assert "geist=your file, dark" in rows, json.encode(rows)?
+    assert "breadbin=light blue and lavender, like an 8-bit home computer" in rows
+    assert "mine=your file, dark" in rows
+    assert "broken=your file is not valid JSON" in rows
+    assert "bad=your file is not a theme fx can read" in rows
+    assert "off=your file has a name fx keeps for its own values" in rows
+    assert "Two Words=your file has a name /theme can't take" in rows
+    assert themes.valid_name("mine") and !themes.valid_name("") and !themes.valid_name("a/b")
+    assert !themes.valid_name(".") and !themes.valid_name("..") and !themes.valid_name("a b")
+    match themes.read_text("""{"type":"dark","colors":{"hint":"#f0f","selected_completion":{"fg":"#123456","bold":true}}}""") {
+      Ok(parsed) => {
+        assert !parsed.light
+        assert parsed.colors["hint.fg"] == "#ff00ff"
+        assert parsed.colors["selected_completion.fg"] == "#123456"
+        assert parsed.colors["selected_completion.bold"] == "1"
+      }
+      Err(cause) => fail cause.message
+    }
+    match themes.read_text("""{"type":"dark","colors":{"divider":"red"}}""") {
+      Ok(_) => fail "bad color accepted"
+      Err(cause) => assert cause.message == "colors.divider \"red\" is not a color: use \"#RGB\", \"#RRGGBB\", or {\"fg\", \"bg\", \"bold\", \"italic\"}", cause.message
+    }
+    match themes.read_text("""{"colors":{"foreground":{"fg":"#fff","bold":true}}}""") {
+      Ok(_) => fail "styled foreground accepted"
+      Err(cause) => assert cause.message == "colors.foreground takes one color and no other style", cause.message
+    }
+    match themes.read_text("""{"type":"sideways","colors":{}}""") {
+      Ok(_) => fail "bad type accepted"
+      Err(cause) => assert cause.message == "type \"sideways\" must be \"dark\" or \"light\"", cause.message
+    }
+    match themes.resolve(home, "mine") {
+      themes.Palette(p) => {
+        assert p.name == "mine"
+        assert p.hint.fg_hex == "#ff00ff"
+        assert p.divider.fg_hex == "#00ff00" and p.divider.bold
+        # `accent` follows `permission_auto` when the file sets only that.
+        assert p.accent.fg_hex == "#00ff00"
+        # Slots the file leaves out keep fx's own colours.
+        assert p.statusline.fg == 245
+      }
+      else => fail "mine did not resolve"
+    }
+    match themes.resolve(home, "broken") {
+      themes.Broken(reason) => assert reason == "is not valid JSON", reason
+      else => fail "broken accepted"
+    }
+    match themes.resolve(home, "bad") {
+      themes.Broken(reason) => assert "colors.divider \"red\" is not a color" in reason, reason
+      else => fail "bad accepted"
+    }
+    match themes.resolve(home, "lighty") {
+      themes.NotDark => ()
+      else => fail "a light theme applied in a dark terminal"
+    }
+    match themes.resolve(home, "missing") {
+      themes.Missing => ()
+      else => fail "a missing theme resolved"
+    }
+    # A file named after a shipped theme loads as that name in place of the shipped one.
+    match themes.resolve(home, "geist") {
+      themes.Palette(p) => assert p.name == "geist" and p.statusline.fg_hex == null and p.hint.fg_hex == null
+      else => fail "shadowed shipped theme did not resolve"
+    }
+    match themes.resolve(home, "fx") {
+      themes.Palette(p) => assert p.name == "fx" and p.statusline.fg == 245
+      else => fail "fx did not resolve"
+    }
+    let choices = themes.choices_text(home)
+    assert choices == "off, fx, light, dark, breadbin, dotmatrix, beige, geist, lighty, or mine", choices
+    let broken_path = themes.display_path(home, "broken")
+    assert broken_path.ends_with("/themes/broken.json"), broken_path
+  }
+}
+
+test tui_workspace_head_parse_and_identity {
+  assert workspace.parse_head("ref: refs/heads/main\n") == "main"
+  assert workspace.parse_head("ref: refs/heads/feature/x\n") == "feature/x"
+  assert workspace.parse_head("ref: refs/tags/v1\n") == "refs/tags/v1"
+  assert workspace.parse_head("0123456789abcdef0123456789abcdef01234567\n") == "detached:0123456789ab"
+  assert workspace.parse_head("not a hash\n") == ""
+  assert workspace.parse_head("") == ""
+  tempdir home {
+    let repo = home / "repo"
+    let _ = (repo / ".git").mkdir(parents: true)?
+    (repo / ".git/HEAD").write("ref: refs/heads/feature/statusline\n")
+    let _ = (repo / "packages/app").mkdir(parents: true)?
+    let inside = workspace.identity(f"{repo / "packages/app"}")
+    assert inside.label == f"{repo / "packages/app"}"
+    assert inside.branch == "feature/statusline"
+    let plain = home / "plain"
+    plain.mkdir()
+    let outside = workspace.identity(f"{plain}")
+    assert outside.label == f"{plain}"
+  }
+}
+
+test tui_store_fork_copies_committed_turns {
+  let workspace_path = "/tmp/fork-workspace"
+  let source_id = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+  tempdir home {
+    let s = store.begin(home, workspace_path, source_id, "omlx", "local-model", false)?
+    store.pending(s, [{role: "user", content: "first prompt"}])
+    let one: List[Any] = [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}]
+    store.finish(s, one, [{prompt_tokens: 3, output_tokens: 5}])
+    store.pending(s, [{role: "user", content: "second prompt"}])
+    let two: List[Any] = [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}, {role: "user", content: "second prompt"}, {role: "assistant", content: "second reply"}]
+    store.finish(s, two, [{prompt_tokens: 4, output_tokens: 6}])
+    store.compact(s, store.CompactionRecord(summary: "summed up", summarized: 2, model: "local-model", provider: "omlx", usage: []))?
+    assert store.fork_prompts(home, source_id)? == ["first prompt", "second prompt"]
+    assert store.fork_title("first prompt") == "first prompt (fork)"
+    assert store.fork_title("first prompt (fork)") == "first prompt (fork)"
+    let fork_one = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    store.fork(home, s, 1, fork_one, "first prompt", "local-model")?
+    let summary = store.inspect(home, fork_one)?
+    assert summary.turns == 1 and summary.title == "first prompt (fork)"
+    assert summary.workspace == workspace_path and summary.provider == "omlx" and summary.model == "local-model"
+    let fork_store = store.Store(home:, id: fork_one, workspace: workspace_path, provider: "omlx", model: "local-model")
+    let totals = store.totals(fork_store)?
+    assert totals.inputs == 3 and totals.outputs == 5
+    let turns = store.turns_of(home, fork_one)?
+    assert turns.len() == 1 and turns[0].status == "completed"
+    let forked_history = store.history(fork_store)?
+    assert forked_history.len() == 2
+    # The fork is a real journal: it takes its next turn under the same model.
+    let begun = store.begin(home, workspace_path, fork_one, "omlx", "local-model", true)?
+    store.pending(begun, [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}, {role: "user", content: "third prompt"}])
+    let three: List[Any] = [{role: "user", content: "first prompt"}, {role: "assistant", content: "first reply"}, {role: "user", content: "third prompt"}, {role: "assistant", content: "third reply"}]
+    store.finish(begun, three, [{prompt_tokens: 7, output_tokens: 3}])
+    let grown = store.inspect(home, fork_one)?
+    assert grown.turns == 2
+    # The source keeps its own turns and compaction, untouched by the fork.
+    let source = store.inspect(home, source_id)?
+    assert source.turns == 2 and source.title == ""
+    assert store.totals(s)?.inputs == 7 and store.totals(s)?.outputs == 11
+    # Forking the whole session copies the compaction's summary into the fork's history.
+    let fork_all = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    store.fork(home, s, 2, fork_all, "first prompt", "local-model")?
+    let all_store = store.Store(home:, id: fork_all, workspace: workspace_path, provider: "omlx", model: "local-model")
+    # The fork copies the committed turns themselves; a compaction record stays behind, so
+    # the fork's history is the full original conversation.
+    let all_history = store.history(all_store)?
+    assert all_history.len() == 4
+    var last_content = ""
+    if let Ok(fields) = all_history[3].require(Map[Any]) {
+      if let Ok(content) = (fields.get("content") ?? null).require(Str) { last_content = content }
+    }
+    assert last_content == "second reply", last_content
+    # Forking before the first prompt keeps an empty session; the source's journal is unchanged.
+    let fork_none = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+    let before_source = (home / f"sessions/v2/{source_id}/log.jsonl").read_text()?
+    store.fork(home, s, 0, fork_none, "first prompt", "local-model")?
+    let none = store.inspect(home, fork_none)?
+    assert none.turns == 0 and none.life is store.Empty
+    assert (home / f"sessions/v2/{source_id}/log.jsonl").read_text()? == before_source
+    # A second fork under an existing id is refused.
+    assert store.fork(home, s, 1, fork_one, "first prompt", "local-model") is Err(_)
+    assert store.fork(home, s, 1, "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5", "first prompt", "") is Err(_)
+  }
+}
+
+test tui_view_statusline_toggles_and_workspace_identity {
+  let usage = screen.Usage(inputs: 5, outputs: 2, context: 1000, known: true)
+  let state = screen.Screen(entries: [], usage: usage, scroll: 0, busy: false, permission: null, note: "", pending: 0)
+  let base = view.Chrome(mode: pmode.Auto, model: "openai/gpt-5", context_window: 256000, effort: null, theme: "fx")
+  let plain = view.statusline(state, base, 100, false, commands.default_palette())
+  assert style.row_text(plain) == "auto · gpt-5 · 1k/256k 0% · CH? · auto80% · in5 · ↓2 · cost?", style.row_text(plain)
+  let titled = {...base, statusline_session: true, session_title: "first prompt"}
+  assert style.row_text(view.statusline(state, titled, 100, false, commands.default_palette())).starts_with("auto · gpt-5 · first prompt · 1k/256k 0% · CH? · auto80%"), style.row_text(view.statusline(state, titled, 100, false, commands.default_palette()))
+  let no_context = {...base, statusline_context: false}
+  assert style.row_text(view.statusline(state, no_context, 100, false, commands.default_palette())) == "auto · gpt-5 · CH? · in5 · ↓2 · cost?", style.row_text(view.statusline(state, no_context, 100, false, commands.default_palette()))
+  let with_workspace = {...base, statusline_workspace: true, workspace: "/work/repo", git_branch: "feature/x"}
+  let line = style.row_text(view.statusline(state, with_workspace, 100, false, commands.default_palette()))
+  assert line == "auto · gpt-5 · 1k/256k 0% · CH? · auto80% · in5 · ↓2 · cost? · /work/repo (feature/x)", line
+  # The workspace segment is appended last and dropped when the row is full.
+  let narrow = style.row_text(view.statusline(state, with_workspace, 60, false, commands.default_palette()))
+  assert narrow == "auto · gpt-5 · 1k/256k 0% · CH? · auto80% · in5 · ↓2 · cost?", narrow
+  # Metrics are appended only while they fit.
+  let tight = style.row_text(view.statusline(state, with_workspace, 55, false, commands.default_palette()))
+  assert tight == "auto · gpt-5 · 1k/256k 0% · CH? · auto80% · in5 · ↓2", tight
+  # Collapse tool calls keeps a group's story header and drops its child rows.
+  let calls = [screen.ToolCall(id: "a", name: "read_file", arguments: {path: "one.txt"}, status: "completed", text: ""), screen.ToolCall(id: "b", name: "read_file", arguments: {path: "two.txt"}, status: "completed", text: "")]
+  let expanded = story.group_rows(calls, 80, "/work", commands.default_palette())
+  let collapsed = story.group_rows(calls, 80, "/work", commands.default_palette(), true)
+  assert expanded.len() == 3 and collapsed.len() == 1, f"{expanded.len()} vs {collapsed.len()}"
+  assert style.row_text(collapsed[0]).starts_with("● Read files")
+}
+
+test tui_overlay_slash_menu_categories_toggle {
+  let palette = commands.default_palette()
+  let state = overlay.State(surface: overlay.Slash, selected: 0, query: "/")
+  let with_categories = overlay.Context(slash_categories: true)
+  let without = overlay.Context(slash_categories: false)
+  guard let shown = overlay.render(state, with_categories, palette, 100, 30) else { fail "no slash panel" }
+  guard let hidden = overlay.render(state, without, palette, 100, 30) else { fail "no slash panel" }
+  let shown_text = [style.row_text(row) for row in shown.rows].join("\n")
+  let hidden_text = [style.row_text(row) for row in hidden.rows].join("\n")
+  assert "General" in shown_text, shown_text
+  assert !("General" in hidden_text), hidden_text
+  assert "/help" in hidden_text and "show available slash commands" in hidden_text
 }

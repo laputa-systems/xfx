@@ -85,6 +85,9 @@ export type Subagent = {model: Str, effort: Effort, steps: Int, timeout_ms: Int,
 ## Validated ACP server settings.
 export type AcpConfig = {
   home: Path,
+  # Where the profile's settings.json and themes folder live (the profile home; the
+  # stencil broker's session home differs from it).
+  settings_home: Path,
   provider: Str,
   route: Route,
   url: Str,
@@ -337,9 +340,24 @@ proc tools_of(raw: Map[Any]) -> Result[List[Str], Error] {
   Ok(tools)
 }
 
+# An environment variable FX reads as an override: its text trimmed, or null when it is
+# unset or blank (`io_mod.envOverrideText`, so `FX_MODEL=` leaves the setting in force).
+proc env_override(name: Str) -> Str? {
+  let value = match name {
+    "FX_HOME" => (e"FX_HOME" ?? "")
+    "FX_MODEL" => (e"FX_MODEL" ?? "")
+    "FX_PROVIDER" => (e"FX_PROVIDER" ?? "")
+    "FX_MAX_AGENT_STEPS" => (e"FX_MAX_AGENT_STEPS" ?? "")
+    else => ""
+  }
+  let trimmed = value.trim()
+  return null when trimmed.is_empty()
+  trimmed
+}
+
 ## The profile settings and legacy session home for an optional profile name.
 export proc home_of(profile: Str) -> Result[Path, Error] {
-  let base = e"FX_HOME" ?? f"{e"HOME"?}/.fx"
+  let base = env_override("FX_HOME") ?? f"{e"HOME"?}/.fx"
   var home = fp"{base}"
   if !profile.is_empty() {
     return Err(InputError.Invalid("invalid profile")) unless rx"^[A-Za-z0-9_-]{1,64}$".matches(profile)
@@ -375,9 +393,17 @@ proc connection_of(raw: Map[Any], provider: Str, route: Route) -> Result[Target,
   Ok(Target(endpoint: endpoint, auth_path: path))
 }
 
-proc model_of(raw: Map[Any], provider: Str, requested: Str?) -> Result[Str, Error] {
+# The model for `provider`: `requested` from the `--model` flag must equal the profile's
+# configured model; `FX_MODEL` is FX's process override and wins over the profile's choice
+# (`override`), as FX's own settings precedence resolves it.
+proc model_of(raw: Map[Any], provider: Str, requested: Str?, override: Bool = false) -> Result[Str, Error] {
   let models = raw_map(raw, "models")?
   guard let configured = models.get(provider)?.require(Str) else { return Err(InputError.Invalid("unconfigured --model")) }
+  if override {
+    guard let wanted = requested else { return Err(InputError.Invalid("unconfigured --model")) }
+    return Err(InputError.Invalid("unconfigured --model")) if wanted.is_empty()
+    return Ok(wanted)
+  }
   let model = requested ?? configured
   return Err(InputError.Invalid("unconfigured --model")) if model.is_empty() or model != configured
   Ok(model)
@@ -549,20 +575,22 @@ export proc parse(words: List[Str]) -> Result[Ask, Error] {
   var provider = settings.provider
   if "--provider" in options {
     provider = options["--provider"]
-  } else {
-    if let Ok(value) = e"FX_PROVIDER" { provider = value }
+  } else if let value = env_override("FX_PROVIDER") {
+    provider = value
   }
   return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
   let route = route_of(provider)
   return Err(InputError.Invalid("Gateway requires explicit selection")) if route == Gateway and "--provider" not in options
   let target = connection_of(raw, provider, route)?
   var requested = null
+  var from_env = false
   if "--model" in options {
     requested = options["--model"]
-  } else {
-    if let Ok(value) = e"FX_MODEL" { requested = value }
+  } else if let value = env_override("FX_MODEL") {
+    requested = value
+    from_env = true
   }
-  let model = model_of(raw, provider, requested)?
+  let model = model_of(raw, provider, requested, from_env)?
   let explicit_effort: Str? = if "--effort" in options { options["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
   approval(model, effort, route, target.auth_path != null)?
@@ -594,10 +622,9 @@ proc choose_mode(selected: pmode.Mode?, mode: pmode.Mode) -> Result[pmode.Mode, 
   Ok(mode)
 }
 
-# The permission mode a service command starts in: acp stays settings-driven ask;
-# tui starts in FX's full access unless an explicit flag picks another mode.
-proc service_permission_mode(command_name: Str, values: Map[Str]) -> Result[pmode.Mode, Error] {
-  return Ok(pmode.Ask) unless command_name == "tui"
+# The permission mode a service command's explicit flags pick, or null when none did.
+proc explicit_permission_mode(command_name: Str, values: Map[Str]) -> Result[pmode.Mode?, Error] {
+  return Ok(null) unless command_name == "tui"
   var selected: pmode.Mode? = null
   if "--ask" in values { selected = choose_mode(selected, pmode.Ask)? }
   if "--auto" in values { selected = choose_mode(selected, pmode.Auto)? }
@@ -607,7 +634,20 @@ proc service_permission_mode(command_name: Str, values: Map[Str]) -> Result[pmod
     guard let found = pmode.mode_of(values["--permission-mode"]) else { return Err(InputError.Invalid("unknown permission mode")) }
     selected = choose_mode(selected, found)?
   }
-  if let chosen = selected { return Ok(chosen) }
+  Ok(selected)
+}
+
+# The permission mode a service command starts in: acp stays settings-driven ask; tui starts
+# in the saved `permission_mode` setting when the profile has one, and in FX's full access
+# on a fresh profile or when an explicit flag picks another mode.
+proc service_permission_mode(command_name: Str, explicit: pmode.Mode?, raw: Map[Any]) -> Result[pmode.Mode, Error] {
+  return Ok(pmode.Ask) unless command_name == "tui"
+  if let chosen = explicit { return Ok(chosen) }
+  if "permission_mode" in raw {
+    guard let configured = (raw.get("permission_mode") ?? null).require(Str) else { return Err(InputError.Invalid("invalid permission_mode")) }
+    guard let saved = pmode.mode_of(configured) else { return Err(InputError.Invalid("invalid permission_mode")) }
+    return Ok(saved)
+  }
   Ok(pmode.FullAccess)
 }
 
@@ -639,7 +679,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
     values[key] = words[i]
     i += 1
   }
-  let permission_mode = service_permission_mode(command_name, values)?
+  let explicit_permission = explicit_permission_mode(command_name, values)?
   var resume = null
   if "--resume" in values {
     let wanted = values["--resume"]
@@ -650,24 +690,27 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   return Err(InputError.Invalid("--continue conflicts with --resume")) if continue_session and resume != null
   let profile_home = home_of(profile)?
   let raw = load_raw(profile_home)?
+  let permission_mode = service_permission_mode(command_name, explicit_permission, raw)?
   let home = session_home(profile, profile_home)
   let settings = raw.require(Settings)?
   var provider = settings.provider
   if "--provider" in values {
     provider = values["--provider"]
-  } else {
-    if let Ok(value) = e"FX_PROVIDER" { provider = value }
+  } else if let value = env_override("FX_PROVIDER") {
+    provider = value
   }
   return Err(InputError.Invalid("unknown --provider")) unless provider in settings.providers
   let route = route_of(provider)
   let target = connection_of(raw, provider, route)?
   var requested_model = null
+  var from_env_model = false
   if "--model" in values {
     requested_model = values["--model"]
-  } else {
-    if let Ok(value) = e"FX_MODEL" { requested_model = value }
+  } else if let value = env_override("FX_MODEL") {
+    requested_model = value
+    from_env_model = true
   }
-  let model = model_of(raw, provider, requested_model)?
+  let model = model_of(raw, provider, requested_model, from_env_model)?
   let explicit_effort: Str? = if "--effort" in values { values["--effort"] } else { null }
   let effort = effort_of(effort_text_of(raw, explicit_effort)?)?
   approval(model, effort, route, target.auth_path != null)?
@@ -677,7 +720,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
     return Err(InputError.Invalid("invalid step limit")) unless configured is Int
     limit = configured
   }
-  if let Ok(env_limit) = e"FX_MAX_AGENT_STEPS" {
+  if let env_limit = env_override("FX_MAX_AGENT_STEPS") {
     let parsed = number(env_limit, 2000)?
     limit = if parsed < limit { parsed } else { limit }
   }
@@ -697,7 +740,7 @@ proc parse_service(words: List[Str], command_name: Str) -> Result[AcpConfig, Err
   let compaction = compaction_of(raw, provider, model)?
   let context_window = context_window_of(raw, provider, model)?
   let effort_levels = effort_levels_of(raw, provider, model)?
-  Ok(AcpConfig(home:, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:, continue_session:))
+  Ok(AcpConfig(home:, settings_home: profile_home, provider:, route:, url: url_for(route, target.endpoint), model:, effort:, steps: limit, deadline_ms: deadline, permission:, permission_mode:, log_file:, resume:, mcp_limit:, tools:, auth_path: target.auth_path, subagent:, compaction:, context_window:, effort_levels:, continue_session:))
 }
 
 ## Parse the ACP command from trusted profile settings and explicit flags.

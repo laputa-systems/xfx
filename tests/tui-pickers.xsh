@@ -1,0 +1,368 @@
+##! The TUI's writing pickers driven over a real PTY: /settings toggles, the /model picker,
+##! theme files under `<home>/themes`, and /fork's Enter, with settings.json, the session
+##! store and the provider requests checked for each.
+
+use bytes
+use fs
+use json
+use net
+use process
+use session.store as store
+use time
+use tui.input as input
+use tui.settings_file as settings_file
+
+type Message = {role: Str, content: Str}
+type Request = {model: Str, messages: List[Any]}
+
+proc reply_sse(model: Str, text: Str, prompt_tokens: Int, output_tokens: Int) -> Str {
+  let first = "data: {\"id\":\"chat-local\",\"model\":\"" + model + "\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"" + text + "\"},\"finish_reason\":null}]}"
+  let stop = "data: {\"id\":\"chat-local\",\"model\":\"" + model + "\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+  let usage = f"""data: {{"id":"chat-local","model":"{model}","choices":[],"usage":{{"prompt_tokens":{prompt_tokens},"completion_tokens":{output_tokens},"total_tokens":{prompt_tokens + output_tokens}}}}}"""
+  first + "\n\n" + stop + "\n\n" + usage + "\n\ndata: [DONE]\n\n"
+}
+
+proc title_sse(model: Str) -> Str {
+  "data: {\"id\":\"chat-title\",\"model\":\"" + model + "\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+    "data: {\"id\":\"chat-title\",\"model\":\"" + model + "\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":0,\"total_tokens\":2}}\n\n" +
+    "data: [DONE]\n\n"
+}
+
+proc read_request(peer: TcpConnection) -> Result[Str, Error] {
+  var raw = b""
+  while net.parse_request_head(raw)? == null {
+    let part = peer.recv(8192)?
+    assert !part.is_empty()
+    raw = bytes.concat([raw, part])
+  }
+  guard let head = net.parse_request_head(raw)? else { fail "missing request head" }
+  let sizes = [h.value as Int for h in head.headers if h.name.lower() == "content-length"]
+  assert sizes.len() == 1 and sizes[0] > 0 and sizes[0] <= 1048576
+  var body = raw[head.consumed..]
+  while body.len() < sizes[0] {
+    let part = peer.recv(8192)?
+    assert !part.is_empty()
+    body = bytes.concat([body, part])
+  }
+  assert body.len() == sizes[0]
+  Ok(body.utf8() ?? "")
+}
+
+proc answer_sse(peer: TcpConnection, response: Str) {
+  let _ = peer.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+  let _ = peer.send(bytes.from_text(response))
+  let _ = peer.close()
+}
+
+proc strip_ansi(text: Str) -> Str {
+  var out = ""
+  var index = 0
+  let total = text.count_chars()
+  loop {
+    break when index >= total
+    let ch = text[index..index + 1]
+    if ch == "\u{1b}" {
+      let next = if index + 1 < total { text[index + 1..index + 2] } else { "" }
+      if next == "[" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          index += 1
+          let code = c.ord() ?? 0
+          break when code >= 64 and code <= 126
+        }
+        continue
+      }
+      if next == "]" {
+        index += 2
+        loop {
+          break when index >= total
+          let c = text[index..index + 1]
+          if c == "\u{7}" {
+            index += 1
+            break
+          }
+          if c == "\u{1b}" and index + 1 < total and text[index + 1..index + 2] == "\\" {
+            index += 2
+            break
+          }
+          index += 1
+        }
+        continue
+      }
+      index += 2
+      continue
+    }
+    out += ch
+    index += 1
+  }
+  out
+}
+
+# The text of the last painted frame: the bytes after the last clear-screen frame start.
+proc last_frame(text: Str) -> Str {
+  let parts = text.split(separator: "\u{1b}[?25l\u{1b}[2J")
+  strip_ansi(parts[-1])
+}
+
+# Wait until the last painted frame shows `needle`, reading the PTY as it arrives.
+proc wait_frame(fd: Int, collected: Str, needle: Str, attempts: Int) -> Result[Str, Error] {
+  var text = collected
+  var left = attempts
+  var tail = b""
+  loop {
+    return Ok(text) when needle in last_frame(text)
+    assert left > 0, f"timed out waiting for {needle} in the last frame; last frame: {last_frame(text)}"
+    left -= 1
+    let ready = unix.poll_fd(fd, ["readable"], timeout_ms: 100)?
+    continue when ready.is_empty()
+    if let Ok(part) = unix.read_fd(fd, 65536) {
+      let split = input.utf8_split(bytes.concat([tail, part]))
+      text += split.text
+      tail = split.rest
+    }
+  }
+}
+
+proc send(master: Int, text: Str) {
+  let _ = unix.write_fd(master, bytes.from_text(text))?
+}
+
+# A small pause so a bare arrow key has been applied before the next key.
+proc pause(millis: Int) {
+  time.sleep(time.millis(millis))
+}
+
+# The loopback provider for the picker drive: replies to the three prompts in order,
+# answers the title request transparently, and records every request's model.
+proc serve_pickers(listener: TcpListener, home: Path) {
+  var served = 0
+  var running = true
+  while running {
+    let accepted = listener.accept(timeout: 25s)
+    if let Ok(peer) = accepted {
+      let body = read_request(peer)?
+      let request = json.decode(body)?.require(Request)?
+      if "Generate a short title" in body {
+        assert "Reply with only the title" in body
+        answer_sse(peer, title_sse(request.model))
+        continue
+      }
+      let previous = (home / "requests.jsonl").read_text() ?? { |_| "" }
+      (home / "requests.jsonl").write_atomic(previous + f"{request.model}\n")
+      let prompt = request.messages[-1].require(Message)?.content
+      if prompt == "first prompt" {
+        answer_sse(peer, reply_sse(request.model, "first reply", 5, 2))
+        served += 1
+      } else if prompt == "second prompt" {
+        answer_sse(peer, reply_sse(request.model, "second reply", 6, 2))
+        served += 1
+      } else if prompt == "forked prompt" {
+        answer_sse(peer, reply_sse(request.model, "forked reply", 7, 3))
+        served += 1
+        running = false
+      } else {
+        answer_sse(peer, reply_sse(request.model, "unexpected reply", 1, 1))
+        served += 1
+      }
+    } else {
+      running = false
+    }
+  }
+  assert served == 3, f"expected 3 model turns, served {served}"
+  Ok(())
+}
+
+proc settings_of(fx_home: Path) -> Str {
+  (fx_home / "settings.json").read_text() ?? { |_| "" }
+}
+
+proc drive_pickers(master: Int, replica: Int, tty_name: Str, home: Path, fx_home: Path, runtime: Path, root: Path, modules: Str) {
+  let _ = unix.set_window_size(rows: 40, cols: 140, fd: replica)?
+  let saved = unix.tty_attrs(replica)?
+  assert saved.echo and !saved.raw
+  let env = f"HOME='{home}' TMPDIR='{home}' PATH='/usr/bin:/bin:/usr/sbin:/sbin' TERM='xterm-256color' COLORTERM='truecolor' XSH_PREPARED_CACHE=off XSH_MODULE_PATH='{modules}'"
+  let tui = f"env -i {env} '{runtime}' '{root}/src/main.xsh' -- tui --auto --provider omlx --model local-model --effort low 2>{home}/child.err"
+  let command = process.command_argv("/bin/sh", ["sh", "-c", f"cd '{home}/work' && {tui}; echo tui=$? > '{home}/status.txt'"])
+  let _child = unix.spawn_with_tty(command, tty: tty_name)?
+  var text = ""
+  var tail = b""
+  var ready_tries = 0
+  while text.find("Run /help for commands") == null and ready_tries < 400 {
+    ready_tries += 1
+    let ready = unix.poll_fd(master, ["readable"], timeout_ms: 100)?
+    if !ready.is_empty() {
+      if let Ok(chunk) = unix.read_fd(master, 65536) {
+        let split = input.utf8_split(bytes.concat([tail, chunk]))
+        text += split.text
+        tail = split.rest
+      }
+    }
+  }
+  assert text.find("Run /help for commands") != null, f"no welcome frame; text={text}; err={(home / "child.err").read_text() ?? "none"}"
+  text = wait_frame(master, text, "auto · local-model · ?/131k · auto80%", 100)?
+
+  # --- /settings: Down to Status line session, Right turns it on and saves it ----------
+  send(master, "/settings\r")
+  text = wait_frame(master, text, "Settings 15", 100)?
+  send(master, "\u{1b}[B")
+  pause(120)
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "statusline: session: on", 100)?
+  let after_session = settings_of(fx_home)
+  assert "\"session\":true" in after_session, after_session
+  assert "\"keep\"" in after_session and "nested" in after_session, f"unknown key lost: {after_session}"
+  assert "\"local-model\"" in after_session, after_session
+  send(master, "\u{1b}")
+  pause(200)
+
+  # --- context off: the context and auto-compaction segments leave the statusline -----
+  send(master, "/settings\r")
+  text = wait_frame(master, text, "Settings 15", 100)?
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "statusline: context: off", 100)?
+  assert "\"context\":false" in settings_of(fx_home)
+  send(master, "\u{1b}")
+  text = wait_frame(master, text, "auto · local-model", 100)?
+  assert !("?/131k" in last_frame(text)), last_frame(text)
+  # ...and back on again.
+  send(master, "/settings\r")
+  text = wait_frame(master, text, "Settings 15", 100)?
+  send(master, "\u{1b}[C")
+  text = wait_frame(master, text, "statusline: context: on", 100)?
+  assert "\"context\":true" in settings_of(fx_home)
+  send(master, "\u{1b}")
+  text = wait_frame(master, text, "?/131k", 100)?
+
+  # --- /model: Down to alt-model, Enter switches and saves -----------------------------
+  send(master, "/model\r")
+  text = wait_frame(master, text, "Provider catalog", 100)?
+  assert "local-model" in last_frame(text) and "alt-model" in last_frame(text), last_frame(text)
+  send(master, "\u{1b}[B")
+  pause(120)
+  send(master, "\r")
+  text = wait_frame(master, text, "Switched to alt-model (effort: default, speed: normal)", 100)?
+  text = wait_frame(master, text, "auto · alt-model · ?/131k · auto80%", 100)?
+  let after_model = settings_of(fx_home)
+  assert "\"alt-model\"" in after_model, after_model
+  assert "\"keep\"" in after_model, f"unknown key lost: {after_model}"
+
+  # --- theme files: /theme mine recolours and saves; a broken file says why ------------
+  send(master, "/theme mine\r")
+  text = wait_frame(master, text, "theme: mine", 100)?
+  assert "\"theme\":\"mine\"" in settings_of(fx_home), settings_of(fx_home)
+  assert "\u{1b}[0;38;2;255;0;255m" in text, "the theme file's hint colour (#ff00ff) did not paint"
+  text = wait_frame(master, text, "auto · alt-model", 100)?
+  assert "?/131k" in last_frame(text), last_frame(text)
+  send(master, "/theme broken\r")
+  text = wait_frame(master, text, "is not valid JSON", 100)?
+  assert "fx keeps mine" in last_frame(text), last_frame(text)
+  assert "\"theme\":\"mine\"" in settings_of(fx_home)
+
+  # --- two turns, then /fork before the second prompt -----------------------------------
+  send(master, "first prompt\r")
+  text = wait_frame(master, text, "first reply", 200)?
+  # Wait for the turn to settle (usage totals update only at Settled) before the next
+  # prompt; a prompt typed while the turn is still open is a steering message.
+  text = wait_frame(master, text, "in7 · ↓2", 200)?
+  send(master, "second prompt\r")
+  text = wait_frame(master, text, "second reply", 200)?
+  text = wait_frame(master, text, "in13 · ↓4", 200)?
+  let before_ids = [entry.name for entry in fs.children(fx_home / "sessions/v2", ordered: true)? if entry.kind == "dir"]
+  let original_id = before_ids[0]
+  send(master, "/fork\r")
+  text = wait_frame(master, text, "Select a prompt to fork before", 100)?
+  let menu = last_frame(text)
+  assert "1  first prompt" in menu and "2  second prompt" in menu, menu
+  assert "Fork at this exact point" in menu, menu
+  send(master, "\u{1b}[A")
+  pause(150)
+  send(master, "\r")
+  text = wait_frame(master, text, "session forked: first prompt (fork)", 100)?
+  let forked_frame = last_frame(text)
+  assert "Resume the original session with:" in forked_frame, forked_frame
+  assert f"fx --resume {original_id[0..8]}" in forked_frame, f"fork notice did not name the original session: {forked_frame}"
+  # The composer carries the prompt the fork was taken before.
+  text = wait_frame(master, text, "┃ second prompt", 100)?
+  let after_ids = [entry.name for entry in fs.children(fx_home / "sessions/v2", ordered: true)? if entry.kind == "dir"]
+  assert after_ids.len() == 2, f"expected the source and one fork, got {json.encode(after_ids)?}"
+  var fork_id = ""
+  for name in after_ids {
+    if name != original_id { fork_id = name }
+  }
+  let fork_summary = store.inspect(fx_home, fork_id)?
+  assert fork_summary.turns == 1, f"fork should hold the turn before the second prompt, got {fork_summary.turns}"
+  assert fork_summary.title == "first prompt (fork)", fork_summary.title
+  let work_path = f"{home / "work"}"
+  assert fork_summary.workspace == work_path, fork_summary.workspace
+  let source_summary = store.inspect(fx_home, original_id)?
+  assert source_summary.turns == 2, "the source session changed"
+  # /resume lists the original, not the fork on screen.
+  send(master, "\u{15}")
+  pause(150)
+  send(master, "/resume\r")
+  text = wait_frame(master, text, "Sessions 1", 100)?
+  let picker = last_frame(text)
+  assert "first prompt" in picker and "2 turns" in picker, picker
+  send(master, "\u{1b}")
+  pause(200)
+  # The fork continues as a real journal under the switched model.
+  send(master, "forked prompt\r")
+  text = wait_frame(master, text, "forked reply", 200)?
+  text = wait_frame(master, text, "in14 · ↓5", 200)?
+  let fork_after = store.inspect(fx_home, fork_id)?
+  assert fork_after.turns == 2, f"fork did not commit its new turn: {fork_after.turns}"
+  let request_lines = (home / "requests.jsonl").read_text()?.trim().lines()
+  assert request_lines == ["alt-model", "alt-model", "alt-model"], f"requests used {json.encode(request_lines)?}"
+  send(master, "\u{3}\u{3}")
+  var tries = 0
+  while tries < 500 {
+    tries += 1
+    let status = (home / "status.txt").read_text() ?? { |_| "" }
+    break when status == "tui=0\n"
+    time.sleep(10ms)
+  }
+  assert tries < 500, "tui child did not exit"
+  Ok(())
+}
+
+test tui_pickers_write_settings_apply_theme_and_fork_over_a_pty {
+  let root = fs.cwd()?.resolve()?
+  let xsh = root / ".work/tmp/xsh/target/debug/xsh"
+  let modules = if let Ok(value) = e"XSH_MODULE_PATH" { value } else { "" }
+  assert !modules.is_empty()
+  tempdir home {
+    let fx_home = home / ".fx"
+    fx_home.mkdir()
+    (fx_home / "themes").mkdir()
+    (fx_home / "themes/mine.json").write("""{"type":"dark","colors":{"hint":"#ff00ff"}}""")
+    (fx_home / "themes/broken.json").write("{ not json\n")
+    (home / "work").mkdir()
+    (home / "work/xsht-config.ini").write(f"module_path = {root}/src\n  {root}/.work/tmp/xsh\n  {modules}\n")
+    let listener = net.listen("127.0.0.1", 0)?
+    let metadata = {context_window: 131072, max_output_tokens: 8192}
+    let provider = {protocol: "openai-chat-completions", base_url: f"http://127.0.0.1:{listener.port}/v1", auth: {type: "none"}, model_metadata: {"local-model": metadata, "alt-model": metadata}}
+    let settings = {keep: {nested: 7}, provider: "omlx", auto_upgrade: false, providers: {omlx: provider}, models: {omlx: "local-model"}}
+    (fx_home / "settings.json").write(json.encode(settings)?)
+    let pty = unix.open_pty()?
+    defer unix.close_fd(pty.master)
+    defer unix.close_fd(pty.replica)
+    let outcomes = ["drive", "listen"] |> par-map(jobs: 2) { |job|
+      if job == "listen" {
+        serve_pickers(listener, home)
+        "listen"
+      } else {
+        drive_pickers(pty.master, pty.replica, pty.name, home, fx_home, xsh, root, modules)
+        "drive"
+      }
+    } |> collect()
+    assert "listen" in outcomes and "drive" in outcomes
+    # The settings file keeps its unknown key and every saved choice.
+    let final_settings = settings_file.load(fx_home)
+    assert final_settings.models["omlx"] == "alt-model"
+    assert final_settings.statusline_session == true and final_settings.statusline_context == true
+    assert final_settings.theme == "mine"
+    assert "\"keep\"" in settings_of(fx_home)
+  }
+}

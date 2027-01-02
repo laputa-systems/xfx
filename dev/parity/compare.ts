@@ -167,7 +167,7 @@ function areaOf(id: string): Area {
   if (id.startsWith("G01") || id.startsWith("G02")) return "startup/idle";
   if (id.startsWith("G03")) return "slash picker";
   if (id.startsWith("G04")) return "help";
-  if (id.startsWith("G05") || id.startsWith("G06") || id.startsWith("G07") || id.startsWith("G08") || id.startsWith("G09") || id.startsWith("F07"))
+  if (id.startsWith("G05") || id.startsWith("G06") || id.startsWith("G07") || id.startsWith("G08") || id.startsWith("G09") || id.startsWith("G10") || id.startsWith("G11") || id.startsWith("G12") || id.startsWith("F07"))
     return "overlays";
   if (id.startsWith("M01") || id.startsWith("M02") || id.startsWith("M03") || id.startsWith("M04")) return "statusline/modes";
   if (id.startsWith("M05") || id.startsWith("M06")) return "mode switching";
@@ -186,7 +186,7 @@ function areaOf(id: string): Area {
   if (id.startsWith("T01")) return "steer";
   if (id.startsWith("T02") || id.startsWith("T03")) return "cancel";
   if (id.startsWith("T04") || id.startsWith("T10")) return "resize/reflow";
-  if (id.startsWith("T05") || id.startsWith("T06") || id.startsWith("T07") || id.startsWith("T08") || id.startsWith("T09"))
+  if (id.startsWith("T05") || id.startsWith("T06") || id.startsWith("T07") || id.startsWith("T08") || id.startsWith("T09") || id.startsWith("T12"))
     return "resume/compact/fork/new";
   if (id.startsWith("T11")) return "quit/terminal restore";
   if (id.startsWith("F0")) return "session fixtures";
@@ -830,6 +830,7 @@ async function runCase(def: CaseDef, expected: Expected, manifestCase: ManifestC
         waitOverrides: WAIT_OVERRIDES[def.id] ?? {},
         keyOverrides: KEY_OVERRIDES[def.id] ?? {},
         waitTimeoutMs: opts.waitMs,
+        models: def.models,
       });
       const adapter = session as unknown as Parameters<CaseDef["run"]>[0]["s"];
       await def.run({ s: adapter, run, writeFile });

@@ -57,9 +57,10 @@ export type XfxMode = "ask" | "auto" | "full-access";
 /// - ask: FX asks a person about every action with no explicit rule; XFX's ask
 ///   mode prompts for every rule marked `ask` and denies unset keys.
 /// - auto: no rules, so XFX's auto defaults apply (read/edit run, the rest ask).
-export function xfxSettings(gateway: Gateway, mode: XfxMode): object {
+export function xfxSettings(gateway: Gateway, mode: XfxMode, models: string[] = [XFX_MODEL]): object {
   const permission =
     mode === "ask" ? { read: "ask", edit: "ask", shell: "ask", toolbox: "ask", subagent: "ask" } : {};
+  const configured = models[0] ?? XFX_MODEL;
   return {
     provider: "omlx",
     auto_upgrade: false,
@@ -68,12 +69,10 @@ export function xfxSettings(gateway: Gateway, mode: XfxMode): object {
         protocol: "openai-chat-completions",
         base_url: `${gateway.baseUrl}/v1`,
         auth: { type: "none" },
-        model_metadata: {
-          [XFX_MODEL]: { context_window: 256000, max_output_tokens: 8192 },
-        },
+        model_metadata: Object.fromEntries(models.map((id) => [id, { context_window: 256000, max_output_tokens: 8192 }])),
       },
     },
-    models: { omlx: XFX_MODEL },
+    models: { omlx: configured },
     tools: ["read_file", "write_file", "edit_file", "shell", "toolbox", "subagent"],
     permission,
   };
@@ -183,8 +182,11 @@ export class XfxSession {
     keyOverrides?: Record<string, string>;
     readyTimeoutMs?: number;
     waitTimeoutMs?: number;
+    /// The model catalog the case declares (the first is the configured model).
+    models?: string[];
   }): Promise<XfxSession> {
-    const gateway = startChatGateway(XFX_MODEL);
+    const models = opts.models ?? [XFX_MODEL];
+    const gateway = startChatGateway(models[0] ?? XFX_MODEL, models);
     const tapePath = opts.tapePath ?? opts.run.tape;
     const session = new XfxSession(
       opts.run,
@@ -199,7 +201,7 @@ export class XfxSession {
       opts.waitTimeoutMs ?? 4_000,
     );
     try {
-      writeFileSync(join(opts.run.fxHome, "settings.json"), `${JSON.stringify(xfxSettings(gateway, opts.mode))}\n`);
+      writeFileSync(join(opts.run.fxHome, "settings.json"), `${JSON.stringify(xfxSettings(gateway, opts.mode, models))}\n`);
       const env: Record<string, string> = {
         PATH: FIXED_ENV.PATH,
         LANG: FIXED_ENV.LANG,
@@ -209,6 +211,9 @@ export class XfxSession {
         HOME: opts.run.home,
         TMPDIR: opts.run.tmp,
         FX_HOME: opts.run.fxHome,
+        // FX runs in the capture with FX_MODEL set (FIXED_ENV); XFX reads the same
+        // process override, including the "model=process_override" notice /model prints.
+        FX_MODEL: FIXED_ENV.FX_MODEL,
         ...(opts.runtime.xfx === null
           ? { XSH_PREPARED_CACHE: "off", XSH_MODULE_PATH: `${opts.runtime.root}/src:${opts.runtime.modules}` }
           : {}),

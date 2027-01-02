@@ -18,6 +18,7 @@ export enum Entry {
   Notice(Str),
   Failure(Str),
   SystemLine(Str, Str),
+  RawLine(Str),
   InfoLine(Str),
   CancelLine(Str),
   FailedLine(Str),

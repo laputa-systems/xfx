@@ -46,6 +46,9 @@ export type CaseDef = {
   rows: number;
   args?: string[];
   settings?: object;
+  /// The model catalog the case's fake provider serves (FX's `/models` catalog and XFX's
+  /// profile `model_metadata`); the first model is the configured one.
+  models?: string[];
   /// Runs inside the case run directory before FX launches.
   setup?: (ctx: SetupContext) => void | Promise<void>;
   run(ctx: CaseContext): Promise<void>;
@@ -971,6 +974,135 @@ export const cases: CaseDef[] = [
       await s.write("\r");
       await waitText(s, "Step limit");
       await cp(s, "status");
+      await s.write("\x1b");
+      await s.settle();
+      await cp(s, "closed");
+    },
+  },
+  // --- Pickers, settings, theme files and fork (XFX-2 pickers/theme/fork lane) ---------
+  {
+    id: "G10-picker-applies-model",
+    row: "G",
+    title: "/model Enter picks the second catalog model, announces it and updates the statusline",
+    cols: 100,
+    rows: 30,
+    models: ["openai/gpt-5", "openai/gpt-5-mini"],
+    setup({ env }) {
+      // FX's process model override (FX_MODEL) is set by the capture driver; both programs
+      // name it in the saved-to-settings notice when it is set.
+      env.FX_MODEL = "openai/gpt-5";
+    },
+    async run({ s }) {
+      await s.write("/model");
+      await s.write("\r");
+      await waitText(s, "Provider catalog");
+      await cp(s, "picker");
+      await s.write("\x1b[B");
+      await s.settle(200);
+      await cp(s, "picker-second-model");
+      await s.write("\r");
+      await waitText(s, "Switched to openai/gpt-5-mini");
+      await cp(s, "picked");
+    },
+  },
+  {
+    id: "G11-settings-toggle-persists",
+    row: "G",
+    title: "/settings Right toggles the statusline rows, saves them and the statusline changes",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      s.gateway.queue(new Reply([{ text: "FIRST_REPLY" }]));
+      await s.submit("first prompt");
+      await waitText(s, "FIRST_REPLY");
+      await cp(s, "turn");
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      await s.write("\x1b[B");
+      await s.settle(150);
+      await s.write("\x1b[C");
+      await waitText(s, "statusline: session: on");
+      await cp(s, "session-on");
+      await s.write("\x1b");
+      await s.settle();
+      await cp(s, "closed-session-on");
+      await s.write("/settings");
+      await s.write("\r");
+      await waitText(s, "Settings 15");
+      await s.write("\x1b[C");
+      await waitText(s, "statusline: context: off");
+      await cp(s, "context-off");
+      await s.write("\x1b");
+      await s.settle();
+      await cp(s, "closed-context-off");
+    },
+  },
+  {
+    id: "G12-theme-from-file",
+    row: "G",
+    title: "/theme lists a profile theme file as yours, applies its colours and explains a broken file",
+    cols: 100,
+    rows: 30,
+    setup({ run }) {
+      const dir = join(run.fxHome, "themes");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "mine.json"),
+        `${JSON.stringify({ type: "dark", colors: { hint: "#ff00ff", divider: "#00ffff", permission_auto: "#00ff00" } })}\n`,
+      );
+      writeFileSync(join(dir, "broken.json"), "{ not json\n");
+    },
+    async run({ s }) {
+      await s.write("/theme");
+      await s.write("\r");
+      await waitText(s, "grays and teal");
+      await cp(s, "theme-list");
+      await s.write("\x1b");
+      await s.settle();
+      await s.write("\x15");
+      await s.settle();
+      await s.write("/theme mine");
+      await s.write("\r");
+      await waitText(s, "theme: mine");
+      await cp(s, "theme-mine");
+      await s.write("/theme broken");
+      await s.write("\r");
+      await waitText(s, "is not valid JSON");
+      await cp(s, "broken-file");
+    },
+  },
+  {
+    id: "T12-fork-enter",
+    row: "T",
+    title: "/fork Enter before the second prompt forks the session and shows the fork notice",
+    cols: 100,
+    rows: 30,
+    async run({ s }) {
+      s.gateway.queue(new Reply([{ text: "FIRST_REPLY" }]));
+      await s.submit("first prompt");
+      await waitText(s, "FIRST_REPLY");
+      await s.settle(400);
+      s.gateway.queue(new Reply([{ text: "SECOND_REPLY" }]));
+      await s.submit("second prompt");
+      await waitText(s, "SECOND_REPLY");
+      await cp(s, "two-turns");
+      await s.write("/fork");
+      await s.write("\r");
+      await waitText(s, "Select a prompt to fork before");
+      await cp(s, "fork-menu");
+      await s.write("\x1b[A");
+      await s.settle(200);
+      await cp(s, "fork-menu-before-second");
+      await s.write("\r");
+      await waitText(s, "session forked");
+      await cp(s, "forked");
+      await s.write("\x15");
+      await s.settle(200);
+      await s.write("/resume");
+      await s.write("\r");
+      await waitText(s, "Sessions 1");
+      await cp(s, "resume-lists-original");
       await s.write("\x1b");
       await s.settle();
       await cp(s, "closed");

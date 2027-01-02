@@ -332,8 +332,11 @@ function chatPermissionDecision(model: string): Response {
 /// carries the `permission_decision` safety-review tool is answered with the
 /// same `clear` classifier reply FX's capture gateway serves and counted as a
 /// classifier request.
-export function startChatGateway(model = XFX_MODEL): Gateway {
-  const replies: Array<() => Response> = [];
+/// `models` is the catalog the fake serves at `/models`; the chat replies use `model`.
+export function startChatGateway(model = XFX_MODEL, models: string[] = [model]): Gateway {
+  // Each streamed reply echoes the model the request named, as a real provider does:
+  // XFX refuses a chunk whose model differs from the requested one.
+  const replies: Array<(requested: string) => Response> = [];
   const bodies: string[] = [];
   let classifiers = 0;
   const server = Bun.serve({
@@ -343,17 +346,24 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
     fetch(req) {
       const url = new URL(req.url);
       if (url.pathname.endsWith("/models")) {
-        return Response.json({ data: [{ id: model, type: "language", tags: ["tool-use"] }] });
+        return Response.json({ data: models.map((id) => ({ id, type: "language", tags: ["tool-use"] })) });
       }
       if (req.method !== "POST") return new Response("not found", { status: 404 });
       return (async () => {
         const body = await req.text();
         bodies.push(body);
+        let requested = model;
+        try {
+          const named = (JSON.parse(body) as { model?: unknown }).model;
+          if (typeof named === "string" && named.length > 0) requested = named;
+        } catch {
+          // a non-JSON request keeps the configured model
+        }
         if (body.includes('"permission_decision"')) {
           classifiers += 1;
-          return chatPermissionDecision(model);
+          return chatPermissionDecision(requested);
         }
-        if (body.includes(TITLE_GENERATION_MARKER)) return chatFinishOnly(model);
+        if (body.includes(TITLE_GENERATION_MARKER)) return chatFinishOnly(requested);
         const next = replies.shift();
         if (!next) {
           return new Response(JSON.stringify({ error: { message: "unexpected request" } }), {
@@ -361,7 +371,7 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
             headers: { "content-type": "application/json" },
           });
         }
-        return next();
+        return next(requested);
       })();
     },
   });
@@ -370,7 +380,7 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
     baseUrl,
     chatUrl: `${baseUrl}/v1/chat/completions`,
     queue(reply) {
-      replies.push(() => reply.chatResponse(model));
+      replies.push((requested) => reply.chatResponse(requested));
     },
     queueResponse(response) {
       replies.push(response);
@@ -388,7 +398,9 @@ export function startChatGateway(model = XFX_MODEL): Gateway {
   };
 }
 
-export function startGateway(): Gateway {
+/// `models` is the provider catalog FX fetches at `/coding-agent/v1/models`; the streamed
+/// replies use the first of them.
+export function startGateway(models: string[] = [FAKE_MODEL]): Gateway {
   const replies: Array<() => Response> = [];
   const bodies: string[] = [];
   let classifiers = 0;
@@ -399,7 +411,7 @@ export function startGateway(): Gateway {
     fetch(req) {
       const url = new URL(req.url);
       if (url.pathname === "/coding-agent/v1/models") {
-        return Response.json({ data: [{ id: FAKE_MODEL, type: "language", tags: ["tool-use"] }] });
+        return Response.json({ data: models.map((id) => ({ id, type: "language", tags: ["tool-use"] })) });
       }
       if (req.method !== "POST") return new Response("not found", { status: 404 });
       return (async () => {

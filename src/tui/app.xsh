@@ -18,10 +18,13 @@ use tui.input
 use tui.overlay
 use tui.screen
 use tui.sessions
+use tui.settings_file as settings_file
 use tui.story
 use tui.term
+use tui.themes as tui_themes
 use tui.title as tui_title
 use tui.view
+use tui.workspace as workspace_id
 use turn.runtime
 use unix
 
@@ -30,8 +33,8 @@ const POLL_MS = 25
 const INTERRUPT_WINDOW_NS = 1000000000
 
 type EventBatch = {events: List[Map[Any]], seen: Int}
-type CompactionWork = {session: Str, workspace: Str, instructions: Str}
-type TitleWork = {session: Str, workspace: Str, prompt: Str}
+type CompactionWork = {session: Str, workspace: Str, instructions: Str, model: Str}
+type TitleWork = {session: Str, workspace: Str, prompt: Str, model: Str}
 type Resumed = {session: Str, entries: List[screen.Entry], inputs: Int, outputs: Int, title: Str, turns: Int, rules: List[Str]}
 
 enum PermissionsCommand {
@@ -262,13 +265,58 @@ proc pending_signals() -> List[Str] {
   if let Ok(found) = unix.take_signals() { found } else { [] }
 }
 
-proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, workspace: Str) -> view.Chrome {
+proc chrome_of(cfg: identity.AcpConfig, mode: pmode.Mode, theme: Str, palette: tui_commands.Palette, workspace: Str, model: Str, context_window: Int?, settings: settings_file.Values, session_title: Str, branch: Str) -> view.Chrome {
   var effort = null
   if cfg.effort_levels {
     let name = identity.effort_name(cfg.effort)
     if name != "low" { effort = name }
   }
-  view.Chrome(mode:, model: cfg.model, context_window: cfg.context_window, effort:, theme:, workspace:)
+  view.Chrome(
+    mode:, model:, context_window:, effort:, theme:, workspace:,
+    statusline_context: settings.statusline_context, statusline_session: settings.statusline_session,
+    statusline_workspace: settings.statusline_workspace, session_title:, git_branch: branch,
+    theme_palette: palette, collapse_tool_calls: settings.collapse_tool_calls,
+  )
+}
+
+# The /settings overlay's 15 rows from the profile settings and the run's model, effort and
+# permission mode.
+proc setting_rows(settings: settings_file.Values, model: Str, effort: Str, mode: pmode.Mode) -> List[tui_commands.Setting] {
+  tui_commands.settings(tui_commands.SettingValues(
+    model:, effort:, fast_mode: settings.fast_mode, ultrafast_mode: false, permission_mode: pmode.mode_label(mode),
+    statusline_context: settings.statusline_context, statusline_session: settings.statusline_session,
+    statusline_workspace: settings.statusline_workspace, slash_menu_categories: settings.slash_menu_categories,
+    collapse_tool_calls: settings.collapse_tool_calls, message_background: settings.message_background,
+    session_titles: settings.session_titles, prompt_history: settings.prompt_history,
+    rex_session_rename: settings.rex_session_rename, sound_level: settings.sound_level,
+  ))
+}
+
+# Refresh the overlay context's derived panels after a setting, model, theme or mode change.
+proc sync_panel(panel_ctx: overlay.Context, settings: settings_file.Values, model: Str, effort: Str, mode: pmode.Mode, theme: Str, themes: List[tui_commands.Theme], models: List[Str]) -> overlay.Context {
+  {...panel_ctx, model: model, mode_label: pmode.mode_label(mode), theme: theme, themes: themes, settings: setting_rows(settings, model, effort, mode), models: models, slash_categories: settings.slash_menu_categories}
+}
+
+# What `/theme <name>` does: the theme and palette to apply, or the wording FX prints when
+# the theme is missing, broken or for a light terminal (FX's `handleThemeCommand`).
+type ThemeResult = {theme: Str, palette: tui_commands.Palette, notice: Str, failure: Str}
+
+proc resolve_theme(cfg: identity.AcpConfig, name: Str, current: Str, current_palette: tui_commands.Palette) -> ThemeResult {
+  match tui_themes.resolve(cfg.settings_home, name) {
+    tui_themes.Palette(found) => ThemeResult(theme: name, palette: found, notice: f"theme: {name}", failure: "")
+    tui_themes.Missing => ThemeResult(theme: current, palette: current_palette, notice: "", failure: f"no theme named {name}; choose {tui_themes.choices_text(cfg.settings_home)}")
+    tui_themes.Broken(reason) => ThemeResult(theme: current, palette: current_palette, notice: "", failure: f"{tui_themes.display_path(cfg.settings_home, name)} {reason}, so fx keeps {current} · fix the file, or pick another with /theme")
+    tui_themes.NotDark => ThemeResult(theme: current, palette: current_palette, notice: "", failure: f"{name} · not a dark theme, so fx shows its own colors in this dark terminal")
+  }
+}
+
+# The screen of a just-forked session: the fork's restored transcript, then FX's notice
+# `» session forked: <title>` and the raw lines naming the resume command for the source.
+proc forked_screen(entries: List[screen.Entry], inputs: Int, outputs: Int, title: Str, source_id: Str) -> screen.Screen {
+  var rows = entries
+  rows += [screen.SystemLine("session forked", title)]
+  rows += [screen.RawLine(f"Resume the original session with:\nfx --resume {source_id}")]
+  screen.restore(rows, screen.Usage(inputs:, outputs:, context: 0))
 }
 
 # The /status Auth row: the auth kind the profile's route uses.
@@ -280,7 +328,7 @@ proc auth_label(cfg: identity.AcpConfig) -> Str {
 
 # The overlay state after one composer edit: a slash prefix opens the completion menu,
 # a /theme argument opens the theme list, anything else closes it.
-proc completion_state(text: Str, theme: Str) -> overlay.State {
+proc completion_state(text: Str, theme: Str, themes: List[tui_commands.Theme]) -> overlay.State {
   let trimmed = text.trim()
   if !trimmed.starts_with("/") or "\n" in trimmed { return overlay.State() }
   let words = trimmed.split(" ")
@@ -288,9 +336,9 @@ proc completion_state(text: Str, theme: Str) -> overlay.State {
   if words.len() > 1 {
     return overlay.State() unless first == "/theme"
     let query = words[1..words.len()].join(" ").trim()
-    var index = tui_commands.theme_index(theme)
+    var index = tui_commands.theme_row(themes, theme)
     if !query.is_empty() {
-      let found = tui_commands.theme_match(query)
+      let found = tui_commands.theme_match(themes, query)
       if found >= 0 { index = found }
     }
     return overlay.State(surface: overlay.ThemeList, selected: index, query: trimmed)
@@ -310,9 +358,10 @@ proc overlay_step(ov: overlay.State, delta: Int, ctx: overlay.Context) -> overla
   {...ov, selected: next}
 }
 
-proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool, ov: overlay.State, ctx: overlay.Context) {
-  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint, overlay.Activation(state: ov, ctx:))
+proc paint(size: term.Size, state: screen.Screen, composer: input.Composer, chrome: view.Chrome, exit_hint: Bool, ov: overlay.State, ctx: overlay.Context, scroll_top: Int) -> Int {
+  let frame = view.compose(state, composer.text, composer.cursor, size.cols, size.rows, chrome, exit_hint, overlay.Activation(state: ov, ctx:), scroll_top)
   term.write(1, term.frame(frame))
+  frame.scroll_top
 }
 
 proc turn_emit(control: Path?, session: Str, mode: identity.Mode, event: Map[Any]) [fs, net, process, env, time, error, io] {
@@ -392,13 +441,13 @@ proc perform(work: Work, cfg: identity.AcpConfig, control: Path) -> Result[Done,
       }
     }
     Compact(job) => {
-      match compact.summarize(cfg, job.session, job.workspace, job.instructions, control / "cancel", control / "signal") {
+      match compact.summarize({...cfg, model: job.model}, job.session, job.workspace, job.instructions, control / "cancel", control / "signal") {
         Ok(outcome) => Ok(Compacted(outcome)),
         Err(cause) => Ok(CompactFailed(clip_text(cause.message, 160))),
       }
     }
     Title(job) => {
-      match tui_title.generate(cfg, job.session, job.workspace, job.prompt, control / "cancel", control / "signal") {
+      match tui_title.generate({...cfg, model: job.model}, job.session, job.workspace, job.prompt, control / "cancel", control / "signal") {
         Ok(outcome) => Ok(Titled(job.session, outcome)),
         Err(_) => Ok(TitleSkipped),
       }
@@ -616,9 +665,29 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var mode = cfg.permission_mode
   var state = screen.empty()
   var session_ready = false
+  var settings = settings_file.load(cfg.settings_home)
+  var model = cfg.model
+  var context_window = cfg.context_window
   var theme = "fx"
+  var palette = tui_commands.default_palette()
+  var theme_choices = tui_themes.catalog(cfg.settings_home)
+  var models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
+  let workspace_branch = workspace_id.identity(workspace).branch
+  var effort_label = "default"
+  if cfg.effort_levels {
+    let name = identity.effort_name(cfg.effort)
+    if name != "low" { effort_label = name }
+  }
+  # The saved `theme` setting applies at launch when it loads, as FX's does; a theme that
+  # does not load leaves fx's own colours.
+  if let saved_theme = settings.theme {
+    match tui_themes.resolve(cfg.settings_home, saved_theme) {
+      tui_themes.Palette(found) => { theme = saved_theme; palette = found }
+      else => {}
+    }
+  }
   var ov = overlay.State()
-  var panel_ctx = overlay.Context(model: cfg.model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", build: identity.VERSION, theme: theme)
+  var panel_ctx = overlay.Context(model: model, mode_label: pmode.mode_label(mode), auth: auth_label(cfg), workspace:, steps: f"{cfg.steps}", build: identity.VERSION, theme:, themes: theme_choices, settings: setting_rows(settings, model, effort_label, mode), models: models, slash_categories: settings.slash_menu_categories)
   var session_title = ""
   var title_attempted = false
   var compact_started = 0
@@ -631,12 +700,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       Err(_) => {}
     }
     if wanted == null {
-      let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+      let page = sessions.picker_page(cfg.home, workspace, 0, time.now(), session_id)
       if !page.ids.is_empty() { wanted = page.ids[0] }
     }
   }
   if let target = wanted {
-    match resume_target(cfg, workspace, target) {
+    match resume_target({...cfg, model: model}, workspace, target) {
       Ok(resumed) => {
         session_id = resumed.session
         session_ready = true
@@ -690,8 +759,9 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
   var wait_started: Int? = null
   var wait_total = 0
   var interrupt_at: Int? = null
+  var view_scroll = 0
   let user_home = fp"{e"HOME"?}"
-  paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
+  view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |cause| return Err(cause) }
 
   var context_text = ""
   var skill_listing = skills.Listing(skills: [], diagnostics: [])
@@ -702,13 +772,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
     Err(cause) => {
       state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
-      paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
+      view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |problem| return Err(problem) }
     }
   }
 
   if children.awaits_trust(cfg.home, workspace) {
     state = screen.apply(state, .ShowNotice("project .mcp.json is ignored until this folder is trusted; run xfx trust"))
-    paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |problem| return Err(problem) }
+    view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |problem| return Err(problem) }
   }
 
   let initial: List[Work] = [Poll(input.empty_pending())]
@@ -919,8 +989,66 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         continue
       }
-      # An open overlay owns its keys: Esc closes it, Up/Down move its selection,
-      # Tab changes its tab or scope, and a full picker keeps keys from the composer.
+      # The /settings rows change their value on Left/Right, as FX's `←→ change` hint
+      # says: the statusline items, slash menu categories, collapse tool calls, session
+      # titles and the permission mode apply and save; the Model row opens the /model
+      # picker. Rows whose effect XFX does not have are displayed but not changed.
+      if ov.surface is overlay.Settings and (key is input.Left or key is input.Right) {
+        let delta = if key is input.Left { -1 } else { 1 }
+        let rows = panel_ctx.settings
+        if !rows.is_empty() {
+          let row = ov.selected % rows.len()
+          if row <= 2 {
+            let field = if row == 0 { "context" } else if row == 1 { "session" } else { "workspace" }
+            let current = if row == 0 { settings.statusline_context } else if row == 1 { settings.statusline_session } else { settings.statusline_workspace }
+            let next = !current
+            let word = if next { "on" } else { "off" }
+            match settings_file.set_bool(cfg.settings_home, ["status_line", field], next) {
+              Ok(_) => {
+                if row == 0 { settings = {...settings, statusline_context: next} }
+                if row == 1 { settings = {...settings, statusline_session: next} }
+                if row == 2 { settings = {...settings, statusline_workspace: next} }
+                state = screen.apply(state, .ShowSystem("statusline", "saved to global settings (scope=global)"))
+                state = screen.apply(state, .ShowNote(f"statusline: {field}: {word}"))
+              }
+              Err(cause) => { state = screen.apply(state, .ShowSystem("statusline", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+            }
+          } else if row == 3 or row == 4 or row == 11 {
+            let label = if row == 3 { "slash menu categories" } else if row == 4 { "collapse tool calls" } else { "session titles" }
+            let current = if row == 3 { settings.slash_menu_categories } else if row == 4 { settings.collapse_tool_calls } else { settings.session_titles }
+            let next = !current
+            var path: List[Any] = ["slash_menu_categories"]
+            if row == 4 { path = ["collapse_tool_calls"] }
+            if row == 11 { path = ["session_titles"] }
+            match settings_file.set_bool(cfg.settings_home, path, next) {
+              Ok(_) => {
+                if row == 3 { settings = {...settings, slash_menu_categories: next} }
+                if row == 4 { settings = {...settings, collapse_tool_calls: next} }
+                if row == 11 { settings = {...settings, session_titles: next} }
+                state = screen.apply(state, .ShowSystem(label, "saved to global settings (scope=global)"))
+              }
+              Err(cause) => { state = screen.apply(state, .ShowSystem(label, f"failed to save settings: {clip_text(cause.message, 120)}")) }
+            }
+          } else if row == 6 {
+            if delta > 0 {
+              models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
+              panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+              ov = overlay.State(surface: overlay.Model)
+            }
+          } else if row == 10 {
+            let next = if delta > 0 { pmode.mode_cycle(mode) } else { pmode.mode_cycle(pmode.mode_cycle(mode)) }
+            mode = next
+            match settings_file.set_permission_mode(cfg.settings_home, pmode.mode_name(next)) {
+              Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(next)} }
+              Err(cause) => { state = screen.apply(state, .ShowSystem("permissions", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+            }
+            state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
+          }
+        }
+        panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+        dirty = true
+        continue
+      }
       # An open overlay owns its keys: Esc closes it, Up/Down move its selection,
       # Tab changes its tab or scope, and a full picker keeps keys from the composer.
       if !(ov.surface is overlay.None) {
@@ -941,7 +1069,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               ov = {...ov, category: (ov.category + 1) % total, selected: 0}
             } else if ov.surface is overlay.Resume {
               let scope = if ov.category == 0 { 1 } else { 0 }
-              let page = sessions.picker_page(cfg.home, workspace, scope, time.now())
+              let page = sessions.picker_page(cfg.home, workspace, scope, time.now(), session_id)
               resume_ids = page.ids
               panel_ctx = {...panel_ctx, sessions: page.items}
               ov = {...ov, category: scope, selected: 0}
@@ -966,7 +1094,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
               if target == session_id {
                 state = screen.apply(state, .ShowSystem("session", f"already in session {sessions.short_id(session_id)}"))
               } else {
-                match resume_target(cfg, workspace, target) {
+                match resume_target({...cfg, model: model}, workspace, target) {
                   Ok(resumed) => {
                     session_id = resumed.session
                     session_ready = true
@@ -974,10 +1102,126 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     title_attempted = true
                     panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
                     state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
+                    view_scroll = 0
                   }
                   Err(reason) => {
                     state = screen.apply(state, .ShowNotice(reason))
                   }
+                }
+              }
+            } else if ov.surface is overlay.Model {
+              let list = panel_ctx.models
+              if !list.is_empty() {
+                let picked = list[ov.selected % list.len()]
+                ov = overlay.State()
+                let previous = model
+                model = picked
+                context_window = settings_file.context_window(cfg.settings_home, cfg.provider, model)
+                var write_error = ""
+                match settings_file.set_model(cfg.settings_home, cfg.provider, model) {
+                  Ok(_) => {}
+                  Err(cause) => { write_error = cause.message }
+                }
+                var updated_models = settings.models
+                updated_models[cfg.provider] = model
+                settings = {...settings, provider: cfg.provider, models: updated_models}
+                # XFX binds a session journal to its model, so a switch with committed turns
+                # continues the conversation in a copy of the session under the new model.
+                if session_ready and previous != model {
+                  let turns = committed_turns(cfg.home, session_id)
+                  if turns > 0 {
+                    match random.secure_bytes(16) {
+                      Ok(fresh_bytes) => {
+                        let fresh = fresh_bytes.hex()
+                        let source_store = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: previous)
+                        match store.fork(cfg.home, source_store, turns, fresh, session_title, model) {
+                          Ok(_) => {
+                            session_id = fresh
+                            panel_ctx = {...panel_ctx, session_id: fresh, session_saved: true, turns: turns}
+                          }
+                          Err(cause) => {
+                            state = screen.apply(state, .ShowSystem("model picker", f"could not continue the session under {model}: {clip_text(cause.message, 120)}"))
+                          }
+                        }
+                      }
+                      Err(_) => {}
+                    }
+                  }
+                }
+                state = screen.apply(state, .ShowSystem("", f"Switched to {model} (effort: {effort_label}, speed: normal)"))
+                if !write_error.is_empty() {
+                  state = screen.apply(state, .ShowSystem("model picker", f"failed to save settings: {clip_text(write_error, 120)}"))
+                } else if (e"FX_MODEL" ?? "").trim() != "" {
+                  state = screen.apply(state, .ShowSystem("model picker", "saved to global settings (scope=global); fresh sessions here use higher-precedence model=process_override"))
+                }
+                models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
+                panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+              }
+            } else if ov.surface is overlay.ThemeList {
+              let items = panel_ctx.themes
+              if !items.is_empty() {
+                # An argument typed after `/theme` is the theme named; an empty one takes
+                # the highlighted row, as FX's argument completion does.
+                let typed_line = composer.text.trim()
+                let words = typed_line.split(" ")
+                let typed_arg = if words.len() > 1 { words[1..words.len()].join(" ").trim() } else { "" }
+                var picked = items[ov.selected % items.len()].name
+                if !typed_arg.is_empty() {
+                  picked = typed_arg
+                  for item in items {
+                    if item.name == typed_arg { picked = item.name }
+                  }
+                  if picked == typed_arg and !tui_themes.exists(cfg.settings_home, typed_arg) {
+                    let matched = tui_commands.theme_match(items, typed_arg)
+                    if matched >= 0 { picked = items[matched].name }
+                  }
+                }
+                ov = overlay.State()
+                composer = input.submit(composer)
+                let outcome = resolve_theme(cfg, picked, theme, palette)
+                if !outcome.failure.is_empty() {
+                  state = screen.apply(state, .ShowFailed(outcome.failure))
+                } else {
+                  theme = outcome.theme
+                  palette = outcome.palette
+                  state = screen.apply(state, .ShowNote(outcome.notice))
+                  match settings_file.set_str(cfg.settings_home, ["theme"], theme) {
+                    Ok(_) => { settings = {...settings, theme: theme} }
+                    Err(cause) => { state = screen.apply(state, .ShowSystem("theme", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                  }
+                }
+                panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+              }
+            } else if ov.surface is overlay.Fork {
+              let prompts = panel_ctx.fork_prompts
+              let at = ov.selected
+              ov = overlay.State()
+              if active {
+                state = screen.apply(state, .ShowNote("/fork is available once the current turn finishes"))
+              } else if session_ready and at <= prompts.len() {
+                match random.secure_bytes(16) {
+                  Ok(fresh_bytes) => {
+                    let fresh = fresh_bytes.hex()
+                    let source_id = session_id
+                    let base_title = if session_title.is_empty() { "Untitled session" } else { session_title }
+                    let source_store = store.Store(home: cfg.home, id: source_id, workspace:, provider: cfg.provider, model: model)
+                    match store.fork(cfg.home, source_store, at, fresh, base_title, model) {
+                      Ok(_) => {
+                        session_id = fresh
+                        session_ready = true
+                        title_attempted = true
+                        session_title = store.fork_title(base_title)
+                        let fork_store = store.Store(home: cfg.home, id: fresh, workspace:, provider: cfg.provider, model: model)
+                        let totals = store.totals(fork_store) ?? { |_| store.Totals(inputs: 0, outputs: 0) }
+                        state = forked_screen(restored_entries(cfg.home, fresh, []), totals.inputs, totals.outputs, session_title, source_id)
+                        view_scroll = 0
+                        if at < prompts.len() { composer = input.replace(composer, prompts[at]) }
+                        panel_ctx = {...panel_ctx, session_id: fresh, session_saved: true, turns: committed_turns(cfg.home, fresh), rules: []}
+                      }
+                      Err(cause) => { state = screen.apply(state, .ShowSystem("session", f"Unable to fork the session: {clip_text(cause.message, 120)}")) }
+                    }
+                  }
+                  Err(_) => { state = screen.apply(state, .ShowSystem("session", "Unable to fork the session.")) }
                 }
               }
             } else if menu {
@@ -1032,12 +1276,20 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                   Set(next) => {
                     mode = next
-                    panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(next)}
+                    match settings_file.set_permission_mode(cfg.settings_home, pmode.mode_name(next)) {
+                      Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(next)} }
+                      Err(cause) => { state = screen.apply(state, .ShowSystem("permissions", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                    }
+                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
                     state = screen.apply(state, .ShowNote(f"permissions: mode set to {pmode.mode_label(next)}"))
                   }
                   Reset => {
                     mode = pmode.Ask
-                    panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(pmode.Ask)}
+                    match settings_file.set_permission_mode(cfg.settings_home, pmode.mode_name(pmode.Ask)) {
+                      Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(pmode.Ask)} }
+                      Err(cause) => { state = screen.apply(state, .ShowSystem("permissions", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                    }
+                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
                     state = screen.apply(state, .ShowNote("permissions: permissions reset to ask, session grants cleared"))
                   }
                   Usage => {
@@ -1058,7 +1310,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                       if busy {
                         state = screen.apply(state, .ShowNotice("cannot switch sessions while a turn is running; cancel it first"))
                       } else {
-                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now(), session_id)
                         resume_ids = page.ids
                         panel_ctx = {...panel_ctx, sessions: page.items}
                         ov = overlay.State(surface: overlay.Resume)
@@ -1068,7 +1320,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     } else {
                       var chosen = argument
                       if rx"^[0-9]{1,2}$".matches(argument) {
-                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now())
+                        let page = sessions.picker_page(cfg.home, workspace, 0, time.now(), session_id)
                         let wanted = argument.parse_int() ?? 0
                         if wanted < 1 or wanted > page.ids.len() {
                           chosen = ""
@@ -1081,7 +1333,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                         state = screen.apply(state, .ShowSystem("session", f"already in session {sessions.short_id(session_id)}"))
                       } else if chosen == "" {
                       } else {
-                      match resume_target(cfg, workspace, chosen) {
+                      match resume_target({...cfg, model: model}, workspace, chosen) {
                         Ok(resumed) => {
                           session_id = resumed.session
                           session_ready = true
@@ -1089,6 +1341,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                           title_attempted = true
                           panel_ctx = {...panel_ctx, session_id: session_id, session_saved: true, turns: resumed.turns, rules: resumed.rules}
                           state = resumed_screen(resumed.entries, resumed.inputs, resumed.outputs, resumed.title)
+                          view_scroll = 0
                         }
                         Err(reason) => {
                           state = screen.apply(state, .ShowNotice(reason))
@@ -1110,6 +1363,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                           title_attempted = false
                           first_prompt = ""
                           state = screen.empty()
+                          view_scroll = 0
                           panel_ctx = {...panel_ctx, session_id: fresh, session_saved: false, turns: 0, grants: 0, rules: []}
                         }
                         Err(cause) => {
@@ -1119,19 +1373,36 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                     }
                   }
                   tui_commands.HelpMenu => { ov = overlay.State(surface: overlay.Help) }
-                  tui_commands.SettingsMenu => { ov = overlay.State(surface: overlay.Settings) }
-                  tui_commands.ModelPicker => { ov = overlay.State(surface: overlay.Model) }
+                  tui_commands.SettingsMenu => {
+                    settings = settings_file.load(cfg.settings_home)
+                    theme_choices = tui_themes.catalog(cfg.settings_home)
+                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    ov = overlay.State(surface: overlay.Settings)
+                  }
+                  tui_commands.ModelPicker => {
+                    models = settings_file.models_for(cfg.settings_home, cfg.provider, model)
+                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
+                    ov = overlay.State(surface: overlay.Model)
+                  }
                   tui_commands.ThemeArgList => {
+                    theme_choices = tui_themes.catalog(cfg.settings_home)
+                    panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
                     composer = input.replace(composer, "/theme ")
-                    ov = overlay.State(surface: overlay.ThemeList, selected: tui_commands.theme_index(theme), query: "/theme")
+                    ov = overlay.State(surface: overlay.ThemeList, selected: tui_commands.theme_row(theme_choices, theme), query: "/theme")
                   }
                   tui_commands.PickTheme(name) => {
-                    if tui_commands.theme_exists(name) {
-                      theme = name
-                      panel_ctx = {...panel_ctx, theme: name}
-                      state = screen.apply(state, .ShowNote(f"theme: {name}"))
+                    let outcome = resolve_theme(cfg, name, theme, palette)
+                    if !outcome.failure.is_empty() {
+                      state = screen.apply(state, .ShowFailed(outcome.failure))
                     } else {
-                      state = screen.apply(state, .ShowSystem("theme", f"no theme named {name}"))
+                      theme = outcome.theme
+                      palette = outcome.palette
+                      state = screen.apply(state, .ShowNote(outcome.notice))
+                      match settings_file.set_str(cfg.settings_home, ["theme"], theme) {
+                        Ok(_) => { settings = {...settings, theme: theme} }
+                        Err(cause) => { state = screen.apply(state, .ShowSystem("theme", f"failed to save settings: {clip_text(cause.message, 120)}")) }
+                      }
+                      panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
                     }
                   }
                   tui_commands.AgentsMenu => { ov = overlay.State(surface: overlay.Agents) }
@@ -1140,7 +1411,13 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   tui_commands.StatusPanel => { ov = overlay.State(surface: overlay.StatusInfo) }
                   tui_commands.PermissionsAction => { ov = overlay.State(surface: overlay.Permissions) }
                   tui_commands.ForkMenu => {
-                    let prompts = screen_prompts(state.entries)
+                    var prompts: List[Str] = []
+                    if session_ready {
+                      match store.fork_prompts(cfg.home, session_id) {
+                        Ok(found) => { prompts = found }
+                        Err(_) => {}
+                      }
+                    }
                     if prompts.is_empty() {
                       state = screen.apply(state, .ShowNote("nothing to fork yet"))
                     } else {
@@ -1169,7 +1446,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
                   }
                   tui_commands.QuitApp => { running = false; request_cancel(control, active_dir, session_id) }
                   tui_commands.VersionInfo => { state = screen.apply(state, .ShowSystem("version", identity.VERSION)) }
-                  tui_commands.ClearScreen => { state = screen.restore([], state.usage, true) }
+                  tui_commands.ClearScreen => { state = screen.restore([], state.usage, true); view_scroll = 0 }
                   tui_commands.ResetContext => { state = screen.apply(state, .ShowInfo("No context to compact.")) }
                   tui_commands.UnsupportedCommand(name) => { state = screen.apply(state, .ShowSystem("command", f"{name} is not available in xfx")) }
                   tui_commands.UnknownCommand => { state = screen.apply(state, .ShowSystem("command", "Unknown command. Try /help.")) }
@@ -1266,7 +1543,11 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
         input.BackTab => {
           mode = pmode.mode_cycle(mode)
-          panel_ctx = {...panel_ctx, mode_label: pmode.mode_label(mode)}
+          match settings_file.set_permission_mode(cfg.settings_home, pmode.mode_name(mode)) {
+            Ok(_) => { settings = {...settings, permission_mode: pmode.mode_name(mode)} }
+            Err(_) => {}
+          }
+          panel_ctx = sync_panel(panel_ctx, settings, model, effort_label, mode, theme, theme_choices, models)
           state = screen.apply(state, .ShowNote(""))
           exit_armed = false
           dirty = true
@@ -1288,7 +1569,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
       }
       if !(key is input.Enter) {
-        let next = completion_state(composer.text, theme)
+        let next = completion_state(composer.text, theme, panel_ctx.themes)
         if !(next.surface is overlay.None) or ov.surface is overlay.Slash or ov.surface is overlay.ThemeList {
           ov = next
         }
@@ -1342,7 +1623,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     if !active and running and pending_compact != null {
       let instructions = pending_compact
       pending_compact = null
-      let s = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: cfg.model)
+      let s = store.Store(home: cfg.home, id: session_id, workspace:, provider: cfg.provider, model: model)
       match store.history(s) {
         Ok(history) => {
           if history.is_empty() {
@@ -1352,7 +1633,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
             active_dir = null
             compact_started = time.monotonic() ?? 0
             state = screen.apply(state, .ShowSystem("context", f"Compaction can drop the saved thinking of {cfg.model}, so the next reply may miss some context. Press Esc to cancel."))
-            queue.push(Compact(CompactionWork(session: session_id, workspace:, instructions:)))
+            queue.push(Compact(CompactionWork(session: session_id, workspace:, instructions:, model: model)))
           }
         }
         Err(cause) => {
@@ -1366,12 +1647,12 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
       let text = pending_prompt
       pending_prompt = null
       if first_prompt.is_empty() { first_prompt = text }
-      if !title_attempted and panel_ctx.turns == 0 and session_title.is_empty() and tui_title.eligible(text) {
+      if settings.session_titles and !title_attempted and panel_ctx.turns == 0 and session_title.is_empty() and tui_title.eligible(text) {
         title_attempted = true
-        queue.push(Title(TitleWork(session: session_id, workspace:, prompt: text)))
+        queue.push(Title(TitleWork(session: session_id, workspace:, prompt: text, model: model)))
       }
       if !session_ready {
-        if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, cfg.model, false) {
+        if let Err(cause) = store.begin(cfg.home, workspace, session_id, cfg.provider, model, false) {
           state = screen.apply(state, .Errored(clip_text(cause.message, 160)))
           dirty = true
         } else {
@@ -1379,7 +1660,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
         }
       }
       if session_ready {
-        match make_ask(cfg, workspace, session_id, text, context_text, mode) {
+        match make_ask({...cfg, model: model}, workspace, session_id, text, context_text, mode) {
           Ok(ask) => {
             turn_seq += 1
             turn_started = time.monotonic() ?? 0
@@ -1444,7 +1725,7 @@ export proc serve(cfg: identity.AcpConfig) -> Result[Str?, Error] {
     }
 
     if dirty {
-      paint(size, state, composer, chrome_of(cfg, mode, theme, workspace), exit_armed, ov, panel_ctx) ?? { |cause| return Err(cause) }
+      view_scroll = paint(size, state, composer, chrome_of(cfg, mode, theme, palette, workspace, model, context_window, settings, session_title, workspace_branch), exit_armed, ov, panel_ctx, view_scroll) ?? { |cause| return Err(cause) }
     }
 
     # Exiting stops the loop even while an abandoned title request or turn worker is pending.

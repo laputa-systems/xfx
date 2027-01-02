@@ -888,3 +888,174 @@ export proc cursor_abort(c: Cursor) -> Result[Unit, Error] {
   let root = fs.open_root(c.store.home)?
   root.write_atomic(log_path(c.store.id)?, c.state.committed, mode: 0o600, replace: "regular_or_absent")
 }
+
+# Every record of a session's journal in order: its sealed segments then its active segment.
+proc journal_records(root: FsRoot, id: Str) -> Result[List[Map[Any]], Error] {
+  var out: List[Map[Any]] = []
+  for text in read_sealed(root, id)? {
+    for line in text.split("\n") {
+      continue when line.is_empty()
+      out += [decode_record(line)?]
+    }
+  }
+  let path = log_path(id)?
+  if root.exists(path) ?? { |_| false } {
+    for line in read_segment(root, path)?.split("\n") {
+      continue when line.is_empty()
+      out += [decode_record(line)?]
+    }
+  }
+  Ok(out)
+}
+
+## The title a fork is stored under: the source's title marked ` (fork)`, once (FX's
+## `forkTitle`).
+export pure fork_title(title: Str) -> Str {
+  let mark = " (fork)"
+  return title when title.ends_with(mark)
+  title + mark
+}
+
+## Every prompt that opened a turn of one stored session, oldest first, for the `/fork`
+## menu: each turn's user message, with a compaction summary and child turns skipped.
+export proc fork_prompts(home: Path, id: Str) -> Result[List[Str], Error] {
+  let turns = turns_of(home, id)?
+  var out: List[Str] = []
+  for turn in turns {
+    var prompt = ""
+    var found = false
+    for value in turn.messages {
+      continue when found
+      if let Ok(fields) = value.require(Map[Any]) {
+        if (as_text(fields.get("role") ?? null) ?? "") == "user" {
+          let text = as_text(fields.get("content") ?? null) ?? ""
+          continue when text.starts_with(SUMMARY_PREFIX)
+          if !text.trim().is_empty() {
+            prompt = text
+            found = true
+          }
+        }
+      }
+    }
+    out += [prompt]
+  }
+  Ok(out)
+}
+
+## Copy a stored session into a new session id up to a fork point (FX's `/fork`,
+## `session_adapter.fork`): `keep_turns` turns of its committed journal, the prompt text
+## kept whole, with the source's usage, model and provider and a title marked ` (fork)`.
+## The new journal holds the source's records under fresh sequence numbers, split into
+## sealed segments of at most MAX_LOG bytes like any other session, and leaves the source
+## untouched. A pending turn at the source's end stays out of the fork.
+export proc fork(home: Path, source: Store, keep_turns: Int, new_id: Str, title: Str, model: Str = "") -> Result[Unit, Error] {
+  fail "invalid session id" unless rx"^[A-Za-z0-9_-]{1,128}$".matches(new_id)
+  fail "invalid fork point" when keep_turns < 0
+  fail "missing model" if model.is_empty()
+  let root = fs.open_root(home)?
+  let target = Store(home:, id: new_id, workspace: source.workspace, provider: source.provider, model:)
+  let target_path = log_path(new_id)?
+  let exists = root.exists(target_path) ?? { |_| false }
+  fail "session already exists" if exists
+  let header = first_header(root, source.id)?
+  let created = as_int(header.get("ts") ?? null) ?? time.now()
+  let records = journal_records(root, source.id)?
+  var cutoff = -1
+  for index in range(records.len()) {
+    let record = records[index]
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    continue when kind == "session_created" or kind == "turn_compacted"
+    let number = as_int(record.get("turn") ?? null) ?? 0
+    if number <= keep_turns { cutoff = index }
+  }
+  let directory = fp"sessions/v2/{new_id}".require(RelPath)?
+  root.mkdir(p"sessions/v2", mode: 0o700, parents: true)
+  root.mkdir(directory, mode: 0o700, parents: true)
+  var seq = 0
+  var mapped: Map[Int] = {}
+  var segments: List[Str] = []
+  var current = ""
+  var current_bytes = 0
+  var index = 0
+  while index <= cutoff {
+    let record = records[index]
+    index += 1
+    let kind = as_text(record.get("kind") ?? null) ?? ""
+    continue when kind == "session_created"
+    fail "unknown session record" unless kind in ["turn_pending", "effect_pending", "turn_interrupted", "turn_compacted", "turn_committed"]
+    let old_seq = as_int(record.get("seq") ?? null) ?? -1
+    let stamp = as_int(record.get("ts") ?? null) ?? time.now()
+    var fields: Map[Any] = {v: 1, ts: stamp, kind: kind}
+    var order = ["v", "seq", "ts", "kind"]
+    if "turn" in record {
+      fields["turn"] = as_int(record.get("turn") ?? null) ?? 0
+      order += ["turn"]
+    }
+    if "messages" in record {
+      fields["messages"] = as_list(record.get("messages") ?? null) ?? []
+      order += ["messages"]
+    }
+    if "usage" in record {
+      fields["usage"] = as_list(record.get("usage") ?? null) ?? []
+      order += ["usage"]
+    }
+    if "reason" in record {
+      fields["reason"] = as_text(record.get("reason") ?? null) ?? "interrupted"
+      order += ["reason"]
+    }
+    if kind == "turn_compacted" {
+      fields["summarized"] = as_int(record.get("summarized") ?? null) ?? 0
+      fields["summary"] = as_text(record.get("summary") ?? null) ?? ""
+      fields["model"] = as_text(record.get("model") ?? null) ?? source.model
+      fields["provider"] = as_text(record.get("provider") ?? null) ?? source.provider
+      order += ["summarized", "through_seq", "summary", "model", "provider"]
+      if let through = as_int(record.get("through_seq") ?? null) {
+        let key = f"{through}"
+        if key in mapped { fields["through_seq"] = mapped[key] }
+      }
+    }
+    if current.is_empty() {
+      seq += 1
+      current = identity_line(target, seq, created)? + "\n"
+      current_bytes = current.byte_len()
+    }
+    fields["seq"] = seq + 1
+    var line = json.encode(fields, field_order: order)? + "\n"
+    if current_bytes + line.byte_len() > MAX_LOG {
+      segments += [current]
+      seq += 1
+      current = identity_line(target, seq, time.now())? + "\n"
+      current_bytes = current.byte_len()
+      fields["seq"] = seq + 1
+      line = json.encode(fields, field_order: order)? + "\n"
+    }
+    fail "session log exceeds limit" if current_bytes + line.byte_len() > MAX_LOG
+    seq += 1
+    mapped[f"{old_seq}"] = seq
+    current += line
+    current_bytes += line.byte_len()
+  }
+  if current.is_empty() {
+    seq += 1
+    current = identity_line(target, seq, created)? + "\n"
+  }
+  if !segments.is_empty() {
+    let seg = segments_path(new_id)?
+    root.mkdir(seg, mode: 0o700, parents: true)
+    for number in range(segments.len()) {
+      root.write_atomic(segment_path(new_id, number + 1)?, segments[number], mode: 0o600, replace: "regular_or_absent")
+    }
+    root.fsync(seg)?
+  }
+  root.write_atomic(target_path, current, mode: 0o600, replace: "regular_or_absent")
+  var prompt_in = 0
+  var output_out = 0
+  if let extra = title_record(home, source.id) {
+    prompt_in = as_int(extra.get("prompt_tokens") ?? null) ?? 0
+    output_out = as_int(extra.get("output_tokens") ?? null) ?? 0
+  }
+  let title_row: Map[Any] = {title: fork_title(title), prompt_tokens: prompt_in, output_tokens: output_out}
+  let title_path = fp"sessions/v2/{new_id}/title.json".require(RelPath)?
+  root.write_atomic(title_path, json.encode(title_row)?, mode: 0o600, replace: "regular_or_absent")
+  Ok(())
+}

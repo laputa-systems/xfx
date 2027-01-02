@@ -18,13 +18,30 @@ const FULL_ACCESS_NOTE = "Full access enabled: fx permission checks disabled"
 const INTERRUPT_NOTE = "esc again to interrupt"
 const CANCELLED_NOTE = "What can fx do differently?"
 const REJECTED_HINT = "⚠ The provider rejected this request · press Esc"
+# FX caps the statusline session title at this many cells (`max_session_title_cells`).
+const SESSION_TITLE_CELLS = 32
 
 ## What the statusline shows besides the screen: permission mode, model, context window,
-## theme and workspace.
-export type Chrome = {mode: pmode.Mode, model: Str, context_window: Int?, effort: Str?, theme: Str = "fx", workspace: Str = ""}
+## theme, workspace and the settings that switch the statusline's optional segments.
+export type Chrome = {
+  mode: pmode.Mode,
+  model: Str,
+  context_window: Int?,
+  effort: Str?,
+  theme: Str = "fx",
+  workspace: Str = "",
+  statusline_context: Bool = true,
+  statusline_session: Bool = false,
+  statusline_workspace: Bool = false,
+  session_title: Str = "",
+  git_branch: Str = "",
+  theme_palette: commands.Palette? = null,
+  collapse_tool_calls: Bool = false,
+}
 
-## One painted frame: rows from the top of the screen plus the composer cursor (0-based).
-export type Frame = {rows: List[List[style.Span]], cursor_row: Int, cursor_col: Int, cursor_visible: Bool}
+## One painted frame: rows from the top of the screen, the composer cursor (0-based) and
+## the transcript scroll offset this frame was drawn at (the next frame's `scroll_top`).
+export type Frame = {rows: List[List[style.Span]], cursor_row: Int, cursor_col: Int, cursor_visible: Bool, scroll_top: Int = 0}
 
 ## The width available beside the two-cell composer gutter.
 export pure input_width(width: Int) -> Int {
@@ -198,13 +215,13 @@ pure wrap_words(text: Str, first_limit: Int, next_limit: Int) -> List[Str] {
 # then the text in the notice text style, wrapped at width-2 with a two-cell gutter.
 pure system_rows(label: Str, text: Str, width: Int, palette: commands.Palette) -> List[List[style.Span]] {
   let total = input_width(width)
-  let prefix_width = 2 + style.cells(label) + 2
+  let prefix_width = if label.is_empty() { 2 } else { 2 + style.cells(label) + 2 }
   let first_limit = if total > prefix_width { total - prefix_width } else { 1 }
   let chunks = wrap_words(text, first_limit, if total > 2 { total - 2 } else { 1 })
   var rows: List[List[style.Span]] = []
   if chunks.is_empty() {
     var row = style.span("» ", palette.notice_label)
-    row = style.append(row, label + ":", palette.hint)
+    row = style.append(row, label + ":", palette.hint) unless label.is_empty()
     return [row]
   }
   for index in range(chunks.len()) {
@@ -212,14 +229,30 @@ pure system_rows(label: Str, text: Str, width: Int, palette: commands.Palette) -
     var row = style.empty_row()
     if index == 0 {
       row = style.append(row, "» ", palette.notice_label)
-      row = style.append(row, label + ":", palette.hint)
-      row = style.append(row, " ", palette.notice_text)
+      if !label.is_empty() {
+        row = style.append(row, label + ":", palette.hint)
+        row = style.append(row, " ", palette.notice_text)
+      }
       row = style.append(row, chunk, palette.notice_text)
     } else {
       row = style.span("  ", style.plain())
       row = style.append(row, chunk, palette.notice_text)
     }
     rows += [row]
+  }
+  rows
+}
+
+# A raw transcript block: plain lines at column 0 with no style of their own, each newline
+# starting a row and trailing empty lines dropped (FX's `appendRaw`).
+pure raw_rows(text: Str) -> List[List[style.Span]] {
+  var rows: List[List[style.Span]] = []
+  var lines = text.split("\n")
+  while !lines.is_empty() and lines[lines.len() - 1].is_empty() {
+    lines = lines[0..lines.len() - 1]
+  }
+  for line in lines {
+    rows += [style.span(line, style.plain())]
   }
   rows
 }
@@ -251,7 +284,7 @@ pure tool_line_row(text: Str, palette: commands.Palette) -> style.Row {
 }
 
 # The rows of one transcript entry at the terminal width.
-pure entry_rows(entry: screen.Entry, width: Int, palette: commands.Palette, workspace: Str) -> List[List[style.Span]] {
+pure entry_rows(entry: screen.Entry, width: Int, palette: commands.Palette, workspace: Str, collapse: Bool = false) -> List[List[style.Span]] {
   match entry {
     screen.Prompt(text) => prompt_rows(text, width, palette)
     screen.Reply(text) => markdown.rows(text, width, palette)
@@ -261,8 +294,9 @@ pure entry_rows(entry: screen.Entry, width: Int, palette: commands.Palette, work
     screen.Failure(text) => gutter_rows(text, width, palette.accent)
     screen.ToolStart(name, summary) => [tool_start_row(name, summary, palette)]
     screen.ToolEnd(name, status, text) => [tool_end_row(name, status, text, palette)]
-    screen.ToolGroup(calls) => story.group_rows(calls, width, workspace, palette)
+    screen.ToolGroup(calls) => story.group_rows(calls, width, workspace, palette, collapse)
     screen.SystemLine(label, text) => system_rows(label, text, width, palette)
+    screen.RawLine(text) => raw_rows(text)
     screen.InfoLine(text) => [style.span(text, palette.dim)]
     screen.CancelLine(text) => [cancel_row(text, palette)]
     screen.FailedLine(text) => status_line_row("✗", text, width, palette)
@@ -299,12 +333,12 @@ pure activity_rows(view: screen.Screen, width: Int, palette: commands.Palette) -
 
 ## The transcript rows from the welcome header down: blocks separated by one blank row,
 ## with a trailing blank row after a non-prompt block. A resumed session has no header.
-export pure transcript(view: screen.Screen, width: Int, palette: commands.Palette, workspace: Str = "") -> List[List[style.Span]] {
+export pure transcript(view: screen.Screen, width: Int, palette: commands.Palette, workspace: Str = "", collapse: Bool = false) -> List[List[style.Span]] {
   var rows: List[List[style.Span]] = []
   if view.welcome { rows = welcome_coloured(palette) }
   for index in range(view.entries.len()) {
     if index > 0 { rows += [style.empty_row()] }
-    rows += entry_rows(view.entries[index], width, palette, workspace)
+    rows += entry_rows(view.entries[index], width, palette, workspace, collapse)
   }
   let show_activity = view.permission == null and view.question == null and (view.waiting != null or view.activity != null)
   if show_activity {
@@ -343,8 +377,63 @@ pure metric(row: style.Row, segment: Str, dim: style.Style, limit: Int) -> style
   style.append(row, " · " + segment, dim)
 }
 
-# The statusline text composed within limit: mode label, model, effort, context, cache hit,
-# auto-compaction and session usage, in FX's segment order.
+# The last `width` cells of plain text, or the text itself when it fits.
+pure suffix_cells(text: Str, width: Int) -> Str {
+  if width <= 0 { return "" }
+  return text when style.cells(text) <= width
+  let total = text.count_chars()
+  var used = 0
+  var start = total
+  while start > 0 {
+    let w = style.cells(text[start - 1..start])
+    break when used + w > width
+    used += w
+    start -= 1
+  }
+  text[start..total]
+}
+
+# FX's `composeWorkspaceIdentity`: the workspace path tail and Git branch fitted into
+# `budget` cells, clipped with a leading `…` on the path and a trailing one on the branch.
+pure workspace_identity(label: Str, branch: Str, budget: Int) -> Str {
+  return "" when label.is_empty() or budget <= 0
+  if !branch.is_empty() and budget >= 7 {
+    let branch_width = style.cells(branch)
+    let max_branch = budget - 4
+    let half = budget / 2
+    var branch_budget = if half > 4 { half } else { 4 }
+    if branch_budget > max_branch { branch_budget = max_branch }
+    if branch_budget > branch_width { branch_budget = branch_width }
+    var path_budget = budget - 3 - branch_budget
+    if path_budget < 0 { path_budget = 0 }
+    var path_text = ""
+    if style.cells(label) <= path_budget {
+      path_text = label
+    } else if path_budget == 1 {
+      path_text = "…"
+    } else if path_budget > 1 {
+      path_text = "…" + suffix_cells(label, path_budget - 1)
+    }
+    var branch_text = ""
+    if style.cells(branch) <= branch_budget {
+      branch_text = branch
+    } else if branch_budget == 1 {
+      branch_text = "…"
+    } else if branch_budget > 1 {
+      branch_text = tui.cell_clip(branch, branch_budget - 1) + "…"
+    }
+    if !path_text.is_empty() and !branch_text.is_empty() {
+      let composed = f"{path_text} ({branch_text})"
+      return composed when style.cells(composed) <= budget
+    }
+  }
+  return label when style.cells(label) <= budget
+  return "…" when budget == 1
+  "…" + suffix_cells(label, budget - 1)
+}
+
+# The statusline text composed within limit: mode label, model, effort, session title,
+# context, cache hit, auto-compaction, session usage and workspace identity, in FX's order.
 pure status_left(view: screen.Screen, chrome: Chrome, limit: Int, palette: commands.Palette) -> style.Row {
   let dim = palette.statusline
   let label = pmode.mode_label(chrome.mode)
@@ -357,26 +446,40 @@ pure status_left(view: screen.Screen, chrome: Chrome, limit: Int, palette: comma
   if let effort = chrome.effort {
     row = style.append(row, f" · {effort}", dim)
   }
+  if chrome.statusline_session and !chrome.session_title.is_empty() {
+    row = style.append(row, " · " + tui.cell_clip(chrome.session_title, SESSION_TITLE_CELLS), dim)
+  }
   let usage = view.usage
-  if usage.context > 0 {
-    if let total = chrome.context_window {
-      let pct = if total > 0 { usage.context * 100 / total } else { 0 }
-      row = style.append(row, f" · {usage.context / 1000}k/{total / 1000}k {pct}%", dim)
-    } else {
-      row = style.append(row, f" · {usage.context / 1000}k", dim)
+  if chrome.statusline_context {
+    if usage.context > 0 {
+      if let total = chrome.context_window {
+        let pct = if total > 0 { usage.context * 100 / total } else { 0 }
+        row = style.append(row, f" · {usage.context / 1000}k/{total / 1000}k {pct}%", dim)
+      } else {
+        row = style.append(row, f" · {usage.context / 1000}k", dim)
+      }
+    } else if let total = chrome.context_window {
+      row = metric(row, f"?/{total / 1000}k", dim, limit)
     }
-  } else if let total = chrome.context_window {
-    row = metric(row, f"?/{total / 1000}k", dim, limit)
   }
   let reported = usage.known or usage.inputs > 0
   if reported {
     row = metric(row, "CH?", dim, limit)
   }
-  row = metric(row, f"auto{AUTO_COMPACT_PERCENT}%", dim, limit)
+  if chrome.statusline_context {
+    row = metric(row, f"auto{AUTO_COMPACT_PERCENT}%", dim, limit)
+  }
   if reported {
     row = metric(row, usage_count("in", usage.inputs), dim, limit)
     row = metric(row, usage_count("↓", usage.outputs), dim, limit)
     row = metric(row, "cost?", dim, limit)
+  }
+  if chrome.statusline_workspace and !chrome.workspace.is_empty() {
+    let used = style.row_width(row)
+    if used + 3 < limit {
+      let identity = workspace_identity(chrome.workspace, chrome.git_branch, limit - used - 3)
+      if !identity.is_empty() { row = style.append(row, " · " + identity, dim) }
+    }
   }
   row
 }
@@ -485,14 +588,18 @@ pure footer_rows(panel: overlay.Panel?, view: screen.Screen, draft: Str, width: 
 
 ## Compose one frame: transcript at the top, then the footer — the approval or question panel
 ## while a turn waits on the person, else the open overlay, else the composer and statusline.
-## When the screen overflows the footer stays and the transcript scrolls above it.
-export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, height: Int, chrome: Chrome, exit_hint: Bool, activation: overlay.Activation? = null) -> Frame {
-  let palette = commands.palette(chrome.theme)
+## When the screen overflows the footer stays and the transcript scrolls above it. The
+## transcript scroll offset `scroll_top` (rows left out above the visible window) follows
+## FX's scrollback: a frame that overflows raises it to show the tail, and a later frame
+## with room again keeps it, so rows that scrolled off the top are not restored.
+export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, height: Int, chrome: Chrome, exit_hint: Bool, activation: overlay.Activation? = null, scroll_top: Int = 0) -> Frame {
+  var palette = commands.palette(chrome.theme)
+  if let chosen = chrome.theme_palette { palette = chosen }
   var panel: overlay.Panel? = null
   if let active = activation {
     panel = overlay.render(active.state, active.ctx, palette, width, height)
   }
-  let rows = transcript(view, width, palette, chrome.workspace)
+  let rows = transcript(view, width, palette, chrome.workspace, chrome.collapse_tool_calls)
   var footer: List[List[style.Span]] = []
   var panel_open = false
   if let permission = view.permission {
@@ -505,17 +612,20 @@ export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, he
     footer = footer_rows(panel, view, draft, width, chrome, exit_hint, palette)
   }
   let footer_count = footer.len()
-  var out: List[List[style.Span]] = []
-  var footer_top = rows.len()
-  if rows.len() + footer_count <= height {
-    out = [@rows, @footer]
-  } else {
-    var room = height - footer_count
-    if room < 0 { room = 0 }
-    footer_top = room
-    out = [@rows[rows.len() - room..rows.len()], @footer] when room > 0
-    out = [@footer] when room == 0
+  var room = height - footer_count
+  if room < 0 { room = 0 }
+  var top = scroll_top
+  if top < 0 { top = 0 }
+  if rows.len() > room {
+    let tail_top = rows.len() - room
+    if tail_top > top { top = tail_top }
   }
+  if top > rows.len() {
+    top = if rows.len() > room { rows.len() - room } else { 0 }
+  }
+  let shown = if top < rows.len() { rows[top..rows.len()] } else { [] }
+  let footer_top = shown.len()
+  let out: List[List[style.Span]] = [@shown, @footer]
   var visible = out
   if height > 0 and out.len() > height {
     visible = out[out.len() - height..out.len()]
@@ -525,7 +635,7 @@ export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, he
     clipped_rows += [style.clipped(row, width)]
   }
   if panel_open {
-    return Frame(rows: clipped_rows, cursor_row: footer_top + footer_count - 1, cursor_col: 0, cursor_visible: false)
+    return Frame(rows: clipped_rows, cursor_row: footer_top + footer_count - 1, cursor_col: 0, cursor_visible: false, scroll_top: top)
   }
   let position = input.cursor_at(draft, cursor, input_width(width))
   var cursor_row = footer_top + position.row
@@ -539,5 +649,5 @@ export pure compose(view: screen.Screen, draft: Str, cursor: Int, width: Int, he
       if cursor_row > height - 1 { cursor_row = if height > 0 { height - 1 } else { 0 } }
     }
   }
-  Frame(rows: clipped_rows, cursor_row:, cursor_col:, cursor_visible:)
+  Frame(rows: clipped_rows, cursor_row:, cursor_col:, cursor_visible:, scroll_top: top)
 }

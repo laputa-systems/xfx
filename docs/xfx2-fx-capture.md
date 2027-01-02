@@ -15,6 +15,30 @@ recorded with the Linux FX 0.0.21 binaries built from `aa1d57ed` (see
 `platform`/`arch`/`tmux`, `fx.sha256` names that set's Linux binary),
 cases/<id>/tape.fxtape and expected.json.
 
+**Pickers/theme/fork cases (2027-01-02, macOS only for now).** The macOS
+capture `tests/fx-parity/` gained four cases recorded from the same FX binary
+(`dd461d7f…`) with a partial `capture.ts --record --attempts 2 --only
+G10-picker-applies-model,G11-settings-toggle-persists,G12-theme-from-file,T12-fork-enter`
+(which merges into the manifest and keeps the 46 frozen cases unchanged), so
+it now holds 50 cases: `G10-picker-applies-model` (3 checkpoints: the picker
+with two catalog models, the selection moved, and the picked screen with
+`Switched to openai/gpt-5-mini (effort: default, speed: normal)` and the
+`model=process_override` notice under `FX_MODEL`), `G11-settings-toggle-persists`
+(5: turn, `statusline: session: on`, closed with the title in the statusline,
+`statusline: context: off`, closed without the context and auto-compaction
+segments), `G12-theme-from-file` (3: the list with `mine  your file, dark`
+and `broken  your file is not valid JSON`, the list capped at five rows with
+`↓ 2 more`, `theme: mine` with the file's truecolor hint/divider/accent, and
+`$FX_HOME/themes/broken.json is not valid JSON, so fx keeps mine · fix the
+file…`), and `T12-fork-enter` (6: two turns, the fork menu, the row moved up
+to the second prompt, the forked screen with `» session forked: first prompt
+(fork)` and the raw `Resume the original session with:` / `fx --resume
+<source id>` block, `/resume` listing only the original, and closed). The
+case's fake gateway serves a model catalog (`models` on the case); the capture
+driver and the FX gateway list it at `/coding-agent/v1/models`. The Linux
+manifests are not re-recorded yet and still hold the original 46 cases; they
+are re-recorded on Linux later by the captain.
+
 - `tests/fx-parity/manifest.json` — reference metadata: FX binary path and
   SHA-256, version, build revision, source checkout revision, host and tmux
   versions, terminal environment (`TERM`, `COLORTERM`, `COLORFGBG`), theme,

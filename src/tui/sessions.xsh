@@ -248,8 +248,10 @@ export proc picker(home: Path, workspace: Str, scope: Int, now: Int) -> List[ove
   picker_page(home, workspace, scope, now).items
 }
 
-## The /resume picker page for one scope: session ids and rows in the same order.
-export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int) -> PickerPage {
+## The /resume picker page for one scope: session ids and rows in the same order. The
+## current session `current` is left out, as FX's /resume list skips the session on screen
+## (`session_adapter.listSummariesWith`).
+export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int, current: Str = "") -> PickerPage {
   let directory = home / "sessions/v2"
   var rows: List[PickRow] = []
   if directory.is_dir() ?? { |_| false } {
@@ -263,6 +265,7 @@ export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int) -> Pic
             Err(_) => ()
             Ok(summary) => {
               if summary.life is store.Awaiting or summary.life is store.Empty { continue }
+              if summary.id == current { continue }
               if scope == 0 and summary.workspace != workspace { continue }
               let title = if summary.title.is_empty() { derived_title(summary.prompt) } else { summary.title }
               rows += [PickRow(id: summary.id, title:, workspace: summary.workspace, updated: summary.updated, turns: summary.turns)]
@@ -273,6 +276,7 @@ export proc picker_page(home: Path, workspace: Str, scope: Int, now: Int) -> Pic
     }
   }
   for item in fixtures.picker_rows(home, workspace, scope) {
+    continue when item.id == current
     rows += [PickRow(id: item.id, title: item.title, workspace: item.workspace, updated: item.updated, turns: item.turns)]
   }
   let ordered = rows |> sort-by .id |> sort-by(desc: true) .updated

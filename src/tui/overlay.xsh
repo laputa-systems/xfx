@@ -35,6 +35,10 @@ export type Context = {
   sessions: List[SessionItem] = [],
   fork_prompts: List[Str] = [],
   theme: Str = "fx",
+  themes: List[commands.Theme] = [],
+  settings: List[commands.Setting] = [],
+  models: List[Str] = [],
+  slash_categories: Bool = true,
 }
 
 ## What the open surface shows and which row it selects.
@@ -60,6 +64,8 @@ const NARROW_GAP = 2
 const MIN_FLEX = 16
 const VALUE_GAP = 4
 const MIN_VALUE_WIDTH = 24
+const MAX_MODEL_PICKER_ROWS = 6
+const MAX_MODEL_VISIBLE = 20
 
 ## The cells FX's appendSingleLineEllipsized draws: the text, or a prefix ending in `…`.
 export pure ellipsize(text: Str, width: Int) -> Str {
@@ -176,7 +182,7 @@ pure menu_item_row(cells_of: List[Str], fit: Columns, selected: Bool, palette: c
 }
 
 # The slash menu: title, blank, up to five rows and `↓ N more`, from picker_presentation.zig.
-pure slash_panel(state: State, palette: commands.Palette, width: Int, height: Int) -> Panel? {
+pure slash_panel(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel? {
   let items = commands.completions(state.query)
   return null when items.is_empty()
   let budget = row_budget(height, LIST_CAP)
@@ -192,7 +198,8 @@ pure slash_panel(state: State, palette: commands.Palette, width: Int, height: In
   let names = [item.name for item in items]
   let descriptions = [item.description for item in items]
   let categories = [item.category for item in items]
-  let widths = [max_len(names), max_len(descriptions), max_len(categories)]
+  # Slash menu categories off hides the category column, as FX's `include_metadata`.
+  let widths = if ctx.slash_categories { [max_len(names), max_len(descriptions), max_len(categories)] } else { [max_len(names), max_len(descriptions)] }
   let budget_cols = if width > 0 { width - 1 } else { 0 }
   let indent = if budget_cols > 2 { 2 } else { 0 }
   let fit = fit_columns(widths, budget_cols - indent)
@@ -205,7 +212,8 @@ pure slash_panel(state: State, palette: commands.Palette, width: Int, height: In
   while list_index < list_rows {
     if list_index < visible {
       let item = items[start + list_index]
-      rows += [menu_item_row([item.name, item.description, item.category], fit, start + list_index == selected, palette, width)]
+      let cells_of = if ctx.slash_categories { [item.name, item.description, item.category] } else { [item.name, item.description] }
+      rows += [menu_item_row(cells_of, fit, start + list_index == selected, palette, width)]
     } else if list_index + 1 == list_rows and hidden > 0 {
       var row = style.empty_row()
       row = style.append(row, " ".repeat(indent) ?? "", palette.dim)
@@ -219,29 +227,52 @@ pure slash_panel(state: State, palette: commands.Palette, width: Int, height: In
   Panel(rows:, hint: "↑↓ navigate     enter use     esc close", composer: true)
 }
 
-# The /theme argument list: a plain list under the argument column.
-pure theme_panel(state: State, palette: commands.Palette, current_theme: Str, width: Int) -> Panel {
-  let items = commands.themes()
+# The /theme argument list: a plain list under the argument column, scrolled to the
+# selected row with a `↓ N more` row when the list overflows (FX's argument completion list,
+# capped at the six rows `max_model_picker_rows` keeps).
+pure theme_panel(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel {
+  let items = ctx.themes
   let count = items.len()
+  return Panel(rows: [], hint: "", composer: true) when count == 0
+  let budget = active_list_budget(height)
+  let visible = visible_with_more(count, budget)
   let selected = state.selected % count
+  let start = window_start(state.window_start, count, selected, visible)
+  var hidden = count - (start + visible)
+  if hidden < 0 { hidden = 0 }
   let label_col = 9
   let labels = [item.name for item in items]
   let command_width = max_len(labels) + 2
   let description_col = label_col + command_width
   var rows: List[List[style.Span]] = []
-  for index in range(count) {
-    let item = items[index]
-    let is_selected = index == selected
+  for offset in range(visible) {
+    let item = items[start + offset]
+    let is_selected = start + offset == selected
     var row = style.empty_row()
     row = pad_to(row, label_col)
     row = style.append(row, ellipsize(item.name, width - label_col), if is_selected { palette.selected } else { palette.dim })
     row = pad_to(row, description_col)
-    let description = if item.name == current_theme { item.description + " · current" } else { item.description }
+    let description = if item.name == ctx.theme { item.description + " · current" } else { item.description }
     let room = if width > description_col { width - description_col } else { 1 }
     row = style.append(row, ellipsize(description, room), palette.dim)
     rows += [row]
   }
+  if hidden > 0 {
+    var row = style.empty_row()
+    row = pad_to(row, label_col)
+    row = style.append(row, ellipsize(f"↓ {hidden} more", width - label_col), palette.dim)
+    rows += [row]
+  }
   Panel(rows:, hint: "", composer: true)
+}
+
+# The rows an argument list under the composer shows: the terminal's height less the
+# composer, divider, statusline and banner rows, capped at FX's six-row list picker.
+pure active_list_budget(height: Int) -> Int {
+  let available = height - 5
+  return 1 when available < 1
+  return MAX_MODEL_PICKER_ROWS when MAX_MODEL_PICKER_ROWS < available
+  available
 }
 
 # A category tab: the active tab is `[name]` in the selected style, the others dim.
@@ -343,7 +374,7 @@ pure settings_panel(state: State, ctx: Context, palette: commands.Palette, width
   let categories = commands.settings_categories()
   var active = state.category
   if active < 0 or active >= categories.len() { active = 0 }
-  let items = commands.settings(ctx.model, ctx.mode_label)
+  let items = ctx.settings
   let budget = row_budget(height, 17)
   let show_header = budget > 2
   var rows: List[List[style.Span]] = []
@@ -360,6 +391,7 @@ pure settings_panel(state: State, ctx: Context, palette: commands.Palette, width
   let indent = if width > 2 { 2 } else { 0 }
   let roomy = indent + max_len(labels) + VALUE_GAP
   let value_col = if roomy < width { roomy } else { width }
+  if items.is_empty() { return Panel(rows: rows, hint: "↑↓ navigate     tab category     ←→ change     esc close", composer: true) }
   let body_budget = if show_header { budget - 2 } else { budget }
   let selected = state.selected % items.len()
   var offset = 0
@@ -395,17 +427,30 @@ pure settings_panel(state: State, ctx: Context, palette: commands.Palette, width
   Panel(rows:, hint: "↑↓ navigate     tab category     ←→ change     esc close", composer: true)
 }
 
-# The /model picker: `models < All >`, the model row, and the catalog note.
-pure model_panel(ctx: Context, palette: commands.Palette, width: Int) -> Panel {
+# The /model picker: `models < All >`, the provider catalog's model rows with the selected
+# one bold, and the catalog note (FX's `model_menu_presentation`).
+pure model_panel(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel {
   var rows: List[List[style.Span]] = []
   var title = style.append(style.empty_row(), "models", palette.dim)
   title = style.append(title, "   ", style.plain())
   title = style.append(title, "< All >", palette.selected)
   rows += [title]
   rows += [style.empty_row()]
-  var item = style.append(style.empty_row(), "  ", style.plain())
-  item = style.append(item, ellipsize(ctx.model, width - 2), palette.selected)
-  rows += [item]
+  let count = ctx.models.len()
+  if count > 0 {
+    var visible = height - 6
+    if visible < 1 { visible = 1 }
+    if visible > MAX_MODEL_VISIBLE { visible = MAX_MODEL_VISIBLE }
+    if visible > count { visible = count }
+    let selected = state.selected % count
+    let start = window_start(state.window_start, count, selected, visible)
+    for offset in range(visible) {
+      let index = start + offset
+      var item = style.append(style.empty_row(), "  ", style.plain())
+      item = style.append(item, ellipsize(ctx.models[index], width - 2), if index == selected { palette.selected } else { palette.dim })
+      rows += [item]
+    }
+  }
   rows += [style.empty_row()]
   var note = style.append(style.empty_row(), "  ", palette.dim)
   note = style.append(note, ellipsize("Provider catalog: models from profile settings.", width - 2), palette.dim)
@@ -658,10 +703,10 @@ export pure item_count(state: State, ctx: Context) -> Int {
   match state.surface {
     None => 0
     Slash => commands.completions(state.query).len()
-    ThemeList => commands.themes().len()
+    ThemeList => ctx.themes.len()
     Help => commands.help_items(help_category(state.category)).len()
-    Settings => 15
-    Model => 1
+    Settings => ctx.settings.len()
+    Model => ctx.models.len()
     Agents => 1
     Skills => 0
     Mcp => 0
@@ -683,11 +728,11 @@ export pure help_category(index: Int) -> Str {
 export pure render(state: State, ctx: Context, palette: commands.Palette, width: Int, height: Int) -> Panel? {
   match state.surface {
     None => null
-    Slash => slash_panel(state, palette, width, height)
-    ThemeList => theme_panel(state, palette, ctx.theme, width)
+    Slash => slash_panel(state, ctx, palette, width, height)
+    ThemeList => theme_panel(state, ctx, palette, width, height)
     Help => help_panel(state, palette, width, height)
     Settings => settings_panel(state, ctx, palette, width, height)
-    Model => model_panel(ctx, palette, width)
+    Model => model_panel(state, ctx, palette, width, height)
     Agents => agents_panel(palette, width)
     Skills => skills_panel(palette)
     Mcp => mcp_panel(palette)
